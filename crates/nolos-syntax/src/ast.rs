@@ -427,7 +427,8 @@ pub enum TypeExprKind {
     },
     /// `[T]`.
     List(TypeId),
-    /// `(A, B)`; `()` is the empty tuple.
+    /// `(A, B, …)` with 2 or more elements, or `()` (empty) for the unit type. `(T)` is
+    /// grouping and has no node (ADR-0016).
     Tuple(Vec<TypeId>),
     /// A type that could not be parsed.
     Error,
@@ -556,7 +557,8 @@ pub enum ExprKind {
     },
     /// `expr?`.
     Try(ExprId),
-    /// `(a, b)`; `()` is the unit value.
+    /// `(a, b, …)` with 2 or more elements, or `()` (empty) for the unit value. `(x)` is
+    /// grouping and has no node (ADR-0016).
     Tuple(Vec<ExprId>),
     /// `[a, b]`.
     List(Vec<ExprId>),

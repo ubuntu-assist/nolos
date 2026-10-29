@@ -1,0 +1,37 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/rail_errors.nolos
+---
+(module (error) (error) (error) (error) (flow last (params) (block)))
+
+error[N0020]: expected a rail option value (identifier, duration or integer), found a string
+  --> rail_errors.nolos:1:24
+  |
+1 | rail R : A { timeout = "3s" }
+  |                        ^ expected a rail option value (identifier, duration or integer) here
+  |
+  = help: check the syntax of this rail declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `:`, found `{`
+  --> rail_errors.nolos:2:8
+  |
+2 | rail S { idempotency = replay }
+  |        ^ expected `:` here
+  |
+  = help: check the syntax of this rail declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `}`, found keyword `tariff`
+  --> rail_errors.nolos:4:1
+  |
+4 | tariff fee: Amount<XAF,0> -> Amount<XAF,0> {
+  | ^^^^^^ expected `}` here
+  |
+  = help: check the syntax of this rail declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `..=` or `..`, found `=>`
+  --> rail_errors.nolos:5:9
+  |
+5 |   0 XAF => 100 XAF
+  |         ^^ expected `..=` or `..` here
+  |
+  = help: check the syntax of this tariff declaration in docs/02-grammar.md §3

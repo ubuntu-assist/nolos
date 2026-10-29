@@ -1,0 +1,18 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/type_record.nolos
+---
+(module
+  (type Employee (record (field id String) (field msisdn Msisdn) (field salary (Amount XAF int:0))))
+  (type Batch
+    (doc)
+    (generics T K)
+    (record
+      (field (@copy) id String)
+      (field (@max_len int:20) label String)
+      (field items (list T))
+      (field pair (tuple K Bool))
+      (field single Int)
+      (field nested (Outcome (list (Hold XAF))))
+      (field qualified (fx::Quote USD XAF))))
+  (type Empty (record)))

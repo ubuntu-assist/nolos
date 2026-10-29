@@ -1,0 +1,8 @@
+rail R : A { timeout = "3s" }
+rail S { idempotency = replay }
+rail T : A { idempotency = replay
+tariff fee: Amount<XAF,0> -> Amount<XAF,0> {
+  0 XAF => 100 XAF
+  1 XAF ..= 2 XAF => 1.5%
+}
+flow last() {}

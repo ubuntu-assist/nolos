@@ -1,0 +1,19 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/flow.nolos
+---
+(module
+  (flow p2p
+    (doc)
+    (params
+      (param from Wallet)
+      (param to Msisdn)
+      (param amt (Amount XAF int:0))
+      (param key IdemKey))
+    (block))
+  (flow remit
+    (params (param s Sender) (param usd (Amount USD int:2)))
+    (-> (Outcome Receipt))
+    (within duration:4s)
+    (block))
+  (flow empty (params) (block)))

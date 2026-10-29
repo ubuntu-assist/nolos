@@ -1,0 +1,3 @@
+fn f(a: 5000 XAF) {}
+type T = { x: [Int, y: Bool }
+fn g(b: Wallet) {}

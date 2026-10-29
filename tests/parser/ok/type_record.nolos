@@ -1,0 +1,14 @@
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
+
+/// Trailing comma, field annotations, generics and every type form.
+type Batch<T, K> = {
+  @copy id: String,
+  @max_len(20) label: String,
+  items: [T],
+  pair: (K, Bool),
+  single: (Int),
+  nested: Outcome<[Hold<XAF>]>,
+  qualified: fx::Quote<USD, XAF>,
+}
+
+type Empty = {}

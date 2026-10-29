@@ -1,0 +1,2 @@
+flow f(a: Amount<XAF,0>, b: €) {}
+fn g(x: 10 ABC) {}

@@ -1,0 +1,7 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/type_enum.nolos
+---
+(module
+  (type Status (enum (variant Pending) (variant Done Receipt) (variant Failed Reason Int)))
+  (type Unit (enum (variant Only))))

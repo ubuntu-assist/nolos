@@ -1,0 +1,10 @@
+/// Wallet-to-wallet transfer through the national switch.
+flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF,0>, key: IdemKey) {
+  let hold = from.reserve(amt, expires = 120s)
+}
+
+flow remit(s: Sender, usd: Amount<USD,2>,) -> Outcome<Receipt> within 4s {
+  { nested { braces } }
+}
+
+flow empty() {}

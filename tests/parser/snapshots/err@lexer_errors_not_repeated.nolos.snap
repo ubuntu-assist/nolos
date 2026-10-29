@@ -1,0 +1,21 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/lexer_errors_not_repeated.nolos
+---
+(module (error) (error))
+
+error[N0010]: unexpected character `€` (U+20AC)
+  --> lexer_errors_not_repeated.nolos:1:29
+  |
+1 | flow f(a: Amount<XAF,0>, b: €) {}
+  |                             ^ not valid Nolos syntax
+  |
+  = help: remove it; outside strings and comments, Nolos source is ASCII
+
+error[N0012]: unknown currency code `ABC`
+  --> lexer_errors_not_repeated.nolos:2:12
+  |
+2 | fn g(x: 10 ABC) {}
+  |            ^^^ not an ISO 4217 currency
+  |
+  = help: use a three-letter ISO 4217 code such as `XAF`, `XOF`, `NGN` or `USD`

@@ -1,0 +1,9 @@
+tariff cash_out_fee: Amount<XAF,0> -> Amount<XAF,0> {
+  0 XAF ..= 5000 XAF     => 100 XAF
+  5001 XAF ..= 50000 XAF => 1.5% round up
+  50001 XAF ..           => 750 XAF
+}
+
+tariff flat: Amount<USD,2> -> Amount<USD,2> {
+  0.00 USD .. 10.00 USD => 0.25 USD
+}

@@ -162,7 +162,9 @@ tariff_val    = MONEY | PERCENT "round" IDENT ;
 
 type          = path [ "<" type_arg { "," type_arg } ">" ]
               | "[" type "]"
-              | "(" type { "," type } ")" ;
+              | "(" ")"                                   ; unit type
+              | "(" type ")"                              ; grouping: same as the inner type
+              | "(" type "," type { "," type } ")" ;     ; tuple: 2 or more (ADR-0016)
 type_arg      = type | INT | CURRENCY ;
 
 block         = "{" { stmt } [ expr ] "}" ;
@@ -189,7 +191,10 @@ postfix       = primary { call_suffix | "." IDENT | "?" } ;
 call_suffix   = "(" [ arg { "," arg } [ "," ] ] ")" ;
 arg           = named_arg | expr ;
 named_arg     = IDENT "=" expr ;                        ; e.g. round = up, expires = 120s
-primary       = literal | path | "(" expr { "," expr } ")" | "[" [ expr { "," expr } ] "]"
+primary       = literal | path | "[" [ expr { "," expr } ] "]"
+              | "(" ")"                                   ; unit value
+              | "(" expr ")"                              ; grouping: same as the inner expr
+              | "(" expr "," expr { "," expr } ")"        ; tuple: 2 or more (ADR-0016)
               | block | if_expr | match_expr | lambda | "escalate" "(" expr ")"
               | defer_expr ;
 defer_expr    = "defer" "reconcile" "(" expr { "," named_arg } ")" "{" { arm } "}" ;
@@ -254,6 +259,8 @@ TypeExpr::{Path{args}, List, Tuple, Error}
 - A string literal is `Lit::Str(parts)`: decoded text pieces and interpolated `ExprId`s, in
   order.
 - `x.f(args)` is `Method`; `x.f` alone is `Field`; `f(args)` is `Call`.
+- `()` is `Tuple([])`, the unit type or value. A tuple has 2 or more elements. `(x)` is
+  grouping and produces no node of its own: it is the inner type or expression (ADR-0016).
 - Snapshot form: `nolos_syntax::print` renders an indented S-expression, with literals as
   `kind:text` (`money:"5000 XAF"`); `print_with_spans` adds `@start..end` to every node.
 

@@ -1,0 +1,2 @@
+type Status = Pending | Done(Receipt) | Failed(Reason, Int)
+type Unit = Only

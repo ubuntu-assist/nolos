@@ -8,3 +8,13 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+nolos-diagnostics = { version = "0.0.0", path = "../nolos-diagnostics" }
+nolos-span = { version = "0.0.0", path = "../nolos-span" }
+nolos-syntax = { version = "0.0.0", path = "../nolos-syntax" }
+
+[dev-dependencies]
+insta = { version = "1.49.0", features = ["glob"] }
+nolos-currency = { path = "../nolos-currency" }
+nolos-lexer = { path = "../nolos-lexer" }

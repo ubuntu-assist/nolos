@@ -1,0 +1,21 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/junk_between_items.nolos
+---
+(module (import rails::gsma) (error) (fn ok (params) (block)) (error) (rail R A (opt a b)))
+
+error[N0020]: expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff` or `import`), found keyword `let`
+  --> junk_between_items.nolos:2:1
+  |
+2 | let x = 1
+  | ^^^ expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff` or `import`) here
+  |
+  = help: check the syntax of this module in docs/02-grammar.md §3
+
+error[N0020]: expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff` or `import`), found `}`
+  --> junk_between_items.nolos:5:1
+  |
+5 | } } )
+  | ^ expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff` or `import`) here
+  |
+  = help: check the syntax of this module in docs/02-grammar.md §3

@@ -1,0 +1,4 @@
+flow broken(a: Wallet {
+}
+
+flow next_one() {}

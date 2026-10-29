@@ -1,0 +1,21 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/bad_type.nolos
+---
+(module (error) (error) (fn g (params (param b Wallet)) (block)))
+
+error[N0020]: expected a type, found money literal `5000 XAF`
+  --> bad_type.nolos:1:9
+  |
+1 | fn f(a: 5000 XAF) {}
+  |         ^^^^^^^^ expected a type here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `]`, found `,`
+  --> bad_type.nolos:2:19
+  |
+2 | type T = { x: [Int, y: Bool }
+  |                   ^ expected `]` here
+  |
+  = help: check the syntax of this type declaration in docs/02-grammar.md §3

@@ -332,6 +332,14 @@ version = "0.0.0"
 [[package]]
 name = "nolos-parser"
 version = "0.0.0"
+dependencies = [
+ "insta",
+ "nolos-currency",
+ "nolos-diagnostics",
+ "nolos-lexer",
+ "nolos-span",
+ "nolos-syntax",
+]
 
 [[package]]
 name = "nolos-rails"

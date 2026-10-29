@@ -1,0 +1,89 @@
+//! Parser golden tests (`docs/02-grammar.md` §6): `tests/parser/ok/*.nolos` must parse without
+//! diagnostics, `tests/parser/err/*.nolos` must report at least one. Each snapshot is the
+//! S-expression AST followed by every lexer and parser diagnostic.
+
+#![allow(clippy::unwrap_used)]
+
+use std::fmt::Write;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use nolos_currency::CurrencyTable;
+use nolos_diagnostics::Diagnostic;
+use nolos_lexer::lex;
+use nolos_parser::parse;
+use nolos_span::SourceMap;
+use nolos_syntax::print;
+
+/// Lexes and parses `src`; returns the snapshot text and the number of diagnostics.
+fn run(name: &str, src: &str) -> (String, usize) {
+    let mut map = SourceMap::new();
+    let file = map.add(name, src).unwrap();
+    let lexed = lex(file, src, &CurrencyTable::iso());
+    let parsed = parse(file, src, &lexed.tokens);
+    let diagnostics: Vec<&Diagnostic> = lexed
+        .diagnostics
+        .iter()
+        .chain(&parsed.diagnostics)
+        .collect();
+
+    let mut out = print(&parsed.module);
+    for diagnostic in &diagnostics {
+        writeln!(out, "\n{}", diagnostic.render(&map).unwrap().trim_end()).unwrap();
+    }
+    (out, diagnostics.len())
+}
+
+fn snapshot(prefix: &str, path: &Path) -> usize {
+    let src = fs::read_to_string(path).unwrap();
+    let name = path.file_name().unwrap().to_string_lossy();
+    let (out, count) = run(&name, &src);
+    insta::with_settings!({
+        snapshot_path => "../../../tests/parser/snapshots",
+        prepend_module_to_snapshot => false,
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!(prefix, out);
+    });
+    count
+}
+
+#[test]
+fn ok() {
+    insta::glob!("../../../tests/parser/ok", "*.nolos", |path| {
+        let count = snapshot("ok", path);
+        assert_eq!(
+            count,
+            0,
+            "{} should parse without diagnostics",
+            path.display()
+        );
+    });
+}
+
+#[test]
+fn err() {
+    insta::glob!("../../../tests/parser/err", "*.nolos", |path| {
+        let count = snapshot("err", path);
+        assert!(count > 0, "{} should report a diagnostic", path.display());
+    });
+}
+
+/// Every prefix of every golden file and example parses to a module without panicking.
+#[test]
+fn every_prefix_parses() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dirs = ["tests/parser/ok", "tests/parser/err", "examples"];
+    for dir in dirs {
+        for entry in fs::read_dir(root.join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            if !path.extension().is_some_and(|e| e == "nolos") {
+                continue;
+            }
+            let src = fs::read_to_string(&path).unwrap();
+            for (end, _) in src.char_indices().chain([(src.len(), ' ')]) {
+                run("prefix.nolos", &src[..end]);
+            }
+        }
+    }
+}

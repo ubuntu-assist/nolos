@@ -1,0 +1,5 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/import.nolos
+---
+(module (import rails::gsma) (import fx) (import rails::mojaloop::v1 (as mojaloop)))

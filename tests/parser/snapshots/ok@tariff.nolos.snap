@@ -1,0 +1,15 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/tariff.nolos
+---
+(module
+  (tariff cash_out_fee
+    (Amount XAF int:0)
+    (Amount XAF int:0)
+    (row money:"0 XAF" ..= money:"5000 XAF" money:"100 XAF")
+    (row money:"5001 XAF" ..= money:"50000 XAF" (pct:1.5% round up))
+    (row money:"50001 XAF" .. money:"750 XAF"))
+  (tariff flat
+    (Amount USD int:2)
+    (Amount USD int:2)
+    (row money:"0.00 USD" .. money:"10.00 USD" money:"0.25 USD")))

@@ -1,0 +1,4 @@
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject, async = callback|poll, timeout = 3s }
+rail Local : adapters::InternalLedger { max_status_polls = 20, }
+rail Bare : Aggregator_Generic {}

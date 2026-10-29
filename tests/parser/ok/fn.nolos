@@ -1,0 +1,7 @@
+fn settle(funds: Money<XAF,0>, a: Agent, amt: Amount<XAF,0>) {
+  a.float.credit(funds)
+}
+
+fn total(xs: [Amount<XAF,0>]) -> Amount<XAF,0> { sum(xs) }
+
+fn noop() {}

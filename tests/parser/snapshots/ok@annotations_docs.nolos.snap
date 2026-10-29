@@ -1,0 +1,9 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/annotations_docs.nolos
+---
+(module
+  (flow a (@audit) (doc) (params) (block))
+  (fn b (@audit off (str "batch job, audited upstream")) (@test) (doc) (params) (block))
+  (type C (doc) (enum (variant X)))
+  (import d (@deprecated) (@max_len int:3)))

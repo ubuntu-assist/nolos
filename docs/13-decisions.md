@@ -197,6 +197,23 @@ escalate within true false`. The lexer, its goldens and the AST change: `Defer` 
 `Stmt` to `Expr`, and `Item::doc` spans every doc line. Localised keyword tables (§15) cannot
 translate the prelude names; that would need prelude aliases.
 
+## ADR-0016 — Unit, grouping and tuples in types and expressions
+**Status:** Accepted
+**Context:** `02-grammar.md` §3 wrote both tuple rules as `"(" x { "," x } ")"`. That
+requires at least one element, so the unit type `()` (used by `Outcome<()>` in
+`remittance.nolos`) and the unit value `Committed(())` could not be written. It also made
+`(x)` a 1-tuple, so parentheses could not group an expression such as `(a + b) * 2`.
+**Decision:** In both `type` and `primary` (expressions):
+- `()` is the unit type and the unit value.
+- `(x)` is grouping: exactly the inner type or expression. There are no 1-tuples.
+- A tuple has 2 or more elements: `(a, b)`, `(a, b, c)`.
+
+The AST represents unit as `Tuple([])`; grouping produces no node.
+**Guarantees affected:** none.
+**Consequences:** `Outcome<()>` and `Committed(())` parse. Patterns are unchanged: `(p)` is
+still a one-element tuple pattern and there is no `()` pattern. They could follow the same
+rule in a later ADR.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

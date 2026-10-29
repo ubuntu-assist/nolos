@@ -1,0 +1,15 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/unit_type.nolos
+---
+(module
+  (flow remit (doc) (params (param s Sender)) (-> (Outcome (tuple))) (block))
+  (fn after (params) (block))
+  (fn shapes
+    (params
+      (param a Int)
+      (param b (tuple Int Bool))
+      (param c (tuple (tuple A B) (list (tuple))))
+      (param d (Amount XAF int:0))
+      (param e (tuple A B C)))
+    (block)))

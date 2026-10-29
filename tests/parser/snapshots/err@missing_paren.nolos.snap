@@ -1,0 +1,13 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/missing_paren.nolos
+---
+(module (error) (flow next_one (params) (block)))
+
+error[N0020]: expected `)`, found `{`
+  --> missing_paren.nolos:1:23
+  |
+1 | flow broken(a: Wallet {
+  |                       ^ expected `)` here
+  |
+  = help: check the syntax of this flow declaration in docs/02-grammar.md §3

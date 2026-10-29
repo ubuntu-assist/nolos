@@ -1,0 +1,12 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/rail.nolos
+---
+(module
+  (rail Switch Mojaloop_FSPIOP_v1_1 (opt idempotency replay))
+  (rail MTN_MoMo GsmaMM_v1_2
+    (opt idempotency reject)
+    (opt async callback poll)
+    (opt timeout duration:3s))
+  (rail Local adapters::InternalLedger (opt max_status_polls int:20))
+  (rail Bare Aggregator_Generic))

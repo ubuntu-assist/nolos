@@ -1,0 +1,4 @@
+/// ADR-0016: `()` is the unit type, `(T)` is grouping, tuples have 2+ elements.
+flow remit(s: Sender) -> Outcome<()> {}
+fn after() {}
+fn shapes(a: (Int), b: (Int, Bool), c: ((A, B), [()]), d: ((Amount<XAF,0>)), e: (A, B, C)) {}

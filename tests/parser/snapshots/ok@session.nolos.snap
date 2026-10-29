@@ -1,0 +1,11 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/session.nolos
+---
+(module
+  (session ussd PayMerchant duration:180s size:"182 chars"
+    (step ask_code duration:20s (-> MerchantCode))
+    (step ask_amount duration:20s (-> (Amount XAF int:0)))
+    (step confirm duration:30s (-> Pin))
+    (step execute duration:4s (block)))
+  (session ussd Empty duration:10s size:160chars))

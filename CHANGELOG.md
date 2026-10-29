@@ -11,6 +11,13 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
   keywords (the latter are prelude names; an uppercase pattern name must resolve to a variant,
   else N0001); annotations and doc comments in any order; `assert(cond)` is a test-only
   prelude function (new N0702); `named_arg = IDENT "=" expr`; `fx::quote(USD, XAF, …)`.
+- Parser (`nolos-parser`, partial M2): recursive descent for module, items (import, type,
+  rail, session, flow, fn, tariff), annotations, doc comments and types, following
+  `02-grammar.md` §3; N0020 with item-level error recovery; never panics. Block contents are
+  skipped until statements/expressions land. Goldens in `tests/parser/{ok,err}/`.
+- ADR-0016: `()` is the unit type and value, `(x)` is grouping, tuples have 2+ elements (types
+  and expressions). `Outcome<()>` parses; all examples parse at item level with no
+  diagnostics.
 
 ## M1 — Lexer (2026-10-29)
 - Hand-written lexer (`nolos-lexer`) for every token in `02-grammar.md` §2: whitespace,

@@ -1,0 +1,8 @@
+session ussd PayMerchant(180s, 182 chars) {
+  step ask_code   within 20s -> MerchantCode
+  step ask_amount within 20s -> Amount<XAF,0>
+  step confirm    within 30s -> Pin
+  step execute    within 4s { pay(customer, merchant, amount, key) }
+}
+
+session ussd Empty(10s, 160chars) {}
