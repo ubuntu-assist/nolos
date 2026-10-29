@@ -739,7 +739,8 @@ It also found leftovers that contradict the current model (`InternalLedger`,
     - every cross-reference is checked;
     - `03` §10 lists every theorem.
 
-**Settled points** ((a), (b), (d) as proposed, (d) extended; (c) changed at acceptance):
+**Settled points** ((a), (b), (d) as proposed, (d) extended; (c) changed at acceptance; (e)
+and (f) approved after acceptance):
 - **(a) Expiry of a never-sent hold owned by a suspended flow.** Expiry is atomic with
   **aborting that flow**. The hold returns to its wallet (safe: no rail was ever asked),
   everything else the flow owns is escalated, and the flow is not resumed. Values owned by a
@@ -759,6 +760,16 @@ It also found leftovers that contradict the current model (`InternalLedger`,
     closing an escalation needs a **second approver** different from the first. Both
     identities are stored. Below the amount, or when the setting is absent, one approver
     suffices.
+
+- **(e) Assumption A3, finite environment** (*approved after acceptance*). Environment
+  events are finite in any execution: crashes, deposits nobody expected, and human actions.
+  The termination theorem of `formal/lambda-nolos.md` §5.4 is stated under A3. Without it the
+  theorem would be false: a rail that deposits forever, or a runtime that crashes forever,
+  makes no execution terminate.
+- **(f) Simulator faults `excess_deposit` and `reuse_key`** (*approved after acceptance*).
+  `excess_deposit(n)` exercises decision 4: the excess goes to `U(K)` and is never settled.
+  `reuse_key` exercises decision 1: a key reused for a different operation is never sent and
+  returns `Aborted(DuplicateKey)`. Both are listed in `08-rails.md` §3 and `10-testing.md`.
 
 **Guarantees affected:** none weakened.
 - Conservation gains the buckets `U` (unattributed) and suspense (replacing `X`), plus human
