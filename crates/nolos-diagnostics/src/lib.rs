@@ -59,9 +59,9 @@ pub mod codes {
     pub const N0108: Code = Code::new(108);
     /// Element access on a list of holds (ADR-0022).
     pub const N0109: Code = Code::new(109);
-    /// A money operation on a rail's collection account (ADR-0021 follow-up).
     /// A probe asked through another rail binding's `status` (ADR-0024).
     pub const N0207: Code = Code::new(207);
+    /// A money operation on a rail's collection account (ADR-0021 follow-up).
     pub const N0307: Code = Code::new(307);
     /// `assert` outside a `@test` function.
     pub const N0702: Code = Code::new(702);
@@ -69,6 +69,10 @@ pub mod codes {
     pub const N0902: Code = Code::new(902);
     /// Adapter `custody` disagrees with the operation's hold type (ADR-0022).
     pub const N0903: Code = Code::new(903);
+    /// Adapter operation without a key-addressable `lookup` (ADR-0025).
+    pub const N0905: Code = Code::new(905);
+    /// Adapter without `not_found_final_after` or `idempotency_retention` (ADR-0025).
+    pub const N0906: Code = Code::new(906);
 }
 
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and

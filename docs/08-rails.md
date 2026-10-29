@@ -16,6 +16,8 @@ adapter GsmaMM_v1_2 {
   timeout     = 3s                // worst-case synchronous latency per call
   max_status_polls = 20
   aborts_final = true             // a reported failure is final (default; ADR-0022)
+  not_found_final_after = 60s     // a lookup "not found" this long after the request is final (A4, ADR-0025)
+  idempotency_retention = 7d      // how long the rail remembers a correlation id
 
   op debit(c: Collection<R,C,h>, payer: Msisdn, key: IdemKey) -> Outcome<h>
      custody = internal            // Committed: funds deposited in the collection account; post() yields Money
@@ -39,10 +41,13 @@ adapter Mojaloop_FSPIOP_v1_1 {
   idempotency = replay            // duplicate POST → same callback re-sent
   async       = callback
   timeout     = 2s
+  not_found_final_after = 30s
+  idempotency_retention = 30d
   op transfer(hold: Hold<C,h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
      custody = outbound
      http POST "/transfers"
      status   GET "/transfers/{transferId}"
+     lookup   GET "/transfers/{key}"   // transferId = key: key-addressable (ADR-0025)
      map_state { "COMMITTED" => Committed, "ABORTED" => Aborted,
                  "RECEIVED" => Unknown, "RESERVED" => Unknown }
 }
@@ -60,7 +65,12 @@ created by another binding is rejected in programs with **N0308**. The loader ch
   parameter, not a plain `Outcome` (**N0902**);
 - `custody = outbound` operations take a `Hold`, and `custody = internal` operations take a
   `Collection` (**N0903**);
-- `aborts_final = false` requires `abort_final_after = D` (**N0904**).
+- `aborts_final = false` requires `abort_final_after = D` (**N0904**);
+- every operation declares a **key-addressable** `lookup` (its path uses `{key}` or the
+  correlation id derived from it), with "not found" as a defined answer (**N0905**,
+  ADR-0025);
+- the adapter declares `not_found_final_after = D` and `idempotency_retention = D`
+  (**N0906**, ADR-0025).
 
 **Abort finality (ADR-0022).** Agreement with the rail rests on assumption A1 (`01` §4): a
 rail's reports agree with one fate that never changes once final. An adapter declares
@@ -81,18 +91,37 @@ delivered as `Committed`. The runtime journals it, opens a reconciliation except
 delivers `Unknown`; the program reaches `Timeout` and escalates the hold. For a `Collection`,
 `owed(K)` counts the larger of the expected and reported amounts until a human resolves it.
 
+**Lookup, "not found" and retention (ADR-0025).** After a crash a checkpointed request is
+never resent: the runtime asks `lookup` (or `status`) under the key.
+- "Not found" less than `not_found_final_after` after the checkpoint is `Unknown`: the request
+  may still be in flight.
+- After that it is final as **never received** (assumption A4, `01` §4): still `Unknown` to
+  the program, which reaches `Timeout` and escalates, and "never sent" evidence for the human
+  who refunds it.
+- A reconciliation never runs past `idempotency_retention` after the request: the runtime
+  clamps `until` and journals the clamp, since the rail's answers about the key stop meaning
+  anything after that.
+- A rail's **duplicate-key rejection** (GSMA with `idempotency = reject`) means the rail has
+  the key: it is delivered as `Unknown`, never `Aborted`, and resolved by lookup.
+
 **Custody.**
 - `custody = outbound`: on `Committed` the funds have left through the rail, and
   `post(receipt)` returns `()`.
 - `custody = internal`: on `Committed` the rail has deposited the funds into the rail
   binding's collection account in our ledger, and `post(receipt)` returns them as `Money`.
+  **Deposits are events** (ADR-0025): `Deposit(binding, rail ref, amount)`, recorded from
+  callbacks, statement imports or account notifications, separately from outcome reports.
+  Only deposits credit the collection account. A collection counts up to its expected
+  amount, and the runtime delivers `Committed` only when the report says committed and the
+  recorded deposit equals that amount; a mismatch is a reconciliation exception.
   The hold for such an operation comes from `R::expect(amount, expires = D)`, on the same
   binding `R`: it records the *expected* amount on the collection account and reserves
   nothing from the payer. `void(abort)` cancels the expectation.
 
 **Collection accounts** (`01` §11). Each rail binding has its own collection account,
 configured in `nolos.toml`, not in the adapter, so two bindings of one adapter (e.g.
-`MTN_MoMo` and `Orange_Money` on `GsmaMM_v1_2`) never share one (ADR-0023):
+`MTN_MoMo` and `Orange_Money` on `GsmaMM_v1_2`) never share one (ADR-0023). The runtime keeps
+one sub-account per currency under it (ADR-0025):
 
 ```toml
 [rails.Orange_Money]
@@ -106,15 +135,16 @@ of that binding in `Pending` or `Escalated` and not yet resolved by a human, **w
 rail's outcome** (ADR-0022). So every `post` on an internal-custody hold can always be paid,
 and the runtime never needs to know an outcome the rail has not reported.
 
-**Unattributed deposits (ADR-0024).** A deposit that matches no open collection, the part of a
-deposit above its collection's amount, and a deposit for a collection a human already closed
-go to the binding's **unattributed** bucket `U(K)`. `U(K)` is never settled automatically: a
-human attributes it, from rail statements, to a designated account.
+**Unattributed deposits (ADR-0024, ADR-0025).** A deposit that matches no open collection, the
+part of a deposit above its collection's expected amount, and a deposit for a collection a
+human already closed go to the binding's **unattributed** bucket `U(K)`, one record each.
+`U(K)` is never settled automatically: a human releases each record in full, from rail
+statements, to the destination configured for unattributed money in that currency.
 
 **Probes and keys (ADR-0024).** A probe records the rail binding that issued it, so
 `p.status()` always asks the right rail (`R::status(p)` across bindings is N0207). Each
-idempotency key is bound to one operation (`01` §7): a different operation under the same key
-is never sent.
+idempotency key is bound to one hold (`01` §7, ADR-0025): another hold under the same key is
+never sent, and host retries are deduplicated per flow invocation, not per key.
 
 The compiler reads adapters for **types, latency, idempotency and custody**; the codegen reads
 them to emit HTTP clients. Any field the compiler cannot statically validate (paths,
@@ -146,9 +176,13 @@ Fault vocabulary (CLI `--simulate` and `simulate()` in tests):
 | `lost_callback` | callback never arrives; only polling works |
 | `stuck_pending` | status stays pending forever (exercises Timeout arm) |
 | `http_5xx_but_done` | 5xx returned but rail committed (GSMA lookup case) |
-| `crash_after(n)` | process crashes after n effects; restart and resume flows and defers from their checkpoints. The run must end in the same ledger state, with the same rail effects, as without the crash (ADR-0024) |
+| `crash_after(n)` | process crashes after n effects; restart and resume flows and defers from their checkpoints. The run must end in the same ledger state, up to a renaming of hold names (generated ids), with the same rail effects, as without the crash, and no request is ever sent twice (ADR-0024, ADR-0025) |
 | `excess_deposit(n)` | the rail deposits `n` more than the collection expected, or deposits for no open collection: the excess goes to `U(K)` and is not settled (ADR-0024) |
-| `reuse_key` | the program (or host) reuses a key for a different operation: never sent, `Aborted(DuplicateKey)` (ADR-0024) |
+| `reuse_key` | the program reuses a key for another hold: never sent, `Aborted(DuplicateKey)` (ADR-0024) |
+| `host_retry(n)` | the host re-invokes the flow `n` times with the same invocation id: the flow runs once and every retry gets its result (ADR-0025) |
+| `not_found(after=D)` | the request is lost before the rail: lookup answers "not found"; past `not_found_final_after` it is final as never received; the program escalates and the hold can only be refunded (ADR-0025) |
+| `duplicate_rejected` | the rail rejects a request as a duplicate key: delivered as `Unknown`, resolved by lookup (ADR-0025) |
+| `deposit_mismatch(n)` | the rail reports a commit but deposits `n` (short, long or none), or deposits for an aborted collection: never `Committed`, reconciliation exception, excess to `U(K)` (ADR-0025) |
 | `late_success_after_abort(after=D)` | the rail reports a failure, then commits after D. With `aborts_final = false` and D within `abort_final_after`, the program reconciles and settles correctly. Otherwise (`aborts_final = true`, or D past `abort_final_after`), A1 or A1′ is broken: the runtime must journal and escalate the contradiction (ADR-0022, ADR-0023) |
 | `commit_amount(n)` | the rail commits, but for amount n instead of the hold's: delivered as `Unknown`, journaled, reconciliation exception (ADR-0023) |
 
@@ -157,9 +191,15 @@ scenario, and fails loudly on violation:
 - conservation per currency, including inbound deposits on collection accounts;
 - agreement with the rail: a posted hold's rail committed it, for its amount, and a hold
   voided after a call was aborted;
-- settlement within `W(K) − owed(K) − U(K)` for every rail binding, and never of `U(K)`;
+- settlement within `W(K) − owed(K) − U(K)` for every rail binding and currency, and never
+  of `U(K)`;
+- only deposit events credit a collection account, and a collection never counts more than
+  its expected amount (ADR-0025);
+- no request is sent twice for one key, and a host retry never re-runs a flow (ADR-0025);
+- each deposit or statement line justifies at most one resolution (ADR-0025);
 - no orphan holds, also after a failed runtime assertion or an expiry abort;
-- crash equivalence for `crash_after(n)` against the same run without the crash;
+- crash equivalence for `crash_after(n)` against the same run without the crash, up to
+  renaming;
 - totality.
 
 Also exposed as an HTTP server (`nolos sim serve`) so generated TS/Kotlin/Go code can be tested

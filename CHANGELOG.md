@@ -3,6 +3,27 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- ADR-0025 (runtime-layer review):
+  - **Invocations:** host retries are deduplicated per flow invocation id; a retry never
+    re-runs a flow. Keys bind `(binding, key)` to one hold.
+  - **No resend:** a resume only looks up or asks the status. Adapters declare a
+    key-addressable `lookup`, `not_found_final_after` and `idempotency_retention` (new
+    N0905, N0906); assumption A4 (honest "not found"). A rail's duplicate-key rejection is
+    `Unknown`.
+  - **Deposits** are events separate from reports; only they credit collection accounts, a
+    collection counts at most its expected amount, and the excess goes to `U(K)`.
+  - **Defer arms** commit their first segment with the `defers` row and never re-run.
+  - **Escalations:** evidence names `(key, hold)` and is final under the runtime's rule;
+    "never sent" and "internal origin" evidence; partial delivery; suspense and
+    unattributed money released per record, in full, to policy destinations; maker-checker
+    per record; one resolution per deposit or statement line.
+  - **`Quote`** is affine (at most once, may be dropped), with an expiry and a `max`
+    (`remittance.nolos` passes `max = usd`). New affine kind in `03` §2.3.
+  - **`07` schema** rewritten (invocations, checkpoints, deposits, records, evidence,
+    account kinds); accounts are per currency.
+  - **λ-Nolos:** fate `N`, R-Deposit, `Dp`, records `Zr` and `U`, R-Human-Partial,
+    T-Weaken-Aff, abort rules delete checkpoints, crash equivalence up to renaming, Lemma 2
+    with keys; §11 records the review.
 - ADR-0024 (third review, model vs. reality):
   - **Keys:** each idempotency key binds one operation; a different operation under the same
     key gets `Aborted(DuplicateKey)`, and retries return the original result. `split_by`

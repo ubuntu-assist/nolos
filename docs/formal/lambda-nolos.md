@@ -12,7 +12,8 @@ It gives the syntax, the typing rules, a small-step semantics, and proof sketche
 - **preservation** and **progress**;
 - **erasure**: the runtime needs no oracle;
 - **termination** and **liveness**;
-- **crash equivalence**: crashes do not change the outcome (ADR-0024);
+- **crash equivalence**: crashes do not change the outcome, up to renaming (ADR-0024,
+  ADR-0025);
 - **conservation**;
 - **agreement with the rail**;
 - **no orphaned holds**.
@@ -21,7 +22,9 @@ It gives the syntax, the typing rules, a small-step semantics, and proof sketche
 `docs/03-type-system.md` (F1–F10). §8 records how ADR-0022 resolved the independent review
 (items 1–8, R1–R7, M4–M7). §9 records how ADR-0023 resolved the second review (C1, H1–H4,
 M1–M7 and the low-severity items). §10 records how ADR-0024 resolved the third review (model
-versus reality: keys, durability, probes, suspense, human resolution).
+versus reality: keys, durability, probes, suspense, human resolution). §11 records how
+ADR-0025 resolved the runtime-layer review (invocations, resume without resend, deposits,
+per-record suspense).
 
 It was written for milestone M2 (`docs/11-roadmap.md`) and is referenced from
 `docs/03-type-system.md` §10. It has not been mechanised; a Lean 4 version is optional future
@@ -67,9 +70,17 @@ probe here is hold-bound.
   or timing it out by its `until`, and eventually delivers every sent request (§3.2). A2 is
   needed only to map real executions onto the finite executions of the model (§5.4).
 - **A3 (finite environment, ADR-0024).** Environment events are finite in any execution:
-  crashes (R-Crash), deposits nobody expected (R-Excess-Deposit), and human actions. A rail
+  crashes (R-Crash), deposits (R-Deposit, ADR-0025), and human actions. A rail
   that deposits forever, or a runtime that crashes forever, makes no execution terminate, so
   termination is stated under A3.
+- **A4 (honest "not found", ADR-0025).** A rail that answers "not found" for a key
+  `not_found_final_after` or more after its request was checkpointed never received that
+  request and never will. The model gives such a request the fate `N`, reported only as
+  `Unknown` (§3.2); the runtime never resends it, and a human refunds it with "never sent"
+  evidence.
+- **Invocations (ADR-0025).** A host retry with the same invocation id never starts a second
+  thread: the runtime returns the first invocation's result. The model therefore has one
+  thread per invocation, and host retries need no rule.
 
 ---
 
@@ -81,7 +92,8 @@ probe here is hold-bound.
 σ ::= R | P                                  typestates: Reserved, Pending
 Θ ::= Hold | Coll_ρ                          the two custody type constructors
 τ ::= Amt | Unit | Wallet | Insufficient     copy
-    | Key | Quote[c₁, c₂]                     copy: idempotency keys, FX quotes (ADR-0024)
+    | Key                                    copy: idempotency keys (ADR-0024)
+    | Quote[c₁, c₂]                          affine: FX quotes (ADR-0025)
     | Money | Hold[ι, σ] | Coll[ρ, ι, σ]     linear
     | Probe[ι] | Rcpt[ι] | Abrt[ι]           linear evidence about hold ι
     | Outcome[ι] | τ ⊗ τ                     linear
@@ -103,18 +115,25 @@ probe here is hold-bound.
   (Posted, Voided, Escalated, Captured, Expired) have no type: a settled hold no longer exists
   as a value.
 
-`copy(τ)` holds exactly for `Amt`, `Unit`, `Wallet`, `Insufficient`, `Key` and `Quote`.
+`copy(τ)` holds exactly for `Amt`, `Unit`, `Wallet`, `Insufficient` and `Key`. `aff(τ)` holds
+exactly for `Quote[c₁, c₂]` (ADR-0025): an affine value is used at most once and may be
+dropped. Every other type is linear.
 
 **Currencies (ADR-0024).** `Amt` and `Money` carry an implicit currency `c`. Every rule except
 T-Convert relates values of one currency, and we omit `c` there. A quote `q : Quote[c₁, c₂]` is
-a constant function `q(n) = (u, v)`: of `n` units of `c₁` it uses `u ≤ n` and yields `v` units
-of `c₂` (rounding is part of the quote).
+a value with a rate function `q(n) = (u, v)` (of `n` units of `c₁` it uses `u ≤ n` and yields
+`v` units of `c₂`; rounding is part of the quote) and a maximum `max(q)` (ADR-0025). Its expiry
+is a point in time, which the model abstracts (§3.2).
+
+**Accounts are per currency (ADR-0025).** Every account holds one currency. Collection
+accounts, the suspense account, `U`, `I` and `S` exist per currency: `K_ρ` stands for
+`K_{ρ,c}`, `Z` for `Z_c`, and so on, for the currency `c` of the rule at hand.
 
 **Accounts that are not wallets.** Wallet constants `w` range over a set `𝒲`. Three kinds of
 ledger account are **not** in `𝒲`, so no term denotes them:
 - the collection accounts `K_ρ` of every binding `ρ`;
 - the **suspense account** `Z`, which holds escalated `Money` (ADR-0024; it replaces the
-  former counter `X`);
+  former counter `X`), one record per escalation (ADR-0025);
 - the **FX desk** accounts `FX_c`, one per currency (ADR-0024).
 
 They are balances in `W` like any account; only the rules that name them change them.
@@ -193,7 +212,8 @@ report on the request sent under key `k`. This is the checkpoint of the durable 
 
 The judgement is `Γ; Δ ⊢ e : τ`:
 - `Γ` is the **copy** context. It allows weakening and contraction.
-- `Δ` is the **linear** context. Every variable in it must be used exactly once.
+- `Δ` is the **linear** context. Every variable in it must be used exactly once, except
+  that a variable of affine type may be left unused (T-Weaken-Aff below, ADR-0025).
 - `Δ₁ ⊎ Δ₂` splits a linear context into two disjoint parts.
 
 ### 2.1 Constants and variables
@@ -247,8 +267,15 @@ $$
      {\Gamma;\Delta_1 \uplus \Delta_2 \vdash e_1 + e_2 : \mathsf{Amt}}\;\text{(T-Add)}
 $$
 
-There is **no weakening and no contraction for `Δ`**. That gives G1 for `Money`, holds,
-collections and evidence alike. It is also why `let _ = e` and an expression statement whose
+$$
+\frac{\Gamma;\Delta \vdash e : \tau \quad \mathrm{aff}(\tau')}
+     {\Gamma;\Delta, x{:}\tau' \vdash e : \tau}\;\text{(T-Weaken-Aff)}
+$$
+
+There is **no contraction for `Δ`**, and **no weakening except of affine variables**
+(T-Weaken-Aff, ADR-0025). That gives G1 for `Money`, holds, collections and evidence alike,
+and makes a quote usable at most once. Affine variables are bound by T-Let-Lin, since
+`¬copy(Quote)`. It is also why `let _ = e` and an expression statement whose
 value is linear are rejected (ADR-0024, M-5, N0102). A wildcard binder never uses the
 variable, and T-Var-Lin is the only way to use it, so the program would need weakening.
 
@@ -361,14 +388,16 @@ $$
 $$
 
 $$
-\frac{\begin{array}{c}\Gamma;\Delta_1 \vdash e : \mathsf{Money}_{c_1} \quad \Gamma;\cdot \vdash q : \mathsf{Quote}[c_1, c_2] \\
+\frac{\begin{array}{c}\Gamma;\Delta_1 \vdash e : \mathsf{Money}_{c_1} \quad \Gamma;\Delta_q \vdash q : \mathsf{Quote}[c_1, c_2] \\
       \Gamma;\Delta_2, x{:}\mathsf{Money}_{c_2}, d{:}\mathsf{Money}_{c_1} \vdash e_1 : \tau \quad
       \Gamma, y{:}\mathsf{Insufficient};\Delta_2, m{:}\mathsf{Money}_{c_1} \vdash e_2 : \tau\end{array}}
-     {\Gamma;\Delta_1 \uplus \Delta_2 \vdash \mathsf{case}\ \mathsf{convert}(e, q)\ \mathsf{of}\ \{\mathsf{Ok}(x, d) \Rightarrow e_1 \mid \mathsf{Err}(y, m) \Rightarrow e_2\} : \tau}\;\text{(T-Convert)}
+     {\Gamma;\Delta_1 \uplus \Delta_q \uplus \Delta_2 \vdash \mathsf{case}\ \mathsf{convert}(e, q)\ \mathsf{of}\ \{\mathsf{Ok}(x, d) \Rightarrow e_1 \mid \mathsf{Err}(y, m) \Rightarrow e_2\} : \tau}\;\text{(T-Convert)}
 $$
 
 The two branches of T-Convert are additive. On `Err`, the input `Money` comes back as `m` and
-must be used (ADR-0024, settled point c).
+must be used (ADR-0024, settled point c). The quote is consumed in both branches (`Δ_q`), so
+it cannot be used again (ADR-0025). `y` says why: the desk is short, the quote expired, or
+`n > max(q)`.
 
 ### 2.6 Packed holds (lists, `for`)
 
@@ -429,24 +458,29 @@ $$
 
 ### 3.1 Configurations
 
-A configuration is `C = ⟨W ; H ; F ; D ; I ; U ; S ; Q ; T⟩`:
+A configuration is `C = ⟨W ; H ; F ; D ; Dp ; I ; U ; Zr ; Rf ; S ; Q ; T⟩`:
 
 | Part | Meaning |
 |---|---|
-| `W : Account → ℕ` | balances: wallets, the collection accounts `K_ρ`, the suspense account `Z` and the FX desk accounts `FX_c` |
-| `H : ι ↦ (w, n, s, Θ)` | the hold ledger: account (`K_ρ` for a `Coll_ρ`), amount, state `s ∈ {R, P, Posted, Voided, Escalated, Captured, Split, Expired, Resolved}`, constructor |
-| `F : ι ↦ f`, `f ∈ {C, A, M(n′)}` | the rail's fate for each called hold, fixed at call time; `M(n′)`: committed for `n′ ≠ n` (M1) |
-| `D : k ↦ (ρ, ι)` | the key table: the operation each idempotency key is bound to (ADR-0024) |
+| `W : Account → ℕ` | balances: wallets, the collection accounts `K_ρ`, the suspense account `Z` and the FX desk accounts `FX_c`, each in one currency (ADR-0025) |
+| `H : ι ↦ (w, n, s, Θ)` | the hold ledger: account (`K_ρ` for a `Coll_ρ`), amount, state `s ∈ {R, P, Posted, Voided, Escalated, Captured, Split, Expired, Resolved, Delivered, Refunded}`, constructor |
+| `F : ι ↦ f`, `f ∈ {C, A, M(n′), N}` | the rail's fate for each called hold, fixed at call time; `M(n′)`: committed for `n′ ≠ n` (M1); `N`: never received (A4, ADR-0025) |
+| `D : k ↦ (ρ, ι)` | the key table: the hold each idempotency key is bound to, per binding (ADR-0024, ADR-0025) |
+| `Dp : ι ↦ ℕ` | recorded deposit of each collection, `Dp(ι) ≤ n`, `0` by default (ADR-0025) |
 | `I ∈ ℕ` | inbound: the total the rails deposited into the collection accounts, expected or not |
-| `U : ρ ↦ ℕ` | unattributed: the part of `W(K_ρ)` deposited for no open collection (ADR-0024) |
+| `U : u ↦ (ρ, m)` | unattributed records: deposits, or excess parts of deposits, for no open collection (ADR-0024, ADR-0025). `U(ρ)` is the sum of `ρ`'s records |
+| `Zr : z ↦ m` | suspense records, one per escalation of money; `W(Z)` is their sum (ADR-0025) |
+| `Rf` | references already used: each deposit reference is recorded once, and each piece of evidence justifies one resolution (ADR-0025) |
 | `S ∈ ℕ` | settled: the total the runtime swept out of `K`, outside flows |
 | `Q` | multiset of deferred reconciliations `⟨ι; e_c; e_a; e_t⟩` |
 | `T` | multiset of threads (closed terms) |
 
-A flow starts as `⟨W₀ ; ∅ ; ∅ ; ∅ ; 0 ; 0 ; 0 ; ∅ ; {e}⟩` with `⊢ e : Unit`, where `W₀`
+A flow starts as `⟨W₀ ; ∅ ; ∅ ; ∅ ; ∅ ; 0 ; ∅ ; ∅ ; ∅ ; 0 ; ∅ ; {e}⟩` with `⊢ e : Unit`, where `W₀`
 gives the wallets and the FX desk accounts their opening balances and `W₀(K_ρ) = W₀(Z) = 0`.
 There is no error state. Escalated `Money` is a balance of `Z` (ADR-0024; the former counter
-`X`).
+`X`), recorded in `Zr` one escalation at a time (ADR-0025). A thread's **checkpoint** is
+durable; the abort rules (R-Split-Abort, R-SplitBy-Abort, R-Expire-Abort) delete it in the
+same step (ADR-0025).
 
 **Durable segments (ADR-0024).** A thread's steps between two rail requests form a
 **segment**. All of a segment's ledger effects, and the checkpoint that ends it, are **one
@@ -458,16 +492,17 @@ writes ahead. A `defer` arm is a thread like any other, so it is segmented the s
 (M-8).
 
 Two derived quantities on each `K = K_ρ`:
-- `owed(K) = Σ { n̂_ι : Θ_ι = Coll_ρ, s_ι ∈ {P, Escalated} }`, every collection that may
-  still be owed money, **regardless of `F`**: what the runtime can compute (review item 2).
-  `n̂_ι` is `max(n, n′)` if the rail reported a commit for `n′` (fate `M(n′)`, which the
-  runtime journals), and `n` otherwise. A collection a human has resolved is `Resolved` and no
-  longer counts (ADR-0023);
-- `committed(K) = Σ { n_ι : Θ_ι = Coll_ρ, F(ι) = C, s_ι ∈ {P, Escalated} }`, the subset the
-  rail committed for the right amount. Note that `committed(K) ≤ owed(K)`.
+- `owed(K) = Σ { n_ι : Θ_ι = Coll_ρ, s_ι ∈ {P, Escalated} }`, the expected amount of every
+  collection that may still be owed money, **regardless of `F`**: what the runtime can compute
+  (review item 2). A collection a human has resolved is `Resolved` and no longer counts
+  (ADR-0023). Since a collection counts at most its expected amount (ADR-0025), ADR-0023's
+  `max(n, n′)` is no longer needed;
+- `recorded(K) = Σ { Dp(ι) : Θ_ι = Coll_ρ, s_ι ∈ {P, Escalated} }`, what has been deposited
+  for them. Since `Dp(ι) ≤ n_ι`, `recorded(K) ≤ owed(K)`.
 
-Write `dep(ι)` for what the rail deposited for a collection: `n` if `F(ι) = C`, `n′` if
-`F(ι) = M(n′)`, and `0` otherwise.
+**Deposits are events (ADR-0025).** Only R-Deposit credits a `K`. A rail's report never moves
+money; its fate `F` says what the rail decided, and the deposits it makes are recorded in `Dp`
+and `U` as they arrive.
 
 ### 3.2 Thread rules
 
@@ -484,15 +519,15 @@ Each rule rewrites one thread `E[r] ↦ E[r']`. Unchanged components are omitted
 | R-Reserve-Err | same, `W(w) < n` | `e₂[ins/y]` |
 | R-Expect | `let x = expect_ρ(n) in e`, `ι` fresh | `e[coll_ρ ι/x]`; `H(ι) := (K_ρ, n, R, Coll_ρ)` |
 | R-HoldFunds | `let x = hold_funds(w, money n) in e`, `ι` fresh | `e[hold ι/x]`; `H(ι) := (w, n, R, Hold)` (deposit and reserve in one step: `W(w)` unchanged) |
-| R-Send | `call_ρ(θ ι, k)`, `s = R`, `k ∉ dom D`, any `f ∈ {C, A, M(n′)}` | `⟦θ ι, k⟧` (the checkpoint); `D(k) := (ρ, ι)`; `s := P`; `F(ι) := f`; if `Θ = Coll_ρ`: `W(K_ρ) += dep(ι)`, `I += dep(ι)` |
+| R-Send | `call_ρ(θ ι, k)`, `s = R`, `k ∉ dom D`, any `f ∈ {C, A, M(n′), N}` | `⟦θ ι, k⟧` (the checkpoint); `D(k) := (ρ, ι)`; `s := P`; `F(ι) := f`. No money moves (ADR-0025) |
 | R-Dup | `call_ρ(θ ι, k)`, `s = R`, `D(k) = (ρ′, ι′) ≠ (ρ, ι)` | `(θ ι, Aborted(abrt ι))`; `s := P`; `F(ι) := A`. The request never reaches a rail: `Aborted(DuplicateKey)` |
-| R-Deliver-C | `⟦θ ι, k⟧`, `F(ι) = C` | `(θ ι, Committed(rcpt ι))` |
+| R-Deliver-C | `⟦θ ι, k⟧`, `F(ι) = C`, and `Dp(ι) = n` if `Θ = Coll_ρ` | `(θ ι, Committed(rcpt ι))` |
 | R-Deliver-A | `⟦θ ι, k⟧`, `F(ι) = A` | `(θ ι, Aborted(abrt ι))` |
-| R-Deliver-U | `⟦θ ι, k⟧` | `(θ ι, Unknown(probe ι))` (always, if `F(ι) = M(n′)`) |
-| R-Status | `status(probe ι)` | one of `Committed(rcpt ι)` if `F(ι) = C`, `Aborted(abrt ι)` if `F(ι) = A`, or `Unknown(probe ι)` (always, if `F(ι) = M(n′)`) |
+| R-Deliver-U | `⟦θ ι, k⟧` | `(θ ι, Unknown(probe ι))` (always, if `F(ι) ∈ {M(n′), N}`, or for a `Coll` whose `Dp(ι) ≠ n`) |
+| R-Status | `status(probe ι)` | one of `Committed(rcpt ι)` if `F(ι) = C` (and `Dp(ι) = n` for a `Coll`), `Aborted(abrt ι)` if `F(ι) = A`, or `Unknown(probe ι)` (always, if `F(ι) ∈ {M(n′), N}`) |
 | R-Read | `peek(θ ι)`, or `peek(money n)` | `(n, θ ι)`, or `(n, money n)` |
-| R-Convert-Ok | `case convert(money_{c₁} n, q) of {Ok(x, d) ⇒ e₁ ∣ Err(y, m) ⇒ e₂}`, `q(n) = (u, v)`, `W(FX_{c₂}) ≥ v` | `e₁[money_{c₂} v / x, money_{c₁} (n − u) / d]`; `W(FX_{c₁}) += u`; `W(FX_{c₂}) −= v` |
-| R-Convert-Err | same, `W(FX_{c₂}) < v` | `e₂[ins / y, money_{c₁} n / m]` (the input comes back) |
+| R-Convert-Ok | `case convert(money_{c₁} n, q) of {Ok(x, d) ⇒ e₁ ∣ Err(y, m) ⇒ e₂}`, `q(n) = (u, v)`, `W(FX_{c₂}) ≥ v`, `n ≤ max(q)`, `q` not expired | `e₁[money_{c₂} v / x, money_{c₁} (n − u) / d]`; `W(FX_{c₁}) += u`; `W(FX_{c₂}) −= v`; `q` is consumed |
+| R-Convert-Err | same, and `W(FX_{c₂}) < v`, or `n > max(q)`, or `q` expired | `e₂[ins / y, money_{c₁} n / m]` (the input comes back; `q` is consumed) |
 | R-Post-Hold | `post(hold ι, rcpt ι)`, `s = P`, `F(ι) = C` | `()`; `s := Posted` |
 | R-Post-Coll | `post(coll ι, rcpt ι)`, `s = P`, `F(ι) = C` | `money n`; `W(K) −= n`; `s := Posted` |
 | R-Void-R | `void(θ ι)`, `s = R` | `()`; if `Θ = Hold`: `W(w) += n`; `s := Voided` |
@@ -502,9 +537,9 @@ Each rule rewrites one thread `E[r] ↦ E[r']`. Unchanged components are omitted
 | R-Capture | `capture(hold ι)`, `s = R` | `money n`; `s := Captured` |
 | R-Unpack | `let x = unpack(pack(hold ι)) in e` | `e[hold ι/x]` |
 | R-SplitBy | `split_by(hold ι, [a₁, …, a_k])`, `s = R`, `Σ aᵢ = n`, `ι₁ … ι_k` fresh | `(pack(hold ι₁), …, pack(hold ι_k))`; `H(ιᵢ) := (w, aᵢ, R, Hold)`; `s := Split` |
-| R-SplitBy-Abort | `t = E[split_by(hold ι, [a₁, …, a_k])]`, `Σ aᵢ ≠ n` | as R-Split-Abort: thread `t` is removed; every hold or collection in `t`, including `ι`, gets `s := Escalated`; `W(Z) += μ(t)` (ADR-0021 decision 7, ADR-0024) |
+| R-SplitBy-Abort | `t = E[split_by(hold ι, [a₁, …, a_k])]`, `Σ aᵢ ≠ n` | as R-Split-Abort: thread `t` and its checkpoint are removed; every hold or collection in `t`, including `ι`, gets `s := Escalated`; if `μ(t) > 0`, a fresh record `Zr(z) := μ(t)` and `W(Z) += μ(t)` (ADR-0021 decision 7, ADR-0024, ADR-0025) |
 | R-Split | `split(money n, a)`, `a ≤ n` | `(money a, money (n − a))` |
-| R-Split-Abort | `t = E[split(money n, a)]`, `a > n` | thread `t` is removed; every hold or collection in `t` gets `s := Escalated`; `W(Z) += μ(t)`, in the same transaction (ADR-0024, M-2). A `defer` arm is a thread, so a failure in an arm stops that arm only |
+| R-Split-Abort | `t = E[split(money n, a)]`, `a > n` | thread `t` and its checkpoint are removed; every hold or collection in `t` gets `s := Escalated`; a fresh record `Zr(z) := μ(t)` and `W(Z) += μ(t)`, in the same transaction (ADR-0024, M-2; ADR-0025). A `defer` arm is a thread, so a failure in an arm stops that arm only |
 | R-Merge | `merge(money m, money n)` | `money (m + n)` |
 | R-Credit | `credit(w, money n)` | `()`; `W(w) += n` |
 | R-Defer | `defer(probe ι){r ⇒ e_c ∣ a ⇒ e_a ∣ Timeout ⇒ e_t}` | `()`; `Q += ⟨ι; e_c; e_a; e_t⟩` |
@@ -512,23 +547,28 @@ Each rule rewrites one thread `E[r] ↦ E[r']`. Unchanged components are omitted
 Here `θ ι` stands for `hold ι` or `coll_ρ ι` as `Θ` says. The pure rules (`let`, `let (x,y)`,
 `;`, `+`, and `case` on an outcome value) are standard.
 
+**Quote expiry (ADR-0025).** Time is abstracted, so "`q` expired" is a nondeterministic
+choice of the environment, as with R-Timeout. This over-approximates the real executions;
+every expired-quote step is an R-Convert-Err, which moves no money.
+
 ### 3.3 Scheduler and runtime rules
 
 | Rule | Condition | Effect |
 |---|---|---|
-| R-Resolve-C | `⟨ι; e_c; e_a; e_t⟩ ∈ Q`, `F(ι) = C` | remove it; `T += e_c[rcpt ι / r]` |
+| R-Resolve-C | `⟨ι; e_c; e_a; e_t⟩ ∈ Q`, `F(ι) = C` (and `Dp(ι) = n` for a `Coll`) | remove it; `T += e_c[rcpt ι / r]` |
 | R-Resolve-A | `⟨ι; e_c; e_a; e_t⟩ ∈ Q`, `F(ι) = A` | remove it; `T += e_a[abrt ι / a]` |
 | R-Timeout | `⟨ι; e_c; e_a; e_t⟩ ∈ Q` | remove it; `T += e_t` |
-| R-Expire-Abort | `t ∈ T` owns `θ ι` with `H(ι).s = R` and `F(ι)` undefined (never sent) | thread `t` is removed; `ι` gets `s := Expired` and, if `Θ = Hold`, `W(w) += n`; every other hold in `t` gets `s := Escalated`; `W(Z) += μ(t)`. Entries of `Q` are untouched (ADR-0024, settled point a) |
+| R-Expire-Abort | `t ∈ T` owns `θ ι` with `H(ι).s = R` and `F(ι)` undefined (never sent) | thread `t` and its checkpoint are removed; `ι` gets `s := Expired` and, if `Θ = Hold`, `W(w) += n`; every other hold in `t` gets `s := Escalated`; if `μ(t) > 0`, a fresh record `Zr(z) := μ(t)` and `W(Z) += μ(t)`. Entries of `Q` are untouched (ADR-0024, settled point a; ADR-0025) |
 | R-Settle | `0 < m ≤ W(K) − owed(K) − U(ρ)` | `W(K) −= m`; `S += m` |
-| R-Excess-Deposit | the rail deposits `m > 0` on `K_ρ` for no open collection (or beyond it, or after a close) | `W(K_ρ) += m`; `I += m`; `U(ρ) += m` (environment event) |
-| R-Human-Recv | `H(ι) = (K, n, Escalated, Coll_ρ)`, `dep(ι) > 0`, `ok(ι)`, a wallet `w_h` | `W(K) −= dep(ι)`; `W(w_h) += dep(ι)`; `s := Resolved` |
-| R-Human-Close | `H(ι) = (K, n, Escalated, Coll_ρ)`, `dep(ι) = 0`, `ok(ι)` | `s := Resolved` |
-| R-Human-Delivered | `H(ι) = (w, n, Escalated, Hold)`, `F(ι) = C`, `ok(ι)` | `s := Delivered` (counted as posted) |
-| R-Human-Refunded | `H(ι) = (w, n, Escalated, Hold)`, `F(ι) = A` or undefined, `ok(ι)` | `W(w) += n`; `s := Refunded` |
-| R-Human-Release | `0 < m ≤ W(Z)`, `ok`, a wallet `w_h` | `W(Z) −= m`; `W(w_h) += m` |
-| R-Human-Attribute | `0 < m ≤ U(ρ)`, `ok`, a wallet `w_h` | `W(K_ρ) −= m`; `U(ρ) −= m`; `W(w_h) += m` |
-| R-Crash | any | volatile state is lost; durable state (`W, H, F, D, I, U, S, Q` and every thread's last checkpoint) is unchanged (environment event) |
+| R-Deposit | the rail deposits `m > 0` on `K_ρ` under a reference `r ∉ Rf` (environment event, ADR-0025) | `W(K_ρ) += m`; `I += m`; `Rf += {r}`. If `r` names a key `k` with `D(k) = (ρ, ι)`, `Θ_ι = Coll_ρ` and `s_ι ∈ {P, Escalated}`: with `a = min(m, n_ι − Dp(ι))`, `Dp(ι) += a`, and if `m > a` a fresh record `U(u) := (ρ, m − a)`. Otherwise a fresh record `U(u) := (ρ, m)` |
+| R-Human-Recv | `H(ι) = (K, n, Escalated, Coll_ρ)`, `Dp(ι) > 0`, `ok(ι)`, a wallet `w_h` | `W(K) −= Dp(ι)`; `W(w_h) += Dp(ι)`; `s := Resolved` |
+| R-Human-Close | `H(ι) = (K, n, Escalated, Coll_ρ)`, `Dp(ι) = 0`, `ok(ι)` | `s := Resolved` |
+| R-Human-Delivered | `H(ι) = (w, n, Escalated, Hold)`, `F(ι) = C`, or `F(ι) = M(n′)` with `n′ > n` (the excess is a rail dispute outside our ledger), `ok(ι)` | `s := Delivered` (counted as posted) |
+| R-Human-Partial | `H(ι) = (w, n, Escalated, Hold)`, `F(ι) = M(n′)` with `n′ < n`, `ok(ι)` (ADR-0025) | `W(w) += n − n′`; `H(ι) := (w, n′, Delivered, Hold)` |
+| R-Human-Refunded | `H(ι) = (w, n, Escalated, Hold)`, `F(ι) ∈ {A, N}` or undefined, `ok(ι)` | `W(w) += n`; `s := Refunded` |
+| R-Human-Release | `Zr(z) = m`, `ok(z)` (ADR-0025) | `W(Z) −= m`; `W(dest(z)) += m`; `z` is removed from `Zr` |
+| R-Human-Attribute | `U(u) = (ρ, m)`, `ok(u)` (ADR-0025) | `W(K_ρ) −= m`; `W(dest(u)) += m`; `u` is removed from `U` |
+| R-Crash | any | volatile state is lost; durable state (`W, H, F, D, Dp, I, U, Zr, Rf, S, Q` and every live thread's last checkpoint) is unchanged (environment event) |
 | R-Done | `() ∈ T` | remove it |
 
 - **Exactly one arm runs.** A reconciliation leaves `Q` exactly once.
@@ -537,27 +577,39 @@ Here `θ ι` stands for `hold ι` or `coll_ρ ι` as `Θ` says. The pure rules (
 - **R-Expire-Abort** applies only to a hold that was never sent, so no rail can disagree:
   returning its funds is safe. The flow that owned it stops, and everything else it owned is
   escalated, as for a failed split.
-- **Human rules and `ok`.** `ok(ι)` (`ok` for amounts not tied to a hold) means the record
-  carries **evidence of a final rail outcome** (a final status for the key, or a rail
-  statement line referencing it) and the required **approvals**. Above the configured
-  threshold for the currency, that is two different approvers (maker-checker, ADR-0024
-  settled point d). The side conditions `F(ι) = C`, `F(ι) = A` or `dep(ι)` are what that
-  evidence shows. They are out-of-band knowledge supplied with the evidence, not a runtime
-  oracle (§5.3).
-- **R-Excess-Deposit and R-Crash** are environment events: a rail paying more or unexpectedly,
-  and the process dying. Assumption A3 makes them finite.
-- **R-Crash and resume.** Segments are atomic (§3.1), so a crash loses only volatile state: a
-  report delivered but not yet processed, or a segment that had not committed. Resuming
-  means taking the thread's checkpoint again. For an awaiting term `⟦θ ι, k⟧` that is a status
-  or lookup at the rail under `k`: R-Deliver again, with a report consistent with `F(ι)`
-  (A1 per key). Only if the rail never received the request is it sent, under the same `k`,
-  and `D(k) = (ρ, ι)` makes that the same operation. No rule ever sends a second request for
-  one key (`k ∉ dom D` in R-Send).
+- **Human rules and `ok` (ADR-0024, ADR-0025).** `ok(ι)` for a hold or collection, and `ok(z)`,
+  `ok(u)` for a record, mean that the resolution carries **evidence** and the required
+  **approvals**. Evidence is:
+  - a final rail outcome naming `(k, ι)` with `D(k) = (ρ, ι)`, final under the runtime's
+    finality rule (`aborts_final`, `abort_final_after`, the amount match,
+    `not_found_final_after`);
+  - **never sent**: fate `N` shown final under A4, or the runtime's own record of R-Dup
+    (a hold R-Dup aborted has `F(ι) = A` and no key bound to it, so only R-Human-Refunded
+    applies);
+  - **internal origin**, for a suspense record: the journal entries of the escalation.
+
+  Each piece of evidence has a reference `r ∉ Rf`, and the rule adds it to `Rf`, so it
+  justifies one resolution. Above the configured threshold for the currency, **per record or
+  hold**, two different approvers are required (maker-checker, ADR-0024 settled point d).
+  The side conditions on `F` are what the evidence shows: out-of-band knowledge supplied
+  with it, not a runtime oracle (§5.3). `Dp(ι)` and the records are runtime state.
+  `dest(z)` and `dest(u)` are set by policy for the record's kind and currency, not chosen
+  by the approver.
+- **R-Deposit and R-Crash** are environment events: a rail paying, expectedly or not, and the
+  process dying. Assumption A3 makes them finite.
+- **R-Crash and resume (ADR-0025).** Segments are atomic (§3.1), so a crash loses only
+  volatile state: a report delivered but not yet processed, or a segment that had not
+  committed. Resuming means taking the thread's checkpoint again. For an awaiting term
+  `⟦θ ι, k⟧` that is **only** a status or lookup at the rail under `k`: R-Deliver again, with a
+  report consistent with `F(ι)` (A1 per key). The request is **never sent again**, even if the
+  rail never received it: that case is the fate `N`, reported as `Unknown` (A4), and the
+  program escalates. No rule ever sends a second request for one key (`k ∉ dom D` in R-Send).
+  The checkpoints of a thread removed by an abort rule are gone, so no resume revives it.
 - **R-Settle** needs no oracle and makes progress (`m > 0`, review item 6).
 - **R-Human-\*** model a person resolving an escalated collection from the rail's own records
-  (ADR-0023): *received* moves what the rail actually deposited to a named account; *not
-  received* closes it. Either way the collection leaves `owed(K)`. The person reads the rail's
-  records, so the side condition on `dep(ι)` is out-of-band knowledge, not a runtime oracle.
+  (ADR-0023): *received* moves the recorded deposit `Dp(ι)` to a named account; *not
+  received* closes it. Either way the collection leaves `owed(K)`. Since ADR-0025, `Dp(ι)` is
+  runtime state recorded by R-Deposit, so the side condition needs no out-of-band knowledge.
 - **Amount mismatch (M1).** `F(ι) = M(n′)` is never reported as committed: R-Deliver-U is
   the only delivery rule for it, and R-Status reports `Unknown`, so no R-Resolve applies and the entry
   reaches R-Timeout. The program escalates the hold; the runtime has journaled the report.
@@ -584,16 +636,20 @@ the same convention.
 4. **Ownership.** If `H(ι).s ∈ {R, P}` then `own(C, ι) = 1`, otherwise `own(C, ι) = 0`. Each
    of `rcpt ι`, `abrt ι` and `probe ι` occurs at most once in `T ∪ Q`, and none once `H(ι).s`
    is terminal.
-5. **Evidence.** If `rcpt ι` occurs then `F(ι) = C`. If `abrt ι` occurs then `F(ι) = A`.
-   `probe ι` occurs only while `H(ι).s = P`.
-6. **Collection accounts.** For every binding, `W(K) ≥ committed(K) + U(ρ)`; more precisely
-   `W(K) ≥ Σ { dep(ι) : Θ_ι = Coll_ρ, s_ι ∈ {P, Escalated} } + U(ρ)`.
+5. **Evidence.** If `rcpt ι` occurs then `F(ι) = C`, and `Dp(ι) = n_ι` if `Θ_ι = Coll_ρ`. If
+   `abrt ι` occurs then `F(ι) = A`. `probe ι` occurs only while `H(ι).s = P`.
+6. **Collection accounts.** For every binding and currency, `W(K) ≥ recorded(K) + U(ρ)`, that
+   is `W(K) ≥ Σ { Dp(ι) : Θ_ι = Coll_ρ, s_ι ∈ {P, Escalated} } + U(ρ)`, and `Dp(ι) ≤ n_ι` for
+   every collection (ADR-0025).
 7. **Reserved holds have no evidence (ADR-0023).** If `H(ι).s = R` then none of `rcpt ι`,
    `abrt ι`, `probe ι` occurs in `T ∪ Q`.
 8. **Keys and checkpoints (ADR-0024).** Each `k ∈ dom D` is bound to exactly one hold, and
    `D(k) = (ρ, ι)` implies `F(ι)` is defined. An awaiting term `⟦θ ι, k⟧` occurs only if
    `D(k) = (_, ι)` and `H(ι).s = P`, and at most once. Every hold that was sent to a rail has
    exactly one key (`D` is injective on holds).
+9. **Records and checkpoints (ADR-0025).** For every currency, `W(Z) = Σ_z Zr(z)` and
+   `U(ρ) = Σ { m : U(u) = (ρ, m) }`, with every record positive. Every checkpoint belongs to a
+   live thread: a thread removed by an abort rule has none.
 
 The lemmas are ordered so that each depends only on earlier ones (review item 7).
 
@@ -606,33 +662,35 @@ from what each binds itself.
 **Lemma 2 (copy values carry nothing linear).** If `copy(τ)` and `⊢ v : τ`, then `v` contains
 no `money n`, no hold, collection or packed hold, and no evidence.
 
-*Sketch.* By T-Num, T-Unit, T-Wallet and T-Ins, the only values of copy types are `n`, `()`,
-`w` and `ins`.
+*Sketch.* By T-Num, T-Unit, T-Wallet and T-Ins, and the key constants, the only values of
+copy types are `n`, `()`, `w`, `ins` and keys `k` (ADR-0025). Quotes are not copy; they are
+affine, and a quote value `q` contains no money either.
 
 **Lemma 3 (substitution).** If `Γ, x:τ'; Δ ⊢ e : τ` with `copy(τ')`, or `Γ; Δ, x:τ' ⊢ e : τ`,
 and `·;Δ' ⊢ v : τ'`, then `Γ; Δ ⊎ Δ' ⊢ e[v/x] : τ`. In the linear case, `x` occurs exactly
-once on every path, counting additive branches once. In the copy case, the duplicated `v`
-carries nothing linear (Lemma 2).
+once on every path, counting additive branches once. In the affine case (ADR-0025), it occurs
+at most once, and a dropped `v` is a quote, which carries no money. In the copy case, the
+duplicated `v` carries nothing linear (Lemma 2).
 
 *Sketch.* Induction on the typing derivation, using T-Var-Copy and T-Var-Lin with empty `Δ`.
 
-**Lemma 4 (only six rules touch `K`).** `W(K)` changes only by:
-- R-Send on a `Coll_ρ` with `dep(ι) > 0` (`+dep(ι)`, and the right-hand side of invariant 6
-  grows by the same amount);
-- R-Excess-Deposit (`+m`, and `U(ρ)` grows by the same amount);
-- R-Human-Attribute (`−m`, and `U(ρ)` shrinks by the same amount);
-- R-Post-Coll (`−n`; that collection has `F(ι) = C`, so `dep(ι) = n`, and it leaves the sum);
-- R-Human-Recv (`−dep(ι)`, and that collection leaves the sum as it becomes `Resolved`);
-- R-Settle (`−m`, with `m ≤ W(K) − owed(K) − U(ρ)`). Since `dep(ι) ≤ n̂_ι` for every
-  collection, `owed(K) ≥ Σ dep(ι)` over those in `P` or `Escalated`, so
-  `W(K) − m ≥ owed(K) + U(ρ)` keeps the sum covered.
+**Lemma 4 (only five rules touch `K`).** `W(K)` changes only by:
+- R-Deposit (`+m`; `Dp(ι)` grows by `a` and `U(ρ)` by `m − a`, or `U(ρ)` by `m`, so the
+  right-hand side of invariant 6 grows by exactly `m`; `Dp(ι) ≤ n_ι` by the choice of `a`,
+  ADR-0025);
+- R-Human-Attribute (`−m`, and one record of `U(ρ)` worth `m` is removed);
+- R-Post-Coll (`−n`; by invariant 5 that collection has `Dp(ι) = n`, and it leaves the sum);
+- R-Human-Recv (`−Dp(ι)`, and that collection leaves the sum as it becomes `Resolved`);
+- R-Settle (`−m`, with `m ≤ W(K) − owed(K) − U(ρ)`). Since `Dp(ι) ≤ n_ι` for every
+  collection, `owed(K) ≥ recorded(K)`, so `W(K) − m ≥ owed(K) + U(ρ)` keeps the sum
+  covered.
 
 Each preserves invariant 6.
 
 *Sketch.* `K_ρ ∉ 𝒲`, so `reserve`, `hold_funds`, `void` of a `Hold`, `capture`, `credit` and
 `convert` never name a `K_ρ`, and R-Human-Release and R-Expire-Abort touch only `Z` and
-wallets. Rules on a `Coll` other than call, post and human resolution leave `W`
-unchanged. A collection escalated after the rail committed stays in `owed(K)` until a human
+wallets. R-Send moves no money (ADR-0025). Rules on a `Coll` other than post and human
+resolution leave `W` unchanged. A collection escalated after the rail committed stays in `owed(K)` until a human
 resolves it, so settlement cannot sweep money that resolution still needs.
 
 **Lemma 5 (co-location, ADR-0023).** In a well-typed configuration, for every `ι` with
@@ -678,15 +736,16 @@ mentioned are untouched because the rule does not change the parts they constrai
   `money n`; R-Reserve-Ok and R-HoldFunds touch no `K` (invariant 6).
 - **R-Reserve-Err.** Substitutes `ins`, which is copy (Lemmas 2, 3). `Σ` unchanged.
 - **R-Send.** `Σ(ι) := (P, Θ)`; invariant 3 holds since `F(ι)` is set. `⟦θ ι, k⟧` is typed by
-  T-Await, and `D(k) := (ρ, ι)` with `k` fresh in `D` keeps invariant 8. No evidence yet.
-  Invariant 6 by Lemma 4.
+  T-Await, and `D(k) := (ρ, ι)` with `k` fresh in `D` keeps invariant 8. No evidence yet. No
+  money moves, so invariant 6 is untouched.
 - **R-Deliver-C/A/U.** Replaces `⟦θ ι, k⟧` by `θ ι` and exactly one piece of evidence or one
-  probe matching `F` (invariants 4, 5), with the same type (T-Await, T-Call).
+  probe matching `F` (invariants 4, 5), with the same type (T-Await, T-Call). R-Deliver-C on
+  a `Coll` requires `Dp(ι) = n`, which invariant 5 records.
 - **R-Dup.** As R-Send then R-Deliver-A: `F(ι) := A` and one `abrt ι`. `D` is unchanged, and
   invariant 8 holds because `ι` is never sent.
-- **R-Convert-Ok/Err.** Consume the input `money` and substitute linear `money` values of the
-  right currencies, or the input itself back on `Err`, typed by T-Convert and Lemma 3. Only
-  `W(FX_c)` changes.
+- **R-Convert-Ok/Err.** Consume the input `money` and the quote, and substitute linear
+  `money` values of the right currencies, or the input itself back on `Err`, typed by
+  T-Convert and Lemma 3. Only `W(FX_c)` changes.
 - **R-Status.** Consumes `probe ι` and creates one `rcpt ι`, `abrt ι` or `probe ι`, matching
   `F` (invariant 5), in the same place (Lemma 5).
 - **R-Read.** Returns `n` (copy) and the same hold. `Σ` unchanged.
@@ -710,19 +769,20 @@ mentioned are untouched because the rule does not change the parts they constrai
   `Σ(ιᵢ) := (R, Hold)` for the fresh parts. Each `pack(hold ιᵢ)` occurs once. Held funds are
   unchanged because `Σ aᵢ = n`.
 - **R-Split, R-Merge, R-Credit.** Consume and produce `money` only; `Σ` unchanged.
-- **R-Split-Abort, R-SplitBy-Abort.** Remove a thread. Every hold it owned becomes
-  `Escalated`, and by Lemma 5 that thread also held all their evidence, which disappears with
-  it (invariant 4). Holds moved into `Q` belong to the scheduler, not to the thread (M7), and
+- **R-Split-Abort, R-SplitBy-Abort.** Remove a thread and its checkpoint (invariant 9). Every
+  hold it owned becomes `Escalated`, and by Lemma 5 that thread also held all their evidence,
+  which disappears with it (invariant 4). Its money becomes one suspense record. Holds moved into `Q` belong to the scheduler, not to the thread (M7), and
   are untouched.
 - **R-Defer.** Moves the probe and the captured `Δ₂` into `Q` (invariant 2, from T-Defer). By
   Lemma 5 the hold of the probe moves too.
 - **R-Resolve-C/A, R-Timeout.** Remove an entry and type the chosen arm by invariant 2 and
   Lemma 3, instantiating `r`/`a` with the evidence invariant 5 justifies. Lemma 1 keeps the
   ownership counts.
-- **R-Settle, R-Excess-Deposit, R-Human-\*.** Change `W`, `S`, `U` and `H` only;
-  invariant 6 by Lemma 4. Human resolution applies only to `Escalated` holds, collections and
-  amounts, which no term mentions.
-- **R-Expire-Abort.** As R-Split-Abort: removes a thread, makes everything it owned terminal
+- **R-Settle, R-Deposit, R-Human-\*.** Change `W`, `S`, `Dp`, `U`, `Zr`, `Rf` and `H` only;
+  invariant 6 by Lemma 4, invariant 9 because records are added and removed whole together
+  with their balance. Human resolution applies only to `Escalated` holds, collections and
+  records, which no term mentions.
+- **R-Expire-Abort.** As R-Split-Abort: removes a thread and its checkpoint, makes everything it owned terminal
   (Lemma 5 for its evidence), and leaves `Q` untouched.
 - **R-Crash.** Changes no durable component; the thread's checkpoint satisfies invariant 1 by
   the induction hypothesis for the configuration that committed it.
@@ -735,7 +795,7 @@ mentioned are untouched because the rule does not change the parts they constrai
 
 *Sketch.* If `Q ≠ ∅`, R-Timeout applies. Otherwise every well-typed redex steps:
 - `post`: by typing, invariants 3 and 5 give `s = P` and `F(ι) = C`. For a `Coll`,
-  invariant 6 gives `W(K) ≥ n`.
+  invariant 5 gives `Dp(ι) = n` and invariant 6 gives `W(K) ≥ n`.
 - `void(·, abrt ι)`: likewise.
 - `status`: R-Status always has a consistent report.
 - `unpack(pack(·))`, `peek`, `call`, `capture`, `escalate`, `expect`, `hold_funds`: always
@@ -768,8 +828,10 @@ agree on all reachable configurations.
   `F(ι) = A` itself, because it never asks the rail;
 - R-Resolve is a status report delivered by the scheduler.
 
-R-Settle uses `owed(K)` and `U(ρ)`, neither of which depends on `F`. The human rules need a
-final fate, but the human supplies it as evidence from the rail's own records (§3.3). So an implementation reacts to rail
+R-Settle uses `owed(K)` and `U(ρ)`, neither of which depends on `F`. R-Deliver-C on a `Coll`
+also needs `Dp(ι) = n`, which is runtime state (ADR-0025). The human rules need a final fate,
+but the human supplies it as evidence from the rail's own records (§3.3); R-Human-Recv moves
+the recorded `Dp(ι)`, which the runtime knows. So an implementation reacts to rail
 reports and keeps the ledger, and never needs to know a fate the rail has not reported. Under
 A1 those reports equal `F`.
 
@@ -790,23 +852,23 @@ Then:
 
 > **Theorem (Termination, review item 6).** There is no infinite sequence `C₀ → C₁ → …` from
 > a well-typed configuration that contains finitely many environment events (R-Crash,
-> R-Excess-Deposit; assumption A3).
+> R-Deposit; assumption A3).
 
 *Sketch.* Every step strictly decreases `M`.
 
 | Rule | Effect on `M` |
 |---|---|
-| thread rules | consume at least one non-value node: `M₁` falls by ≥ 1. Substituting values adds nothing (values have size 0); R-Send on a committed `Coll` raises `W(K)` and an escalation raises `E`, but `M₁` falls first. R-SplitBy yields values only |
+| thread rules | consume at least one non-value node: `M₁` falls by ≥ 1. Substituting values adds nothing (values have size 0); an escalation raises `E`, but `M₁` falls first. R-SplitBy yields values only |
 | R-Split-Abort | removes a thread: `M₁` falls by ≥ 1 |
 | R-Defer | the thread loses `3 + arms` and `Q` gains `2 + arms`: `M₁` falls by 1 |
 | R-Resolve, R-Timeout | `Q` loses `2 + arms` and `T` gains `1 + |chosen arm|`: `M₁` falls by ≥ 1 |
 | R-Done | removes a thread of weight 1 |
 | R-Send, R-Deliver | R-Send replaces the `call` node by `⟦·⟧` (size 1); R-Deliver removes `⟦·⟧`: `M₁` falls by ≥ 1 each time. R-Dup is a thread rule |
-| R-Human-Recv/Close/Delivered/Refunded | `M₁` unchanged; `E` falls by 1 |
-| R-Human-Release, R-Human-Attribute | `M₁` and `E` unchanged; `W(Z)` or `W(K_ρ)` falls by `m > 0` |
+| R-Human-Recv/Close/Delivered/Partial/Refunded | `M₁` unchanged; `E` falls by 1 |
+| R-Human-Release, R-Human-Attribute | `M₁` and `E` unchanged; `W(Z)` or `W(K_ρ)` falls by the record's `m > 0` |
 | R-Settle | `M₁` and `E` unchanged; `Σ W(K_ρ)` falls by `m > 0` |
 | R-Expire-Abort | removes a thread: `M₁` falls by ≥ 1 |
-| R-Crash, R-Excess-Deposit | environment events, finitely many by A3; between two of them the measure decreases |
+| R-Crash, R-Deposit | environment events, finitely many by A3; between two of them the measure decreases |
 
 `ℕ × ℕ × ℕ` is well-founded under the lexicographic order.
 
@@ -816,19 +878,23 @@ Then:
 *Sketch.* By Progress, a non-final configuration always has an enabled step: a thread step,
 R-Deliver for an awaiting term, or R-Timeout when `Q ≠ ∅`. A2 guarantees that the runtime
 eventually delivers every sent request and processes every deferred entry, and A3 that
-crashes and unexpected deposits stop. The runtime takes thread steps. A2 guarantees that it eventually
+crashes and deposits stop. The runtime takes thread steps. A2 guarantees that it eventually
 takes the scheduler step for every deferred entry; A2 is reasonable because every `until` is
 finite (N0206, ADR-0023). By Termination, it cannot step forever.
 
 ### 5.4b Crash equivalence (ADR-0024)
 
-Write `dur(C) = ⟨W, H, F, D, I, U, S, Q⟩` for the durable part of a configuration, and `T̂` for
-the multiset of the threads' last checkpoints.
+Write `dur(C) = ⟨W, H, F, D, Dp, I, U, Zr, Rf, S, Q⟩` for the durable part of a
+configuration, and `T̂` for the multiset of the threads' last checkpoints.
 
 > **Theorem (Crash equivalence).** For every execution `C₀ → … → C_n` that contains R-Crash
-> steps, there is an execution `C₀ → … → C′_m` without them such that
-> `dur(C_n) = dur(C′_m)` and the two make the same rail requests: one R-Send per key, with the
-> same `(ρ, ι)` and the same fate.
+> steps, there is an execution `C₀ → … → C′_m` without them and a bijection `π` on hold names
+> such that `dur(C_n) = π(dur(C′_m))`, and the two make the same rail requests up to `π`: one
+> R-Send per key, with the same binding, `π`-related holds and the same fate (ADR-0025).
+
+The renaming is needed because R-Reserve-Ok, R-Expect, R-HoldFunds and R-SplitBy only require
+a fresh name, and a segment re-run after a crash may pick a different one (Lemma 6). Record
+names `z` and `u` are fresh in the same way and are renamed alongside.
 
 *Sketch.* Segments are atomic (§3.1), so before and after R-Crash the durable state is the same.
 The threads are their checkpoints: either an awaiting term `⟦θ ι, k⟧` or the state at a
@@ -841,13 +907,14 @@ committed segment boundary. Delete each R-Crash step:
   same `⟦θ ι, k⟧`, and both are consistent with `F(ι)` (A1 per key), so the uncrashed
   execution can choose the second one directly. That is possible because R-Deliver is
   nondeterministic only among reports consistent with `F(ι)`.
-- **No second send.** R-Send requires `k ∉ dom D`, and the resume path is R-Deliver, so no key
-  is sent twice. A resend made because the rail never received the first request is,
-  from the rail's side, the first R-Send for `k`.
+- **No second send (ADR-0025).** R-Send requires `k ∉ dom D`, and the resume path is only
+  R-Deliver, so no key is sent twice. A request the rail never received has fate `N` from its
+  R-Send, in both executions, and is reported as `Unknown`; it is never resent.
 
-Every theorem of this section therefore holds for executions with crashes. The simulator's
-`crash_after(n)` checks exactly `dur(C_n) = dur(C′_m)` against the uncrashed run
-(`10-testing.md`).
+Every theorem of this section is invariant under renaming (Lemma 6), so each holds for
+executions with crashes. The simulator's `crash_after(n)` checks exactly
+`dur(C_n) = π(dur(C′_m))` against the uncrashed run, comparing generated ids through a
+bijection (`10-testing.md`).
 
 ### 5.5 Conservation
 
@@ -865,7 +932,8 @@ $$
 
 `Σ W(w)` ranges over every account, including `K_ρ`, the suspense account `Z` and the FX desk
 accounts `FX_c`. Conservation holds **per currency**: each term counts amounts of one
-currency.
+currency, and every account holds one currency (ADR-0025). For a partially delivered hold,
+`n_ι` is the delivered amount `n′` (R-Human-Partial).
 
 The terms are, in order:
 - **balances**, including `K`;
@@ -889,11 +957,11 @@ ADR-0023's separate exchange buckets are no longer needed. Allowances return wit
 | R-HoldFunds | live money to held |
 | R-SplitBy | held to held (`Σ aᵢ = n`) |
 | R-SplitBy-Abort | as R-Split-Abort |
-| R-Send, `Coll` with a deposit | `+dep(ι)` to `W(K)` and to `I` |
-| R-Excess-Deposit | `+m` to `W(K)` and to `I` (and to `U`, which is part of `W(K)`) |
+| R-Send | no money moves (ADR-0025) |
+| R-Deposit | `+m` to `W(K)` and to `I` (split between `Dp(ι)` and a `U` record, both part of `W(K)`) |
 | R-Deliver, R-Dup | no money moves |
 | R-Convert-Ok | `c₁`: live money `n` to `FX_{c₁}` (`u`) and dust (`n − u`); `c₂`: `FX_{c₂}` to live money (`v`) |
-| R-Convert-Err | no money moves |
+| R-Convert-Err | no money moves (the quote carries none) |
 | R-Post-Hold | held to delivered |
 | R-Post-Coll | `W(K)` to live money |
 | R-Void, `Hold` | held to balance |
@@ -901,10 +969,11 @@ ADR-0023's separate exchange buckets are no longer needed. Allowances return wit
 | R-Capture | held to live money |
 | R-Split, R-Merge | amounts preserved |
 | R-Credit | live money to balance |
-| R-Split-Abort, R-Expire-Abort | the thread's held to escalated (and, for the expired hold, held to balance); `μ(t)` to `W(Z)` |
+| R-Split-Abort, R-Expire-Abort | the thread's held to escalated (and, for the expired hold, held to balance); `μ(t)` to `W(Z)`, as one record |
 | R-Human-Delivered | escalated to delivered |
+| R-Human-Partial | escalated `n` to delivered `n′` and balance `n − n′` |
 | R-Human-Refunded | escalated to balance |
-| R-Human-Release, R-Human-Attribute | `W(Z)` or `W(K)` to a wallet: balance to balance |
+| R-Human-Release, R-Human-Attribute | a whole record of `W(Z)` or `W(K)` to its destination: balance to balance |
 | R-Crash | no durable component changes |
 | R-Settle | `W(K)` to `S` |
 | R-Human-Recv | `W(K)` to `W(w_h)`: balance to balance |
@@ -924,17 +993,23 @@ $$
 > **Theorem (Agreement).** In every reachable configuration:
 > 1. if `H(ι).s = Posted` then `F(ι) = C`: the rail committed, for the hold's amount;
 > 2. if `H(ι).s = Voided` and `F(ι)` is defined, then `F(ι) = A`;
-> 3. if `H(ι).s = Delivered` then `F(ι) = C`, and if `H(ι).s = Refunded` then `F(ι) = A` or
->    the hold was never sent;
-> 4. a key is sent to a rail at most once, and only for the operation bound to it.
+> 3. if `H(ι).s = Delivered` then `F(ι) = C`, or `F(ι) = M(n′)` and the delivered amount is
+>    `min(n, n′)`; if `H(ι).s = Refunded` then `F(ι) ∈ {A, N}` or the hold was never sent, and
+>    a hold aborted by R-Dup is never `Delivered`;
+> 4. a key is sent to a rail at most once, only for the hold bound to it, and never again
+>    after a crash (ADR-0025);
+> 5. a collection is `Posted` only if `F(ι) = C` and its recorded deposit equals its expected
+>    amount, and each deposit reference and each piece of evidence is used at most once.
 
 *Sketch.* Posted is entered only by R-Post-\*, and Voided after a call only by R-Void-P. Both
 require the matching `F`, and well-typed programs always meet those conditions (Erasure). A
 fate `M(n′)` is never reported as committed (§3.3), so a hold with the wrong amount is never
 posted. A hold whose fate the program never learned ends **settled correctly after
 reconciliation, or `Escalated`** (review R2). Real rails meet the model's reporting rules by
-A1 (per key) and A1′. Delivered and Refunded need the matching fate in R-Human-\*; the
-evidence the human supplies shows it (ADR-0024). Item 4 is R-Send's `k ∉ dom D` and R-Dup.
+A1 (per key), A1′ and A4. Delivered, Partial and Refunded need the matching fate in
+R-Human-\*; the evidence the human supplies shows it (ADR-0024), and names the hold's own key
+(ADR-0025). Item 4 is R-Send's `k ∉ dom D`, R-Dup, and resume by R-Deliver only. Item 5 is
+R-Deliver-C's `Dp(ι) = n` and `Rf`.
 
 ### 5.7 No orphaned holds (G3)
 
@@ -1022,12 +1097,16 @@ reject. They are what keeps surface programs inside the fragment modelled here (
 | Termination, A2 | §9 termination obligation |
 | `Total − I`, Agreement, A1, A1′ | §9 conservation and agreement; `aborts_final`, `abort_final_after` (`08`, N0904) |
 | scope note: flows not modelled | flow signatures are Copy (N0309); flows return `Result<T, Reason>` |
-| key table `D`, R-Send/R-Dup, A1 per key | keys bind operations; `Aborted(DuplicateKey)` (`01` §7, `07`) |
+| key table `D`, R-Send/R-Dup, A1 per key | keys bind holds per binding; `Aborted(DuplicateKey)` (`01` §7, `07`) |
+| one thread per invocation | flow invocation ids; host retries never re-run a flow (`01` §7, `07`) |
+| fate `N`, A4, resume by R-Deliver only | key-addressable lookup, `not_found_final_after`, `idempotency_retention` (`08`, N0905, N0906); no resend (`01` §16) |
+| R-Deposit, `Dp`, `Rf` | deposit events, `deposits` table with unique `(binding, rail_ref)` (`07`) |
+| T-Weaken-Aff, `Quote` affine | affine kind (`03` §2.3); `convert` consumes the quote |
 | segments, `⟦θ ι, k⟧`, R-Crash, crash equivalence | durable flows and defer arms (`01` §16); write-ahead; `crash_after(n)` (`08`, `10`) |
 | R-Expire-Abort | expiry only of never-sent holds, aborting the flow (`01` §5) |
-| `Z`, `FX_c`, T-Convert | suspense account; FX desk; `convert` returns `Result<…, (Insufficient, Money)>` (`01` §3) |
-| `U(ρ)`, R-Excess-Deposit, R-Human-Attribute | unattributed bucket, not settleable (`01` §11, `08`) |
-| R-Human-\*, `ok` | escalation resolution with final-outcome evidence and maker-checker (`07`) |
+| `Z`, `Zr`, `FX_c`, T-Convert | suspense account and records; FX desk; `convert` returns `Result<…, (Insufficient, Money)>` (`01` §3) |
+| `U`, R-Deposit, R-Human-Attribute | unattributed records, not settleable, released whole (`01` §11, `08`) |
+| R-Human-\*, `ok` | escalation resolution with evidence naming `(key, hold)`, never-sent and internal-origin evidence, partial delivery, per-record maker-checker and policy destinations (`07`) |
 | `probe ι` asks its own binding | `p.status()`; N0207 |
 
 ---
@@ -1115,3 +1194,19 @@ behaviour the guarantees depend on was not determined. ADR-0021 resolved all ten
 | M-8 | `defer` arms were not durable. | Arms are threads, segmented like flows. |
 | Low | Lists of collections; plain probes; Percent split rounding; `Money.amount`; `Account`; failed split in an arm; cross-references; `03` §10. | No lists of `Coll`; plain probes are not modelled and carry no money; Percent needs rounding (N0304); T-Read on `Money`; `Account` as `Wallet`; R-Split-Abort stops only the arm's thread; `03` §10 lists every theorem. |
 
+## 11. Runtime-layer review and its resolution (ADR-0025)
+
+| Item | Finding | Resolution here |
+|---|---|---|
+| C1 | Host retries were deduplicated per rail key, so a retried flow re-ran its ledger effects. | One thread per invocation (Assumptions); `D(k) = (ρ, ι)` binds keys to holds. |
+| H1 | A resume could resend a request the rail had received. | Fate `N` and A4; resume only by R-Deliver; crash equivalence without resend. |
+| H2 | Excess deposits counted both in the collection and in `U`. | `Dp(ι) ≤ n`; R-Deposit splits a deposit between `Dp` and a `U` record; `owed` counts `n`. |
+| H3 | A `defer` arm could re-run from its start after a crash. | Arms are threads with checkpoints (§3.1); the runtime stores the segment index (`07`). |
+| H4 | Deposits were inferred from reports. | R-Deposit is the only rule crediting `K`; R-Deliver-C on a `Coll` needs `Dp(ι) = n`; R-Human-Recv moves `Dp(ι)`. |
+| H5 | Evidence was not tied to a hold. | `ok(ι)` needs evidence naming `(k, ι)` with `D(k) = (ρ, ι)`; an R-Dup hold can only be refunded. |
+| H6 | Suspense and unattributed money were released in arbitrary amounts. | Records `Zr` and `U`, released whole to `dest`; maker-checker per record. |
+| M1 | No "never sent", "internal origin" or partial delivery. | Evidence kinds in `ok`; R-Human-Partial. |
+| M2 | Evidence could be a non-final raw status. | `ok` uses the runtime's finality rule. |
+| M3 | The `07` schema did not match the model. | Not a calculus item; `07` §2. |
+| M4 | A quote could be reused, had no expiry or limit. | `Quote` affine (T-Weaken-Aff, no contraction); R-Convert-Err on expiry or `n > max(q)`. |
+| Low | `K`, `Z` not per currency; Lemma 2 missed keys; crash equivalence needed renaming; aborted threads kept checkpoints. | Per-currency accounts (§1.1); Lemma 2; `π` in §5.4b; abort rules delete checkpoints (invariant 9). |

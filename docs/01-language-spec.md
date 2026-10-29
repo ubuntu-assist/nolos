@@ -32,6 +32,9 @@ Every type has a **kind**:
   (ADR-0021, ADR-0022), and any record or enum containing a linear field. A plain `Probe` (from
   an outcome not tied to a hold) carries **no money**; it only lets the program ask again.
   (`Allowance<C>` returns with M8 and its own ADR; ADR-0024.)
+- **Affine** — may be used **at most once**, and may be dropped unused: `Quote<C1,C2>`
+  (ADR-0025). A quote holds no money, so dropping it loses nothing; using it twice (N0101)
+  would convert twice at one rate. Its `@copy` fields and `quote.apply` are reads.
 
 - **Handle** — opaque references to host-provided resources, Copy but effect-gated:
   `Wallet`, `Account`, `Device`, `Customer`, `Merchant`, `Agent`, and `CollectionAccount`
@@ -114,9 +117,13 @@ table, overridable in `nolos.toml`. There is no way to write a `Money` literal.
 |---|---|---|
 | `m1 + m2` | `Money<C,S>` | Merges funds |
 | `split(m, [a1, a2, ...])` | `(Money, Money, ..., Remainder<C>)` | Parts are `Amount`s or `Percent`s. A `Percent` part needs `round = R` (N0304, ADR-0024). The checker proves `Σ parts ≤ m.amount` when possible, else inserts a runtime check (N0110 warning); if it fails, see §5 |
-| `convert(m, quote, round = R)` | `Result<(Money<C2,S2>, Money<C1,S1>), (Insufficient, Money<C1,S1>)>` | A ledger operation against the **FX desk account** at the explicit `quote` (ADR-0024): `Ok` gives the converted funds and the dust; `Err` (the desk lacks `C2`) gives the input `Money` back, which must still be used |
+| `convert(m, quote, round = R)` | `Result<(Money<C2,S2>, Money<C1,S1>), (Insufficient, Money<C1,S1>)>` | A ledger operation against the **FX desk account** at the explicit `quote` (ADR-0024), which it consumes in both branches (affine, ADR-0025): `Ok` gives the converted funds and the dust; `Err` gives the input `Money` back, which must still be used. `.reason` says why: `fx_desk_short` (the desk lacks `C2`), `quote_expired`, or `quote_max_exceeded` (`m.amount` above the quote's `max`) |
 | `account.credit(m)` | `()` | Consumes `m` |
 | `m.amount` | `Amount<C,S>` | `@copy` read |
+
+A quote comes from `fx::quote(C1, C2, valid = D, max = Amount<C1,S1>)`, a plain outcome
+whose `Committed` value is an affine `Quote<C1,C2>` with `@copy` fields `.expiry` and `.max`
+(ADR-0025).
 
 ### 3.4 Remainder
 
@@ -169,9 +176,19 @@ enum Outcome<T> { Committed(T),          Aborted(Reason),   Unknown(Probe) }    
     `Timeout`.
   - **A1′ (time-based finality).** A rail with `aborts_final = false` never commits more than
     `D` after reporting a failure.
-  - A report that contradicts a final one (A1 or A1′ broken) is journaled and escalated as a
-    reconciliation exception (`07-runtime.md`). The program may already have voided, so this
-    is a case for humans.
+  - **A4 (honest "not found", ADR-0025).** Every adapter declares a key-addressable `lookup`
+    and `not_found_final_after = D` (N0905, N0906). A rail that answers "not found" for a
+    key `D` or more after its request was checkpointed never received that request and never
+    will. Before `D`, "not found" is `Unknown`. After it, the request is final as **never
+    received**: still delivered as `Unknown` (the program reaches `Timeout` and escalates),
+    and usable as "never sent" evidence (§11).
+  - A report that contradicts a final one (A1, A1′ or A4 broken) is journaled and escalated
+    as a reconciliation exception (`07-runtime.md`). The program may already have voided, so
+    this is a case for humans.
+  - **A rail's duplicate-key rejection** (e.g. GSMA with `idempotency = reject`) means the
+    rail has the key. It is delivered as `Unknown`, never `Aborted`, and the runtime looks
+    the key up (ADR-0025). `Aborted(DuplicateKey)` is only the runtime's own refusal, which
+    never reaches the rail (§7).
 - **Committed amount ≠ requested amount (ADR-0023).** If a rail reports that it committed an
   amount other than the hold's, the runtime never delivers `Committed`. It journals the
   report, opens a reconciliation exception, and delivers `Unknown` (status reports stay
@@ -250,9 +267,10 @@ including a second rail call on a `Pending` hold (ADR-0023). `@copy` reads (`.am
 - **A failed split assertion** (a `split_by` of a hold, or a `split` of `Money`) stops the flow
   and atomically escalates **everything the flow owns**: the parent hold, every other hold,
   all `Money` (to the suspense account, §11) and all evidence. No parts are created
-  (ADR-0021, ADR-0024). Values owned by a scheduled `defer` are not the flow's and are
-  untouched. Inside a `defer` arm, the failure stops that arm and escalates everything the arm
-  owns.
+  (ADR-0021, ADR-0024). The stopped flow's checkpoints are deleted in the same transaction,
+  so no resume can revive it (ADR-0025). Values owned by a scheduled `defer` are not the
+  flow's and are untouched. Inside a `defer` arm, the failure stops that arm and escalates
+  everything the arm owns.
 - Lists of holds are used with `for` only: `for (e, part) in parts { … }` gives each
   iteration a fresh hold name. Any other element access is **N0109**. Inside such a loop,
   `return` and `?` are **N0102**: the elements not yet visited would be dropped. Settle the
@@ -261,7 +279,8 @@ including a second rail call on a `Pending` hold (ADR-0023). `@copy` reads (`.am
 - **Expiry (ADR-0024).** The runtime auto-expires only a hold or collection that is
   `Reserved` and was **never sent** to a rail. Expiry is atomic with **aborting the flow that
   owns it**: the hold returns to its wallet (no rail was ever asked, so this is safe),
-  everything else the flow owns is escalated, and the flow is not resumed. A `Pending` hold
+  everything else the flow owns is escalated, its checkpoints are deleted in the same
+  transaction, and the flow is not resumed (ADR-0025). A `Pending` hold
   never expires; a `defer … until = hold.expiry` reaches its `Timeout` arm instead. Values moved
   into a scheduled `defer` are owned by the runtime scheduler, not by the flow (ADR-0023), and
   expiry never touches them.
@@ -289,8 +308,13 @@ Semantics:
 - Compiles to a **durable state machine** persisted by the runtime (`07-runtime.md`). Each arm
   is **segmented and checkpointed like a flow** (§16, ADR-0024): it resumes after a crash, and
   a failed split assertion in an arm stops that arm only (§5).
+- **Arms never re-run (ADR-0025).** The arm's first segment commits in the same transaction
+  that marks the defer as running that arm. Every checkpoint stores its segment index, and a
+  resumed arm continues from its last checkpoint, never from its beginning.
 - The runtime calls the rail's status endpoint every `every`, until a definitive outcome or
-  `until` elapses, then runs the matching arm exactly once.
+  `until` elapses, then runs the matching arm exactly once. The runtime clamps `until` to the
+  request's send time plus the adapter's `idempotency_retention`, because the rail's answers
+  about the key mean nothing after that; each clamp is journaled (ADR-0025).
 - All three arms are mandatory (N0204). For a probe `Probe<ι>`, the `Committed` and `Aborted`
   arms bind `Receipt<ι>` and `Abort<ι>` for the same hold. The `Timeout` arm must leave every
   captured linear value in a terminal state; `escalate(x)` is the usual choice.
@@ -317,15 +341,23 @@ Semantics:
   - `reject` (GSMA MM): a retry with the same correlation ID is rejected; the generated code
     instead queries `/responses/{id}` (lookup protocol).
   The compiler selects the retry protocol; the programmer never writes retry loops.
-- **Keys bind operations (ADR-0024).** On first use, the runtime binds a key to one operation:
-  `(rail binding, operation, hold name, amount, counterparty)`.
-  - Reusing the key for a **different** operation (another hold, amount or counterparty) is
-    never sent to the rail. It returns `Aborted(DuplicateKey)` for the new hold. That is a true
-    abort, because the rail did nothing for that hold, so voiding it is safe.
-  - Reusing it for the **same** operation (a host retry, or a resume after a crash, §16)
-    returns the original result. If the original was `Unknown`, it returns the rail's
-    current status for the key: `Committed` or `Aborted` if final by then, else `Unknown` with
-    the same probe binding.
+- **Flow invocations (ADR-0025).** The host starts a flow with an **invocation id**. The
+  runtime records the invocation (id, flow, argument hash) in the transaction of the flow's
+  first segment, and its result when it ends. A retry with the same id **never re-runs the
+  flow**: it returns the recorded result, or awaits it while the flow runs. The same id with
+  different arguments is refused to the host (`InvocationMismatch`). Host retries are
+  therefore deduplicated per invocation, before any rail key is involved.
+- **Keys bind holds (ADR-0024, ADR-0025).** On first use, the runtime binds
+  `(rail binding, key)` to one hold. A hold makes at most one rail call (N0103), so the hold
+  fixes the operation, amount and counterparty.
+  - Reusing the key for **another hold** is never sent to the rail. It returns
+    `Aborted(DuplicateKey)` for the new hold. That is a true abort, because the rail did
+    nothing for that hold, so voiding it is safe. Such a hold has no bound key, and if it is
+    escalated it can only be resolved as refunded (§11).
+  - The only reuse for the **same** hold is a resume after a crash (§16). It never resends:
+    it returns the original result, or the rail's current status for the key (by lookup or
+    status): `Committed` or `Aborted` if final by then, else `Unknown` with the same probe
+    binding.
 
 ## 8. Tariffs
 
@@ -382,43 +414,71 @@ plain `Outcome` there (N0902). `custody = outbound` operations take a `Hold`, an
 
 **Collection accounts.** Each rail binding `R` has its own collection account, configured in
 `nolos.toml` (`[rails.R] collection_account = "…"`, ADR-0023); two bindings of the same
-adapter never share one. `R::collection` has type `CollectionAccount`, a handle distinct
+adapter never share one. The runtime keeps one sub-account per currency (`K_{R,c}`), and
+`owed`, `U` and settlement are per currency (ADR-0025). `R::collection` has type `CollectionAccount`, a handle distinct
 from `Wallet` and `Account`. Programs can name it (for example in journal entries) but cannot
 move money in or out of it:
 - it has no `reserve`, `credit`, `debit`, `hold_funds` or `capture` (**N0307**);
 - it is not accepted where a `Wallet` or `Account` is expected (N0307).
 
-Money enters it only when the rail commits an internal-custody operation. A deposit that
-matches no `Pending` collection, the excess of a deposit over its collection, and a deposit
-for a collection already closed go to the binding's **unattributed** bucket `U(K)`
-(ADR-0024). `U(K)` is owed and cannot be settled until a human attributes it from rail
+Money enters it only through **deposit events** `Deposit(binding, rail ref, amount)`,
+recorded from callbacks, statement imports or account notifications, separately from outcome
+reports; a report never moves money (ADR-0025). A deposit for a collection counts up to its
+**expected amount** as that collection's recorded deposit; the excess, a deposit that matches
+no `Pending` collection, and a deposit for a collection already closed go to the binding's
+**unattributed** bucket `U(K)`, one record each (ADR-0024, ADR-0025). A collection is
+delivered `Committed` only when the rail reports a commit **and** its recorded deposit equals
+the expected amount; until both agree it is `Unknown`, and any mismatch (a deposit with an
+abort, a commit with no deposit by `until`, a short or long deposit) is journaled and opens a
+reconciliation exception. `U(K)` is owed and cannot be settled until a human attributes it from rail
 statements. Money leaves only through `post(receipt)` on a `Collection`, which returns that
 amount as `Money`, through attribution, or through runtime settlement outside flows.
 Settlement may withdraw only `W(K) − owed(K) − U(K)`, where
-`owed(K)` is the total of **every** collection of that binding in `Pending` or `Escalated`,
-whatever the rail's outcome (ADR-0022). The runtime can compute that without knowing the
+`owed(K)` is the total expected amount of **every** collection of that binding in `Pending`
+or `Escalated`, whatever the rail's outcome (ADR-0022, ADR-0025). The runtime can compute that without knowing the
 rail's answers. This keeps every committed collection postable: invariant 6 of
 `formal/lambda-nolos.md`. When a human resolves an escalated collection (received: the funds
 are moved to a named account and journaled; or not received: it is closed), it leaves
-`owed(K)` (ADR-0023). The runtime ledger enforces the same rule for hosts, which could
+`owed(K)` (ADR-0023). *Received* moves the collection's **recorded** deposit (ADR-0025). The runtime ledger enforces the same rule for hosts, which could
 otherwise pass a collection account's ID as a `Wallet`.
 
 **Escalation and human resolution (ADR-0024).**
 - Escalated `Money` (from a stopped flow, or `escalate` of money parked by the runtime) moves
-  to a durable **suspense account**, in the same ledger transaction as the escalation. Like a
-  collection account, it is not a `Wallet`.
-- An escalation is closed only by a human recording a **final rail outcome** as evidence: a
-  final status for the key, fetched by the runtime, or a rail statement line referencing the
-  key. The escalation record stores the evidence and the human's identity, and a close
-  without evidence is refused. In detail:
-  - an outbound `Hold` with a final commit is resolved **delivered** (as if posted);
-  - one with a final abort is resolved **refunded** (funds back to the source wallet);
-  - an escalated `Collection` is resolved received or not received (ADR-0023);
-  - suspense money is credited to a designated account;
-  - **attribution** moves `U(K)` to a designated account.
+  to a durable **suspense account** (one per currency), in the same ledger transaction as the
+  escalation, as one **suspense record** (currency, amount, origin) per escalation
+  (ADR-0025). Like a collection account, it is not a `Wallet`.
+- An escalation is closed only by a human recording **evidence** (ADR-0024, ADR-0025). The
+  escalation record stores the evidence and the approvers' identities, and a close without
+  evidence is refused. Evidence is one of:
+  - a **final rail outcome**: a status for the key, fetched by the runtime, or a rail
+    statement line referencing it. It must name the escalation's `(key, hold)`, with the key
+    bound to that hold, and be final under the runtime's own rule (`aborts_final`,
+    `abort_final_after`, the amount match, `not_found_final_after`): a raw `"failed"` from a
+    rail with `aborts_final = false` before `abort_final_after` is not evidence;
+  - **never sent**: a final "not found" (A4, §4), or the runtime's own record of an
+    `Aborted(DuplicateKey)`. It allows only *refunded* or *not received*;
+  - **internal origin**: for a suspense record whose money came from our own ledger
+    (capture, convert, merge), the journal entries showing that origin.
+
+  Each deposit (rail reference) and each statement line justifies **at most one**
+  resolution. The resolutions are:
+  - an outbound `Hold` with a final commit for its amount is resolved **delivered** (as if
+    posted);
+  - one with a final commit for `n′ < n` is resolved **partially delivered**: `n′` delivered,
+    `n − n′` refunded. A commit above `n` is resolved delivered, and the excess is journaled
+    as a rail dispute (it is not money of our ledger);
+  - one with a final abort, or never sent, is resolved **refunded** (funds back to the source
+    wallet). A hold aborted with `Aborted(DuplicateKey)` can only be refunded;
+  - an escalated `Collection` is resolved received (its recorded deposit) or not received
+    (ADR-0023);
+  - a **suspense record** or an **unattributed record** is released **in full**, never in
+    part, to the destination set for its kind and currency in `nolos.toml`
+    (`[escalation.destinations]`), not chosen by the approver. A kind with no destination
+    cannot be released, and config validation reports it.
 - **Maker-checker (optional).** Above an amount configured per currency in `nolos.toml`
   (`[escalation] second_approver_above = { XAF = "1000000 XAF" }`), closing needs a second
-  approver different from the first.
+  approver different from the first. The threshold applies **per record**, so splitting
+  cannot avoid it (ADR-0025).
 - A deposit that arrives after its collection was closed goes to `U(K)`.
 
 ## 12. Control flow
@@ -458,12 +518,20 @@ Every flow, and every `defer reconcile` arm, is a **durable segmented state mach
 - **Write-ahead.** Before each rail request, a **checkpoint** (continuation, the linear values
   the flow owns, the key, the hold and its `Pending` state, the request hash) is written in
   that same transaction (ADR-0023 decision 12).
-- **Resume.** After a crash the runtime resumes from the last checkpoint. A request that may
-  have been sent is resumed by status or lookup. Only if the rail has no record of the key is
-  it sent, with the same key, which §7 makes safe.
-- **Crash equivalence.** An execution with crashes ends in the same ledger state as one without
-  (`formal/lambda-nolos.md`). The simulator's `crash_after(n)` must restore an equivalent
-  state.
+- **Segment index.** Every checkpoint stores its segment index, so a flow or arm resumes
+  from its last checkpoint and never re-runs a committed segment (ADR-0025).
+- **Resume never resends (ADR-0025).** After a crash the runtime resumes from the last
+  checkpoint. A request whose checkpoint was written is resumed **only by lookup or status**,
+  even if it was never transmitted. "Not found" stays `Unknown` until
+  `not_found_final_after`, then is final as never received (A4, §4); the program reaches
+  `Timeout` and escalates, and a human refunds with "never sent" evidence.
+- **Invocations.** A flow invocation is recorded with its first segment; a host retry with
+  the same invocation id never re-runs it (§7).
+- **Aborts.** A flow stopped by a failed split or an expiry has its checkpoints deleted in the
+  stopping transaction (§5).
+- **Crash equivalence.** An execution with crashes ends in the same ledger state as one
+  without, **up to a renaming of hold names** (`formal/lambda-nolos.md`). The simulator's
+  `crash_after(n)` must restore an equivalent state, compared modulo generated ids.
 
 Internal transfers within our ledger involve no rail: `capture` followed by `credit` (the
 `InternalLedger` adapter was removed, ADR-0024).

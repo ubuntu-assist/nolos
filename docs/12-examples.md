@@ -89,7 +89,7 @@ rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
 
 /// USD wallet (sender, in our ledger) → XAF mobile money (recipient).
 flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Result<(), Reason> {
-  let quote = fx::quote(USD, XAF, valid = 60s)?      // Aborted → Err; Unknown can't (N0203)
+  let quote = fx::quote(USD, XAF, valid = 60s, max = usd)?  // Aborted → Err; Unknown can't (N0203); affine Quote
 
   let src   = s.wallet.reserve(usd, expires = 5m)?       // Insufficient → Err(reason)
   let funds = src.capture()                            // Money<USD,2>, linear

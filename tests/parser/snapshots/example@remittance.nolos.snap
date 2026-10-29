@@ -11,7 +11,7 @@ input_file: examples/remittance.nolos
     (params (param s Sender) (param r Msisdn) (param usd (Amount USD int:2)) (param key IdemKey))
     (-> (Result (tuple) Reason))
     (block
-      (let quote (? (call fx::quote USD XAF (= valid duration:60s))))
+      (let quote (? (call fx::quote USD XAF (= valid duration:60s) (= max usd))))
       (let src (? (method (field s wallet) reserve usd (= expires duration:5m))))
       (let funds (method src capture))
       (let (tuple xaf dust) (call convert funds quote (= round down)))

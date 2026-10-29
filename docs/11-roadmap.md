@@ -39,7 +39,8 @@ sensible diagnostics and a full module.
 
 - [ ] Name resolution → HIR (N0001–N0003, N0105)
 - [ ] Bidirectional type checker with currency/scale (N0301–N0306); rail-bound collections,
-      Copy flow signatures, abstract evidence (N0308–N0310, ADR-0023)
+      Copy flow signatures, abstract evidence (N0308–N0310, ADR-0023); affine `Quote`
+      (ADR-0025)
 - [ ] MIR/CFG builder
 - [ ] Dataflow framework in `nolos-check`
 - [ ] **Linearity (G1)**: N0101, N0102 (incl. early exit from loops over holds), N0104, N0106,
@@ -48,7 +49,8 @@ sensible diagnostics and a full module.
 - [ ] Nolos IR + lowering + verifier (linearity, outcome totality)
 - [ ] TypeScript backend for flows, match, rail calls, defers
 - [ ] `@nolos/runtime` (TS): Money, in-memory ledger, Postgres ledger, scheduler, journal;
-      write-ahead before rail requests; per-binding collection accounts (ADR-0023)
+      write-ahead before rail requests; per-binding collection accounts (ADR-0023); flow
+      invocations, `deposits` table, per-currency accounts, the `07` §2 schema (ADR-0025)
 - [ ] Adapters: `GsmaMM_v1_2` (`InternalLedger` removed by ADR-0024: internal transfers are `capture` + `credit`)
 
 **Accept:** `nolos build examples/p2p.nolos --target ts` produces code passing `tsc --strict`;
@@ -58,14 +60,20 @@ bug-corpus items 1, 3, 5, 6, 9 rejected with the right codes.
 
 - [ ] **Typestate (G3)** for Hold: N0102 (orphan), N0103
 - [ ] **Idempotency (G5)**: N0401–N0403; retry/lookup protocols in codegen
-- [ ] Adapters: `Mojaloop_FSPIOP_v1_1`, `Aggregator_Generic`; loader checks N0902–N0904
+- [ ] Adapters: `Mojaloop_FSPIOP_v1_1`, `Aggregator_Generic`; loader checks N0902–N0906
+      (key-addressable lookup, `not_found_final_after`, `idempotency_retention`, ADR-0025)
 - [ ] `nolos-sim` IR interpreter with the full fault vocabulary (`08-rails.md` §3), incl.
-      `commit_amount` and `late_success_after_abort(after)`
+      `commit_amount`, `late_success_after_abort(after)`, `host_retry`, `not_found`,
+      `duplicate_rejected` and `deposit_mismatch` (ADR-0025)
 - [ ] `EscalationQueue` resolve API for collections (shrinks `owed(K)`, ADR-0023), outbound
       holds, suspense money and `U(K)`, with required evidence and optional maker-checker
-      (ADR-0024)
+      (ADR-0024); evidence naming `(key, hold)` under the finality rule, "never sent" and
+      "internal origin" evidence, partial delivery, per-record release to policy
+      destinations, one resolution per deposit or statement line (ADR-0025)
 - [ ] Durable segmented flows and defer arms: atomic segment transactions, checkpoints,
-      resume; key binding (`DuplicateKey`); `crash_after(n)` equivalence tests (ADR-0024)
+      resume; key binding (`DuplicateKey`); `crash_after(n)` equivalence tests (ADR-0024);
+      resume without resend (A4, `not_found`), arms never re-run, `until` clamped at
+      retention, deposit events and deposit/report mismatch (ADR-0025)
 - [ ] `nolos test --simulate`; soundness property suite (10k cases)
 - [ ] Differential testing sim vs generated TS
 

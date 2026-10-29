@@ -787,6 +787,188 @@ and (f) approved after acceptance):
 - The calculus changes substantially: keys, send/deliver, crash/resume, human rules, `U`,
   suspense, `convert`.
 
+## ADR-0025 — Runtime layer: invocations, resume without resend, deposits, per-record suspense
+**Status:** Accepted
+**Context:** A narrow review of ADR-0024 found gaps between the calculus and the runtime it
+promises:
+- host retries were deduplicated per rail key, so a retried flow still re-ran its ledger
+  effects;
+- a resume could resend a request the rail had already received, if the rail's lookup said
+  "not found" too early;
+- a collection's deposit was inferred from the rail's report, so excess money existed both in
+  the collection and in `U`;
+- `defer` arms ran their first segment outside the `defers` row's transaction;
+- human evidence was not tied to a hold, and suspense money was released in arbitrary amounts.
+
+The `07` schema no longer matched the model.
+
+**Decision:**
+1. **C1, host retries are deduplicated per flow invocation.**
+   - The host starts a flow with an **invocation id**. The runtime records the invocation
+     (id, flow, argument hash) in the transaction of the flow's first segment, and its result
+     when it ends.
+   - A retry with the same id **never re-runs the flow**: it returns the recorded result, or
+     awaits it if the flow is still running.
+   - The same id with different arguments is refused to the host (`InvocationMismatch`),
+     and the flow is not run (settled point d).
+   - A rail key then binds `(rail binding, key) → hold id`. Since a hold makes at most one
+     rail call (N0103), the hold fixes the operation, amount and counterparty.
+   - "A host retry" is removed from `01` §7: the only same-operation reuse of a key is a
+     resume after a crash. `idem_keys` stores the hold id.
+2. **H1, a resume never resends.**
+   - After a crash, a request whose checkpoint was written is resumed **only by lookup or
+     status**, never by sending it again. This holds even if the request was never
+     transmitted.
+   - A lookup that finds nothing is `Unknown`. Once the adapter's `not_found_final_after`
+     has elapsed since the checkpoint, "not found" is final: the rail never received the
+     request and never will (assumption **A4**). That is reported as `Unknown`, and the
+     program reaches `Timeout` and escalates. A human then resolves it with "never sent"
+     evidence (decision 9).
+   - Adapters must declare, per operation, a **key-addressable `lookup`**, and per adapter
+     `not_found_final_after = D` and `idempotency_retention = D`. The loader rejects an
+     adapter without them: **N0905** (no key lookup on an operation) and **N0906** (no
+     `not_found_final_after` or `idempotency_retention`).
+   - A reconciliation of a request older than `idempotency_retention` reaches `Timeout`: the
+     runtime clamps `until` to `sent_at + idempotency_retention`, because the rail's answers
+     about the key stop meaning anything after that (settled point c).
+   - A rail's **duplicate-key rejection** (e.g. GSMA `idempotency = reject`) means the rail
+     has the key. It is delivered as `Unknown`, never `Aborted`, and the program reconciles.
+     `Aborted(DuplicateKey)` stays reserved for the runtime's own refusal (ADR-0024 decision
+     1), which never reaches the rail.
+3. **H2, excess lives only in `U`.**
+   - A collection counts at most its **expected amount**. A deposit for it is split: up to
+     what is still expected goes to the collection's recorded deposit `dep(ι)`, and the rest
+     goes to `U(K)` as its own record.
+   - `owed(K)` therefore counts the expected amount `n`; ADR-0023's `max(n, n′)` is no
+     longer needed.
+   - Each deposit (rail reference) and each statement line justifies **at most one**
+     resolution. This is a unique constraint in the schema.
+4. **H3, defer arms never re-run.**
+   - The first segment of an arm commits in the **same transaction** that advances the
+     `defers` row (state `running`, the arm chosen, segment index 1).
+   - Every checkpoint stores its **segment index**.
+   - A resumed arm continues from its last checkpoint. It is never started again from its
+     beginning. This replaces `07` §3 step 3 ("runs the arm and marks the row done in one
+     transaction"), which is impossible for an arm that makes rail calls.
+5. **H4, deposits are events, separate from reports.**
+   - The runtime records `Deposit(rail binding, rail ref, amount)` events, from callbacks,
+     statement imports or account notifications, separately from outcome reports.
+   - **Only deposits credit `K`.** A report never moves money.
+   - A collection is delivered `Committed` only when the report says committed **and** its
+     recorded deposit equals the expected amount. Otherwise it is `Unknown` until both
+     agree, or until `Timeout` (settled point b).
+   - A human "received" moves the **recorded** deposit `dep(ι)` (runtime-known), not an
+     amount read from rail records.
+   - Any mismatch between deposit and report (a deposit with an abort report, a commit
+     without a deposit by `until`, a short or long deposit) is escalated as a reconciliation
+     exception.
+6. **H5, evidence names its key and hold.**
+   - Evidence for closing an escalation must reference `(key, hold)`, with the key bound to
+     that hold in `idem_keys`.
+   - A hold aborted with `Aborted(DuplicateKey)` has no bound key: the key's evidence belongs
+     to another hold. It resolves **only as refunded**.
+7. **H6, suspense and unattributed money are per record.**
+   - Each escalation of `Money` creates a **suspense record** (currency, amount, origin).
+   - Each unattributed deposit, or excess part of a deposit, creates an **unattributed
+     record** (binding, currency, amount, rail ref).
+   - A record is released **in full**, never in part, to a **destination set by policy** in
+     `nolos.toml` (per record kind and currency), not chosen by the approver (settled point e).
+   - The maker-checker threshold applies **per record**, so splitting cannot avoid it.
+8. **M1, more evidence kinds and partial delivery.** Besides a final rail status and a
+   statement line, evidence may be:
+   - **"never sent"**: a final "not found" lookup per decision 2, or the runtime's own record
+     of an `Aborted(DuplicateKey)`. It allows only *refunded* or *not received*.
+   - **"internal origin"**: for a suspense record whose money came from our own ledger
+     (capture, convert, merge), the journal entries showing that origin. No rail outcome
+     exists for such money.
+   - **Partial delivery**: an outbound hold whose rail committed `n′ < n` resolves as
+     delivered `n′` and refunded `n − n′`. A commit above `n` is resolved as delivered `n`,
+     and the excess is journaled as a rail dispute: it is not money of our ledger.
+9. **M2, finality uses the runtime's rule.** Evidence of a final outcome must be final under
+   the same rule the rail-report checker uses:
+   - `aborts_final`;
+   - `abort_final_after`;
+   - the amount match (ADR-0023);
+   - `not_found_final_after`.
+
+   A raw `"failed"` status from a rail with `aborts_final = false`, before `abort_final_after`
+   has elapsed, is not evidence.
+10. **M3, the `07` schema is rewritten.** The rewrite adds:
+    - the `flows` (invocations) and `checkpoints` tables;
+    - the binding and hold id in `idem_keys`, with key `(binding, key)`;
+    - the key and binding on `holds`;
+    - `deposits`, with unique `(binding, rail_ref)`;
+    - per-record `suspense` and `unattributed`;
+    - evidence (kind, reference, unique) and both approvers on `escalations`;
+    - an account `kind` (`wallet`, `collection`, `suspense`, `fx_desk`, `designated`).
+11. **M4, `Quote` is affine and single-use** (*changed at acceptance*: affine, not linear).
+    - A quote carries an **expiry** and a **maximum amount**:
+      `fx::quote(C1, C2, valid = D, max = Amount<C1>)`.
+    - `Quote` is the first **affine** type: used **at most once**, and it may be dropped
+      unused (weakening allowed, contraction not). A quote holds no money, so dropping it
+      loses nothing; using it twice would let one rate convert twice. A second use is N0104.
+      There is no `quote.cancel()`.
+    - `convert` consumes it in both branches.
+    - `convert` returns `Err` with the input `Money` when the desk lacks `C2`, when the quote
+      has expired, or when the amount is above its maximum (settled point a).
+    - `quote.apply(a, round = R)` remains a `@copy` read.
+12. **Low-severity fixes.**
+    - **Per-currency accounts:** `K` and `Z` are per currency. The calculus writes
+      `K_{ρ,c}`, `Z_c` and `U(ρ, c)`. At runtime, a binding's collection account in
+      `nolos.toml` names one sub-account per currency.
+    - **Lemma 2:** the copy values are `n`, `()`, `w`, `ins` **and keys `k`**. Quotes are no
+      longer copy (decision 11); being affine, they also carry no money.
+    - **Crash equivalence holds up to renaming:** `dur(C_n) = π(dur(C′_m))` for a bijection
+      `π` on hold names (Lemma 6). The simulator compares runs modulo generated ids.
+    - **An abort invalidates the thread's checkpoints:** R-Expire-Abort, R-Split-Abort and
+      R-SplitBy-Abort delete the stopped thread's checkpoints in the same transaction, so a
+      later resume cannot revive it.
+
+**Settled points** (all as recommended):
+- **(a) `convert`'s error type.** Keep `(Insufficient, Money<C1,S1>)` and distinguish the
+  three causes by `.reason` (`fx_desk_short`, `quote_expired`, `quote_max_exceeded`).
+  `Insufficient` already has `.reason`, `.requested` and `.available`, so ADR-0024's settled
+  point (c) keeps its shape.
+- **(b) Report before deposit.** A `Committed` report for a collection whose deposit has not
+  arrived is delivered as `Unknown`. The program's reconcile block receives `Committed` once
+  the deposit is recorded, or reaches `Timeout`. There is no separate grace setting:
+  `until` is the grace.
+- **(c) Retention.** Clamp `until` at run time (decision 2) rather than reject statically,
+  because `until` is usually a run-time value (`hold.expiry`). Each clamp is journaled.
+- **(d) Same invocation id, different arguments.** Refused (`InvocationMismatch`), never
+  treated as a new invocation.
+- **(e) Policy destinations.** `[escalation.destinations]` in `nolos.toml`, keyed by record
+  kind (`suspense`, `unattributed`, `refund_failed`) and currency. A record whose kind has no
+  destination cannot be released, and config validation reports it.
+
+**Guarantees affected:** none weakened. The changes to each guarantee:
+- **Conservation:**
+  - `K`, `Z` and `U` become per currency;
+  - deposits become events (R-Deposit);
+  - releases move whole records;
+  - partial delivery splits a hold into delivered and refunded.
+- **Agreement:**
+  - gains A4 (honest "not found");
+  - evidence must name `(key, hold)`;
+  - a duplicate-key hold can only be refunded.
+- **Crash equivalence:** holds up to renaming, and now without any resend.
+- **G5 (idempotency):** gains flow-level deduplication.
+
+**Consequences:**
+- Two new codes: N0905 and N0906.
+- The adapters in `08` gain `lookup`, `not_found_final_after` and `idempotency_retention`.
+- `remittance.nolos` passes `max = usd`; an unused quote on its early return is dropped
+  (affine).
+- `03` §2.3 gains the affine kind.
+- The calculus gains:
+  - the fate `N` (never received);
+  - R-Deposit, replacing deposits inside R-Send;
+  - per-record `Z` and `U`;
+  - affine entries in `Δ` for quotes: T-Weaken-Aff (weakening for affine types only, no
+    contraction);
+  - R-Human-Partial;
+  - per-currency accounts.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

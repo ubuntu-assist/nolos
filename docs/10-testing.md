@@ -41,8 +41,24 @@ The corpus doubles as the evidence table for pitches.
 
 **Crash equivalence (ADR-0024).** For every simulation scenario, the same run is repeated with
 `crash_after(n)` for each `n` up to the number of effects. Each crashed run must end in the
-same ledger state, with the same rail requests (per key), as the uncrashed run. The faults
-`excess_deposit` and `reuse_key` exercise the unattributed bucket `U(K)` and key binding.
+same ledger state, **up to a renaming of hold names** (generated ids are compared through a
+bijection), with the same rail requests (per key), as the uncrashed run, and no key may be
+sent twice (ADR-0025). The faults `excess_deposit` and `reuse_key` exercise the unattributed
+bucket `U(K)` and key binding.
+
+**Runtime-layer scenarios (ADR-0025).**
+- `host_retry(n)`: the flow runs once; every retry with the same invocation id returns the
+  recorded result; a retry with different arguments gets `InvocationMismatch`.
+- `not_found(after)` combined with `crash_after(n)`: the request is never resent, the program
+  escalates, and the hold can only be refunded with "never sent" evidence.
+- `duplicate_rejected`: delivered as `Unknown`, never `Aborted`.
+- `deposit_mismatch(n)`: no `Committed` for the collection, a reconciliation exception, the
+  excess as an unattributed record.
+- `crash_after(n)` inside `defer` arms: an arm never re-runs a committed segment.
+- Escalation API: evidence for another hold's key, a non-final status under the finality
+  rule, a second use of one deposit or statement line, and a partial release of a record are
+  all refused; a `DuplicateKey` hold accepts only *refunded*; maker-checker applies per
+  record.
 
 ## 3. Soundness generator
 

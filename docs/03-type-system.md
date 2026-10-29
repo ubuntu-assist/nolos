@@ -39,7 +39,7 @@ Passes 4–8 run on the **MIR CFG**, not on the tree, because they are path-sens
 ```
 τ ::= Int | Decimal | Bool | String | Duration | Percent | Msisdn | Reason | Insufficient
     | Amount<C,S> | Money<C,S> | Hold<C,ι> | Collection<R,C,ι> | Remainder<C> | Allowance<C>
-    | IdemKey | ∃ι.τ                                  (∃ only as list elements, ADR-0022)
+    | IdemKey | Quote<C,C> | ∃ι.τ                                  (∃ only as list elements, ADR-0022)
     | Receipt<ι> | Abort<ι> | Probe<ι> | Probe
     | Outcome<ι> | Outcome<τ> | Result<τ,τ> | [τ] | (τ, …) | Record(DefId, [τ]) | Enum(DefId, [τ])
     | Handle(Wallet|Account|Customer|Merchant|Agent|Device|CollectionAccount) | Fn([τ] → τ, effects)
@@ -108,7 +108,16 @@ N0108. Writing `Committed(x)` at type `Outcome<ι>`, or any conversion, is **N03
 
 ### 2.3 Kinds
 
-`kind(τ) ∈ { Copy, Linear }`. A record/enum/tuple/list is Linear if any component is Linear.
+`kind(τ) ∈ { Copy, Affine, Linear }`, ordered `Copy < Affine < Linear`. A
+record/enum/tuple/list has the greatest kind of its components.
+
+- **Copy** values may be used any number of times, including zero.
+- **Affine** values (ADR-0025) may be used **at most once**: they may be dropped unused
+  (weakening), but never duplicated (contraction). `Quote<C1,C2>` is the only affine type: it
+  carries an expiry and a maximum amount, holds no money, and is consumed by `convert`. A
+  second use is N0101. `quote.apply(a, round = R)` and the `@copy` fields are reads.
+- **Linear** values must be used exactly once.
+
 `Outcome<T>` and `Outcome<ι>` are Linear (because of `Probe`). `Receipt<ι>` and `Abort<ι>` are
 Linear: rail evidence must be used exactly once, by `post`, `void` or `escalate(hold, e)`
 (ADR-0021), in the body where its hold became `Pending` (ADR-0023). `Insufficient`, `Reason`
@@ -150,6 +159,11 @@ Rules:
 - Inside `for` over a list containing linear values, `return` and `?` → **N0102**, because
   the elements not yet visited would be dropped. The help says to settle the current element
   (void or escalate it) and to move any `?` before the loop (ADR-0023, H1).
+- **Affine values (ADR-0025)** follow the same `Move` tracking: a use after move is N0101, a
+  move inside a loop of a value declared outside it is N0106, and a capture by `defer` makes a
+  later use N0104. They are exempt from the drop checks: an affine local that is `Unmoved`
+  or `MaybeMoved` at `Return` or `StorageDead`, bound to `_`, or discarded by an expression
+  statement is **not** an error.
 - **No silent discard (ADR-0024, M-5).** A linear value bound to `_` (in `let _ = e` or any
   `_` sub-pattern) is never `Move`d, and neither is a linear value left as the value of an
   expression statement. Both are dropped at that point → **N0102**.
@@ -253,6 +267,9 @@ Each function has an effect row:
 - Forward analysis of key *usage* per path: the same key value (by provenance: same local and
   same derivation chain) used twice on one path → **N0402**.
 - `IdemKey::new()` outside `@test` → N0401.
+- At run time a key binds `(rail binding, key) → hold` (ADR-0025): the hold fixes the
+  operation. Host retries are deduplicated one level up, per **flow invocation id**: a retried
+  invocation returns the recorded result and never re-runs the flow (`01` §7).
 
 ## 9. Soundness obligations
 
@@ -264,29 +281,38 @@ programs run on the simulator:
 
   | Bucket | What it counts |
   |---|---|
-  | balances | wallets and collection accounts |
+  | balances | wallets and collection accounts, per currency (ADR-0025) |
   | held | `Reserved` and `Pending` outbound `Hold`s (a `Collection` sets nothing aside) |
   | live money | `Money` in program custody, including money captured by pending `defer`s |
   | delivered | posted outbound `Hold`s |
   | escalated | escalated outbound `Hold`s not yet resolved |
-  | suspense | escalated `Money`, held in the durable suspense account (ADR-0024; was `X`) |
-  | unattributed | per collection account, deposits that match no open collection, `U(K)` (ADR-0024) |
+  | suspense | escalated `Money`, held in the durable suspense account per currency, one record per escalation (ADR-0024, ADR-0025; was `X`) |
+  | unattributed | per collection account and currency, deposits or excess parts of deposits that match no open collection, one record each, `U(K)` (ADR-0024, ADR-0025) |
   | settled | swept out of collection accounts by the runtime (`S`) |
   | FX desk | per currency, the FX desk account's balance; `convert` moves money between the program and the desk (ADR-0024; replaces ADR-0023's exchange buckets) |
 
   Their sum equals Σ initial balances (wallets and the FX desk) + Σ inbound (all funds the
   rails deposited on collection accounts, attributed or not). The check runs per currency.
+  Only **deposit events** add to inbound; an outcome report never moves money, and a
+  collection counts at most its expected amount, the excess going to `U(K)` (ADR-0025).
   Human resolutions only move amounts between buckets: delivered, refunded to a balance,
-  received, or attributed (ADR-0024). Allowances (escrow) return with M8.
-- **Agreement with the rail** (§5.6), under assumptions **A1 per key** and **A1′** (rail
-  honesty and time-based finality, `01` §4, §7):
+  partially delivered (`n′` delivered, `n − n′` refunded), received (the recorded deposit),
+  or a whole suspense or unattributed record released to its policy destination (ADR-0024,
+  ADR-0025). Allowances (escrow) return with M8.
+- **Agreement with the rail** (§5.6), under assumptions **A1 per key**, **A1′** and **A4**
+  (rail honesty, time-based finality and honest "not found", `01` §4, §7):
   - every posted hold's rail committed it, for the hold's amount (ADR-0023, M1);
   - every hold voided after a rail call was aborted by its rail;
   - a key reused for a different operation never reaches the rail (`Aborted(DuplicateKey)`);
   - a hold whose fate the program never learned ends **settled correctly after
     reconciliation, or `Escalated`** (review R2);
-  - an escalation is closed only with a final rail outcome as evidence, and its resolution
-    (delivered, refunded, received, not received) agrees with that outcome (ADR-0024).
+  - an escalation is closed only with evidence naming its `(key, hold)` and final under the
+    runtime's finality rule (or "never sent" / "internal origin" evidence), and its
+    resolution (delivered, partially delivered, refunded, received, not received) agrees
+    with that evidence (ADR-0024, ADR-0025);
+  - a hold aborted with `Aborted(DuplicateKey)` resolves only as refunded (ADR-0025);
+  - a resume never resends a request: it only looks up or asks the status (ADR-0025);
+  - each deposit or statement line justifies at most one resolution (ADR-0025).
 - **Settlement** never takes more than `W(K) − owed(K) − U(K)`, per rail binding, and always a
   positive amount. `owed(K)` is every
   `Collection` of that binding in `Pending` or `Escalated` and not yet resolved by a human,
@@ -299,8 +325,9 @@ programs run on the simulator:
   `Pending`. This includes flows stopped by a failed runtime assertion or by expiry of a
   never-sent hold, because the runtime escalates everything the flow owns (ADR-0021,
   ADR-0024).
-- **Crash equivalence** (ADR-0024): an execution with crashes (simulator `crash_after(n)`)
-  ends in the same ledger state, with the same rail effects, as one without. Flows and defer
+- **Crash equivalence** (ADR-0024, ADR-0025): an execution with crashes (simulator
+  `crash_after(n)`) ends in the same ledger state, **up to a renaming of hold names**, with
+  the same rail effects, as one without. Flows and defer
   arms are durable segmented state machines (`01` §16).
 - **Totality:** the runtime never encounters an unhandled outcome variant.
 
@@ -317,9 +344,9 @@ proof sketches of these theorems:
 - **Erasure**: the runtime needs no oracle for the rail's fate;
 - **Termination**: every execution is finite;
 - **Liveness**: under A2, every real execution ends;
-- **Crash equivalence**: crashes do not change the outcome;
+- **Crash equivalence**: crashes do not change the outcome, up to renaming;
 - **Conservation**: the bucket identity of §9;
-- **Agreement**: the ledger agrees with the rail, under A1 per key and A1′;
+- **Agreement**: the ledger agrees with the rail, under A1 per key, A1′ and A4;
 - **No orphaned holds**.
 
 Its §7 lists
@@ -327,5 +354,6 @@ rules in this document that the calculus shows to be unsound (F1–F3: no `Pendi
 receipts and outcomes not tied to their hold) or ambiguous (F4–F10). **ADR-0021 resolves all
 ten**; §2, §4, §5 and §9 above include its rules (hold names, `Pending`, linear evidence,
 borrowing rail calls). Its §8, §9 and §10 record the three independent reviews and their
-resolution (ADR-0022, ADR-0023, ADR-0024), whose rules are also included above. Mechanisation in Lean 4 is
+resolution (ADR-0022, ADR-0023, ADR-0024), and its §11 the runtime-layer review
+(ADR-0025), whose rules are also included above. Mechanisation in Lean 4 is
 optional.

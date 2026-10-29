@@ -97,6 +97,8 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0902 | adapter operation `{op}` takes a hold but returns a plain `Outcome`; return `Outcome<…, {h}>` | rails loader |
 | N0903 | adapter operation `{op}` has `custody = {c}` but takes a `{ty}` | rails loader |
 | N0904 | adapter `{a}` has `aborts_final = false` but no `abort_final_after` | rails loader |
+| N0905 | adapter operation `{op}` has no key-addressable `lookup` | rails loader |
+| N0906 | adapter `{a}` must declare `{field}` (`not_found_final_after` and `idempotency_retention`) | rails loader |
 
 ## 4. Rules for adding a code
 
