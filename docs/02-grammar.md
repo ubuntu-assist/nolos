@@ -156,7 +156,8 @@ session_decl  = "session" IDENT IDENT "(" DURATION "," SIZE ")" "{" { step } "}"
 step          = "step" IDENT "within" DURATION [ "->" type ] [ block ] ;
 
 flow_decl     = "flow" IDENT "(" [ params ] ")" [ "->" type ] [ "within" DURATION ] block ;
-fn_decl       = "fn"   IDENT "(" [ params ] ")" [ "->" type ] block ;
+fn_decl       = "fn"   IDENT [ generics ] "(" [ params ] ")" [ "->" type ] block ;
+                ; generics here are hold-name parameters, e.g. fn f<h>(x: Hold<XAF,h>) (ADR-0022)
 params        = param { "," param } [ "," ] ;
 param         = IDENT ":" type ;
 
@@ -265,6 +266,7 @@ node kind; nodes refer to each other by typed IDs (`ItemId`, `ExprId`, `StmtId`,
 Module { items }
 Item::{Import, Type, Rail, Session, Flow, Fn, Tariff, Error}
 Flow { name, params, ret, within, body }
+Fn   { name, generics, params, ret, body }    ; generics: hold-name parameters (ADR-0022)
 Stmt::{Let, For, Return, Expr, Error}
 Expr::{Lit, Path, Call, Method, Field, Binary, Unary, Try, Tuple, List, Block, If, Match,
        Lambda, Escalate, Defer, Error}

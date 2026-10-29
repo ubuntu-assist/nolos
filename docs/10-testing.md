@@ -43,7 +43,10 @@ The corpus doubles as the evidence table for pitches.
 
 `proptest` strategy generates small flows from a grammar of well-typed constructs
 (reserve/split/rail call/match/defer/credit) and random rail fault scripts. Invariants checked
-by `nolos-sim` (see `03-type-system.md` §9). Run 10k cases in CI, 1M nightly.
+by `nolos-sim` (see `03-type-system.md` §9), under assumptions A1 (rail honesty) and A2
+(fairness). The fault `late_success_after_abort` is the one scenario that breaks A1 on
+purpose, to test `aborts_final` and the runtime's contradiction handling. Run 10k cases in
+CI, 1M nightly.
 
 ## 4. CI pipeline
 

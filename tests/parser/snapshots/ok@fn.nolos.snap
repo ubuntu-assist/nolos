@@ -10,4 +10,10 @@ input_file: tests/parser/ok/fn.nolos
     (params (param xs (list (Amount XAF int:0))))
     (-> (Amount XAF int:0))
     (block (tail (call sum xs))))
-  (fn noop (params) (block)))
+  (fn noop (params) (block))
+  (fn settle
+    (doc)
+    (generics h)
+    (params (param x (Hold XAF h)) (param o (Outcome Receipt h)))
+    (block))
+  (fn both (generics a b) (params (param x (Hold XAF a)) (param y (Collection XAF b))) (block)))

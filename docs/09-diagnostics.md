@@ -58,6 +58,8 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0105 | shadowing live linear binding `{x}` | resolve |
 | N0106 | linear value moved inside loop | linearity |
 | N0107 | `{op}` needs evidence for hold `{x}`, found evidence for hold `{y}` | typestate |
+| N0108 | probe for hold `{x}` must be escalated with its hold: `escalate({x}, {p})` | typestate |
+| N0109 | cannot access an element of a list of holds; iterate with `for` | linearity |
 | N0110 | split sum could not be proven equal (runtime assertion inserted; on failure the flow stops and everything it owns is escalated) | linearity (warning) |
 | N0201 | match on Outcome is not exhaustive: missing {variants} | exhaustiveness |
 | N0202 | `Unknown` must be handled explicitly, not by `_` | exhaustiveness |
@@ -83,6 +85,8 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0701 | recursion is not allowed in Nolos | control flow |
 | N0702 | `assert` is only allowed in @test functions | resolve |
 | N0901 | unsupported target `{t}` | driver |
+| N0902 | adapter operation `{op}` takes a hold but returns a plain `Outcome`; return `Outcome<…, {h}>` | rails loader |
+| N0903 | adapter operation `{op}` has `custody = {c}` but takes a `{ty}` | rails loader |
 
 ## 4. Rules for adding a code
 

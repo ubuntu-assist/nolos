@@ -234,6 +234,11 @@ impl Printer<'_> {
 
     fn callable(&self, c: &Callable) -> Vec<Sexp> {
         let mut out = vec![self.name(c.name)];
+        if !c.generics.is_empty() {
+            let mut g = vec![Sexp::Atom("generics".into())];
+            g.extend(c.generics.iter().map(|n| self.name(*n)));
+            out.push(Sexp::List(g));
+        }
         let params = c
             .params
             .iter()

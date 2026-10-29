@@ -5,3 +5,7 @@ fn settle(funds: Money<XAF,0>, a: Agent, amt: Amount<XAF,0>) {
 fn total(xs: [Amount<XAF,0>]) -> Amount<XAF,0> { sum(xs) }
 
 fn noop() {}
+
+/// ADR-0022: a helper relating a hold to its outcome through a hold-name parameter.
+fn settle<h>(x: Hold<XAF,h>, o: Outcome<Receipt,h>) {}
+fn both<a, b>(x: Hold<XAF,a>, y: Collection<XAF,b>) {}

@@ -255,4 +255,15 @@ match MTN_MoMo::credit(h1, to, key) {
 
 // N0307: taking money out of a collection account other than by posting an expected hold
 let skim = Orange_Money::collection.reserve(5000 XAF, expires = 1m)?
+
+// N0108 + N0102: escalating the probe without its hold
+match MTN_MoMo::credit(hold, to, key) {
+  Committed(r) => hold.post(r)
+  Aborted(why) => hold.void(why)
+  Unknown(p)   => escalate(p)
+}
+
+// N0109: reaching into a list of holds instead of iterating it
+let parts = pool.split_by(staff, e -> e.salary)
+let first = parts.first()
 ```

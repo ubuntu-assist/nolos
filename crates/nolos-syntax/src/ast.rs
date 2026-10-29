@@ -284,6 +284,8 @@ pub enum ItemKind {
 pub struct Callable {
     /// Its name.
     pub name: Name,
+    /// Hold-name parameters, `fn f<h>(…)` (ADR-0022); always empty for flows.
+    pub generics: Vec<Name>,
     /// Parameters.
     pub params: Vec<Param>,
     /// Return type, if declared.

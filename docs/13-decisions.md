@@ -294,7 +294,7 @@ newlines as significant. If the parser gains another newline-insensitive context
 must push for it, and the property test must generate it.
 
 ## ADR-0021 — Hold identity, Pending typestate and the λ-Nolos findings (F1–F10)
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0022 (Collection type, written `fn` hold names, packed lists)
 **Context:** `docs/formal/lambda-nolos.md` §7 found that the rules in `03-type-system.md` are
 **unsound** for G2's purpose:
 - **F1:** `void` is allowed after a rail call, so `Committed(r) => hold.void(…)` refunds money
@@ -383,6 +383,116 @@ proposed):
   negative examples in `12-examples.md` include F1, corpus item 1 and N0107.
 - `lambda-nolos.md` is updated so that `p2p` still type-checks and corpus item 1 and the F1
   example are rejected.
+
+## ADR-0022 — Review fixes: Collection type, packed holds, erasure, termination, rail honesty
+**Status:** Accepted
+**Context:** An independent review of ADR-0021 and `formal/lambda-nolos.md` found eight issues.
+The review also listed mismatches between `03-type-system.md` and the calculus (R1–R7).
+These were merged with a separate audit (M1–M7); the mismatches the audit found that the
+review did not are kept as M4–M7.
+
+**Decision:**
+1. **Two custody types.**
+   - `Hold<C,ι>` is outbound: created by `reserve`, `hold_funds` and `split_by`; it has
+     `capture`; `post(receipt)` returns `()`.
+   - `Collection<C,ι>` is internal custody: created only by `Rail::expect`; it has no
+     `capture`; `post(receipt)` returns `Money` from the collection account.
+   - Both share the typestate (`Reserved → Pending → …`), evidence and escalation rules.
+   - A rail operation's custody follows from its parameter type, so the adapter `custody`
+     field must agree with it (new **N0903**).
+   - The calculus replaces the custody index `κ` with two type constructors, `Hold[ι,σ]` and
+     `Coll[ι,σ]`.
+2. **`owed(K)` needs no oracle.** It is the sum of every `Collection` in `Pending` or
+   `Escalated`, **regardless of the rail's outcome**. That is what the runtime can compute
+   itself. Settlement may sweep only `W(K) − owed(K)`, a conservative bound. Invariant 6
+   (`K` covers the *committed* subset) follows, because the committed subset is part of
+   `owed(K)`.
+3. **Erasure theorem.** On well-typed configurations, the side conditions on `F` in the thread
+   rules (`F(ι) = C` for post, `F(ι) = A` for void-with-abort) always hold, because the
+   evidence present implies them (invariant 5). So the erased semantics, without those side
+   conditions, has exactly the same steps. `F` then appears only where the rail itself
+   speaks (call results, status reports), so the runtime needs no oracle.
+4. **Lists of holds are existentially packed.**
+   - `[Hold<C>]` and `[Collection<C>]` are lists of `∃ι. Hold<C,ι>`.
+   - `for x in list { … }` opens a fresh rigid `ι` for `x` in each iteration.
+   - Any access to an element other than `for` is an error (new **N0109**): `get`, `first`,
+     `last` or similar. The grammar has no `[i]` indexing.
+   - Hold-name freshness is **per evaluation**: each runtime execution of `reserve`,
+     `expect`, `split_by` or a loop iteration yields a distinct name, even from the same
+     source location.
+5. **A hold-bound probe is escalated only with its hold:** `escalate(hold, p)`.
+   `escalate(p)` alone on a `Probe<ι>` is an error (new **N0108**). Plain `Probe` from an
+   outcome without a hold (e.g. `fx::quote`) can still be escalated alone.
+6. **Termination.**
+   - The calculus gets a termination theorem with an explicit measure: the term size of
+     threads plus the arm sizes of `Q` entries, the remaining status-poll budget, then
+     `W(K)`, ordered lexicographically.
+   - **R-Settle requires `m > 0`**, so settlement cannot loop without effect.
+   - Assumption **A2 (fairness):** the runtime eventually processes every deferred entry, by
+     resolving or timing out by `until`. This maps real executions onto the finite
+     executions of the model.
+7. **Typing rules for constants** (`n`, `()`, `w`, `ins`, and the runtime values), each with
+   an empty `Δ`, are written out. Lemmas are reordered so each depends only on earlier ones:
+   1. additive branches;
+   2. copy values carry nothing linear;
+   3. substitution;
+   4. only three rules touch `K`.
+8. **Rail honesty is an explicit assumption.**
+   - **A1:** every report a rail makes about an operation (immediate result, callback,
+     status) agrees with one fate that never changes once reported as final.
+   - Adapters get a flag **`aborts_final`** (default `true`). When `false`, the rail may report
+     a failure and later succeed. The runtime then delivers a non-final failure as
+     `Unknown(p)`, so the program must reconcile. Reconciliation reports `Aborted` only once
+     the adapter's finality condition holds (a final status, or `abort_final_after = D`);
+     otherwise the block reaches `Timeout`.
+   - If a rail breaks A1 anyway (a success after a final abort), the runtime journals the
+     contradiction and escalates it as a reconciliation exception.
+   - New simulator fault **`late_success_after_abort`**.
+
+**Also:**
+- **Explicit hold-name parameters for helpers.** A `fn` may declare hold-name parameters to
+  relate a hold to its evidence or outcome, e.g.
+  `fn settle<h>(x: Hold<XAF,h>, o: Outcome<Receipt,h>)`. Written names are rigid inside the
+  body and instantiated per call. Elided names keep the ADR-0021 elision rule. Flows (exported
+  to the host) cannot declare hold-name parameters. Grammar:
+  `fn_decl = "fn" IDENT [ generics ] "(" …`. This amends ADR-0021's "never written by users"
+  to "never written by users except as `fn` hold-name parameters".
+- **The adapter loader rejects a plain `Outcome` on a hold operation.** An operation with a
+  `Hold` or `Collection` parameter must return `Outcome<…, h>` indexed by that parameter's
+  hold name (new **N0902**).
+- **03-vs-calculus mismatches** (review R1–R7, merged with the audit M1–M7):
+
+  | # | Mismatch | Fix |
+  |---|---|---|
+  | R1 (= M3) | §9 conservation omits settled `S`; escalated money `X` not explicit | both listed as buckets in §9 and in the calculus `Total` |
+  | R2 | §9 says unknown fates end `Escalated`; the calculus says settled after reconciliation *or* escalated | §9 aligned with the calculus |
+  | R3 (= M1) | §5 lists `δ(Reserved, expire)` as a program transition | removed; expiry is runtime-only, for unowned holds |
+  | R4 (= M2) | `Split` is called terminal but is missing from the accepting states | added to the automaton and the accepting set |
+  | R5 | `Capture` not restricted to outbound holds | decision 1: `capture` on `Hold` only |
+  | R6 | elision quantifies each hold name separately, so helpers cannot link a hold to its outcome | explicit `fn` hold-name parameters |
+  | R7 | nothing stops a hold operation from using plain `Outcome<τ>` | N0902 |
+  | M4 | `split` returns `Remainder<C>` in the spec, `Money ⊗ Money` in the calculus | calculus remark: `Remainder` is `Money` restricted to `credit`/`into_money`/`absorb_into` |
+  | M5 | `rail::status(probe)` has no calculus rule | T-Status / R-Status |
+  | M6 | `@copy` reads have no typing rule | T-Read / R-Read |
+  | M7 | 01 §4 allows `escalate(probe)` for a hold-bound probe | decision 5, N0108 |
+
+  Also from the review: typing rules for the constants `n`, `()`, `w` and `ins` with an empty
+  `Δ`, and Lemma 4 appearing before Lemma 3 (both covered by decision 7).
+
+**Guarantees affected:** none weakened.
+- **G1/G3:** packed lists close a gap in `split_by` loops (indexing could alias or drop
+  holds).
+- **G2:** A1 makes explicit what agreement depends on, and `aborts_final = false` protects
+  rails that break it in the "failed then succeeded" way.
+- **Termination** becomes a theorem, under A2.
+
+**Consequences:**
+- New codes: N0108, N0109, N0902, N0903.
+- The parser accepts `fn` hold-name generics.
+- The simulator gains one fault.
+- `lambda-nolos.md` changes in every section.
+- The examples need no text changes: `Rail::expect` already yields what is now a
+  `Collection`. New negative examples cover N0108 and N0109.
 
 ## Open questions
 

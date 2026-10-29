@@ -16,15 +16,16 @@ adapter GsmaMM_v1_2 {
   timeout     = 3s                // worst-case synchronous latency per call
   max_status_polls = 20
   collection_account = "collections:gsma"   // where internal-custody funds arrive (ADR-0021)
+  aborts_final = true             // a reported failure is final (default; ADR-0022)
 
-  op debit(hold: Hold<C>, payer: Msisdn) -> Outcome<Receipt>
+  op debit(c: Collection<C,h>, payer: Msisdn) -> Outcome<Receipt,h>
      custody = internal            // Committed: funds deposited in the collection account; post() yields Money
      http POST "/transactions/type/merchantpay"
      status   GET "/requeststates/{serverCorrelationId}"
      lookup   GET "/responses/{clientCorrelationId}"
      map_state { "completed" => Committed, "failed" => Aborted, "pending" => Unknown }
 
-  op credit(hold: Hold<C>, to: Msisdn) -> Outcome<Receipt>
+  op credit(hold: Hold<C,h>, to: Msisdn) -> Outcome<Receipt,h>
      custody = outbound            // funds leave to the rail: post() yields ()
      http POST "/transactions/type/disbursement"
      status   GET "/requeststates/{serverCorrelationId}"
@@ -39,7 +40,7 @@ adapter Mojaloop_FSPIOP_v1_1 {
   idempotency = replay            // duplicate POST → same callback re-sent
   async       = callback
   timeout     = 2s
-  op transfer(hold: Hold<C>, payee: Msisdn) -> Outcome<Receipt>
+  op transfer(hold: Hold<C,h>, payee: Msisdn) -> Outcome<Receipt,h>
      custody = outbound
      http POST "/transfers"
      status   GET "/transfers/{transferId}"
@@ -48,10 +49,22 @@ adapter Mojaloop_FSPIOP_v1_1 {
 }
 ```
 
-**Hold identity (ADR-0021).** An operation whose first parameter is a hold borrows it and
-returns an outcome indexed by that hold. `-> Outcome<Receipt>` in an adapter means
-`Outcome<Receipt<ι>, ι>` for the hold passed in. Its arms bind linear `Receipt<ι>`,
-`Abort<ι>` (carrying the rail's `Reason`) and `Probe<ι>`. Adapters never write `ι`.
+**Hold identity (ADR-0021, ADR-0022).** An operation that takes a `Hold` or `Collection`
+borrows it and returns an outcome indexed by it, written with a hold-name parameter:
+`op credit(hold: Hold<C,h>, to: Msisdn) -> Outcome<Receipt,h>`. The arms bind linear
+`Receipt<h>`, `Abort<h>` (carrying the rail's `Reason`) and `Probe<h>`. The loader checks:
+- an operation that takes a `Hold` or `Collection` must return `Outcome<…, h>` for that
+  parameter, not a plain `Outcome` (**N0902**);
+- `custody = outbound` operations take a `Hold`, and `custody = internal` operations take a
+  `Collection` (**N0903**).
+
+**Abort finality (ADR-0022).** Agreement with the rail rests on assumption A1 (`01` §4): a
+rail's reports agree with one fate that never changes once final. An adapter declares
+`aborts_final`:
+- `true` (default): a reported failure is final;
+- `false`: the rail may report a failure and succeed later. The runtime delivers a non-final
+  failure as `Unknown(p)`. Reconciliation reports `Aborted` only when the failure is final (a
+  final status, or `abort_final_after = D` elapsed); otherwise the block reaches `Timeout`.
 
 **Custody.**
 - `custody = outbound`: on `Committed` the funds have left through the rail, and
@@ -97,6 +110,7 @@ Fault vocabulary (CLI `--simulate` and `simulate()` in tests):
 | `stuck_pending` | status stays pending forever (exercises Timeout arm) |
 | `http_5xx_but_done` | 5xx returned but rail committed (GSMA lookup case) |
 | `crash_after(n)` | process crashes after n effects; restart and resume defers |
+| `late_success_after_abort` | the rail reports a failure, then commits. With `aborts_final = false` the program must reconcile and settles correctly. With `true`, A1 is broken: the runtime must journal and escalate the contradiction (ADR-0022) |
 
 The simulator checks the **soundness invariants** of `03-type-system.md` §9 after every
 scenario, and fails loudly on violation:

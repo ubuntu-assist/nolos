@@ -55,10 +55,18 @@ pub mod codes {
     pub const N0022: Code = Code::new(22);
     /// Rail evidence for a different hold (ADR-0021).
     pub const N0107: Code = Code::new(107);
+    /// A hold-bound probe escalated without its hold (ADR-0022).
+    pub const N0108: Code = Code::new(108);
+    /// Element access on a list of holds (ADR-0022).
+    pub const N0109: Code = Code::new(109);
     /// A money operation on a rail's collection account (ADR-0021 follow-up).
     pub const N0307: Code = Code::new(307);
     /// `assert` outside a `@test` function.
     pub const N0702: Code = Code::new(702);
+    /// Adapter hold operation returning a plain `Outcome` (ADR-0022).
+    pub const N0902: Code = Code::new(902);
+    /// Adapter `custody` disagrees with the operation's hold type (ADR-0022).
+    pub const N0903: Code = Code::new(903);
 }
 
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and

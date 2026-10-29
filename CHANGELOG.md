@@ -3,6 +3,29 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- ADR-0022 (independent review):
+  - **Custody types:** `Hold` (outbound, `capture`, `post` → `()`) is now separate from
+    `Collection` (`Rail::expect`, no `capture`, `post` → `Money`).
+  - **`owed(K)`** counts every Pending or Escalated collection, without knowing the rail's
+    outcome.
+  - **Lists of holds** are existentially packed: `split_by` returns `[(T, Hold<C>)]` and
+    `for` opens a fresh hold name each iteration. Element access is N0109.
+  - **A hold-bound probe** can only be escalated as `escalate(hold, p)` (N0108).
+  - **Explicit `fn` hold-name parameters**: `fn f<h>(x: Hold<XAF,h>, o: Outcome<Receipt,h>)`,
+    with grammar, AST, parser and goldens. Flows reject them.
+  - **The adapter loader** rejects a plain `Outcome` on hold operations (N0902) and a
+    `custody` that disagrees with the parameter type (N0903).
+  - **Rails:** honesty is assumption A1; adapter flag `aborts_final`; simulator fault
+    `late_success_after_abort`; contradictions are escalated.
+  - **Spec mismatches** R1–R7 and M4–M7 are fixed in 01/03/05/07/08/09/10.
+  - **λ-Nolos** rewritten:
+    - `Hold`/`Coll` constructors; T-Num, T-Unit, T-Wallet and T-Ins; T-Status, T-Read,
+      T-Pack and T-Unpack;
+    - no probe-only escalation, and R-Settle with `m > 0`;
+    - lemmas reordered;
+    - new Erasure and Termination theorems, plus Liveness under A2;
+    - Agreement under A1.
+  - New negative examples 9 (N0108) and 10 (N0109).
 - Collection accounts can no longer be debited by programs.
   - `Rail::collection` has the distinct handle type `CollectionAccount`, with no
     reserve/credit/debit/hold_funds/capture, and is not accepted as a `Wallet` or `Account`

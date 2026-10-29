@@ -267,6 +267,7 @@ fn p2p_example() {
     let name = b.name("p2p");
     let flow = Callable {
         name,
+        generics: vec![],
         params,
         ret: None,
         within: None,
@@ -639,6 +640,7 @@ fn every_node_kind() {
     b.item(
         ItemKind::Flow(Callable {
             name,
+            generics: vec![],
             params,
             ret,
             within,
@@ -656,6 +658,7 @@ fn every_node_kind() {
     b.item(
         ItemKind::Fn(Callable {
             name,
+            generics: vec![],
             params: vec![],
             ret,
             within: None,
@@ -695,6 +698,7 @@ fn spans_are_printed_on_request() {
     let name = m.name("f", sp(3, 4));
     let kind = ItemKind::Fn(Callable {
         name,
+        generics: vec![],
         params: vec![],
         ret: None,
         within: None,

@@ -326,6 +326,17 @@ impl Parser<'_> {
         } else {
             "a function name"
         })?;
+        // Hold-name parameters, `fn f<h>(…)`: functions only (ADR-0022).
+        let mut generics = Vec::new();
+        if !is_flow && self.eat_p(P::Lt).is_some() {
+            loop {
+                generics.push(self.ident("a hold-name parameter")?);
+                if self.eat_p(P::Comma).is_none() {
+                    break;
+                }
+            }
+            self.expect_p(P::Gt)?;
+        }
         self.expect_p(P::LParen)?;
         let params = self.params()?;
         self.expect_p(P::RParen)?;
@@ -342,6 +353,7 @@ impl Parser<'_> {
         let body = self.block()?;
         Some(Callable {
             name,
+            generics,
             params,
             ret,
             within,
