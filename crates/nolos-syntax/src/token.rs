@@ -136,8 +136,9 @@ macro_rules! spelled_enum {
 spelled_enum! {
     /// A reserved, case-sensitive keyword (`docs/02-grammar.md` §2.2).
     ///
-    /// `Reserved`, `Posted`, `Voided`, `Expired` and `Escalated` are not keywords; they are
-    /// typestate names resolved in the prelude.
+    /// Prelude names such as `Committed`, `Unknown`, `Timeout`, `Reserved` or `assert`, and the
+    /// named-argument names `expires`, `every`, `until`, are identifiers, not keywords
+    /// (ADR-0015).
     Kw {
         Flow => "flow",
         Rail => "rail",
@@ -158,15 +159,8 @@ spelled_enum! {
         Reconcile => "reconcile",
         Escalate => "escalate",
         Within => "within",
-        Until => "until",
-        Every => "every",
-        Expires => "expires",
         True => "true",
         False => "false",
-        Committed => "Committed",
-        Aborted => "Aborted",
-        Unknown => "Unknown",
-        Timeout => "Timeout",
     }
 }
 
@@ -226,8 +220,7 @@ mod tests {
     #[test]
     fn every_keyword_from_the_grammar_round_trips() {
         let grammar = "flow rail session step let type fn import tariff match if else return \
-                       for in defer reconcile escalate within until every expires true false \
-                       Committed Aborted Unknown Timeout";
+                       for in defer reconcile escalate within true false";
         let words: Vec<&str> = grammar.split_whitespace().collect();
         assert_eq!(words.len(), Kw::ALL.len());
         for word in words {
@@ -236,13 +229,21 @@ mod tests {
     }
 
     #[test]
-    fn typestate_names_and_near_misses_are_identifiers() {
+    fn prelude_names_and_near_misses_are_identifiers() {
         for word in [
             "Reserved",
             "Posted",
             "Voided",
             "Expired",
             "Escalated",
+            "Committed",
+            "Aborted",
+            "Unknown",
+            "Timeout",
+            "assert",
+            "expires",
+            "every",
+            "until",
             "Flow",
             "timeout",
         ] {
@@ -262,7 +263,7 @@ mod tests {
 
     #[test]
     fn display_uses_source_spelling() {
-        assert_eq!(Kw::Committed.to_string(), "Committed");
+        assert_eq!(Kw::Reconcile.to_string(), "reconcile");
         assert_eq!(P::DotDotEq.to_string(), "..=");
     }
 }

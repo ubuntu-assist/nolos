@@ -78,6 +78,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0604 | flow `{f}` worst case {t} exceeds deadline {d} | budgets |
 | N0605 | loop over list of unknown length in a deadline-bound flow | budgets |
 | N0701 | recursion is not allowed in Nolos | control flow |
+| N0702 | `assert` is only allowed in @test functions | resolve |
 | N0901 | unsupported target `{t}` | driver |
 
 ## 4. Rules for adding a code

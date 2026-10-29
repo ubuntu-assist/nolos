@@ -149,6 +149,54 @@ is reported.
 to this ADR. `{` and `}` always need escaping in string text, so braces in a string are
 unambiguous to readers and to the screen-length check.
 
+## ADR-0015 — Grammar fixes so the canonical examples parse
+**Status:** Accepted
+**Context:** With the grammar as written, none of the canonical examples parse. Every example
+uses `defer reconcile` as a match-arm body, but it is a statement. `expires`, `every` and
+`until` are keywords, but they are used as named arguments. `Committed`, `Aborted`, `Unknown`
+and `Timeout` are keywords, but patterns and paths accept only identifiers. `cash_out.nolos`
+puts its doc comment before `@audit`, but the grammar requires the reverse. `assert` has no
+syntax. `fx::quote(USD -> XAF, …)` parses as a lambda. `named_arg`'s `IDENT IDENT` alternative
+has no defined meaning.
+**Decision:**
+1. `defer reconcile(probe, named_args) { arms }` is an **expression** of type `()`. It can be a
+   match-arm body or a statement. `defer` and `reconcile` stay keywords.
+2. `expires`, `every` and `until` are ordinary identifiers. `within` stays a keyword, because
+   it is part of `flow` and `step` syntax.
+3. `Committed`, `Aborted`, `Unknown` and `Timeout` are prelude names, not keywords. They parse
+   as ordinary paths in patterns (`Committed(r)`, `Timeout`) and expressions
+   (`Committed(())`). The checker enforces the rules on resolved names: N0202 (`Unknown` must
+   be named, never `_`), N0204 (reconcile arms are exactly `Committed`, `Aborted`, `Timeout`),
+   and `Timeout` being valid only in a reconcile block.
+   - **3a (needed by 3).** In a pattern, a bare identifier that starts with an uppercase letter
+     is a variant pattern with no fields; one that starts with a lowercase letter or `_` is a
+     binding. Without this, `Timeout => …` would be a binding that matches everything, a
+     silent catch-all that defeats G2. It also means a prelude name can never be bound by
+     mistake (`let Committed = x` is a variant pattern, a type error). An uppercase
+     identifier in a pattern that does not resolve to a variant is an error (N0001 unknown
+     name), never a binding.
+4. Annotations and doc comments may appear in any order before an item:
+   `item = { annotation | DOC } item_body`.
+   - **4a (needed by 4).** Every `///` line before an item, interleaved with annotations or
+     not, forms that item's one doc comment, joined in order.
+5. `assert(cond)` is a prelude function, allowed only in `@test` functions. Elsewhere it is
+   the new error **N0702** "`assert` is only allowed in @test functions" (control-flow
+   range). `tests.nolos` changes `assert x` to `assert(x)`, and states its balance check as
+   `assert(sim.balance(test_customer) + 5100 XAF == before)`, which cannot underflow (N0305). `named_arg` becomes
+   `IDENT "=" expr`, without the `IDENT IDENT` alternative.
+6. FX quotes take currencies as arguments: `fx::quote(USD, XAF, valid = 60s)`, not
+   `fx::quote(USD -> XAF, …)`. `->` in an expression always means a lambda.
+
+**Guarantees affected:** G2. It no longer comes from keywords in the parser. It comes from the
+checker resolving `Committed`/`Aborted`/`Unknown`/`Timeout` to the prelude's `Outcome`
+variants and to reconcile arms, plus rule 3a, which stops an uppercase name becoming a
+catch-all binding. No guarantee is weakened: N0201, N0202 and N0204 keep their meaning.
+**Consequences:** All canonical examples are valid under the grammar. Keywords shrink to
+`flow rail session step let type fn import tariff match if else return for in defer reconcile
+escalate within true false`. The lexer, its goldens and the AST change: `Defer` moves from
+`Stmt` to `Expr`, and `Item::doc` spans every doc line. Localised keyword tables (§15) cannot
+translate the prelude names; that would need prelude aliases.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

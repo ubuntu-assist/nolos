@@ -212,7 +212,8 @@ pub struct Item {
     pub kind: ItemKind,
     /// Annotations before the item.
     pub annotations: Vec<Annotation>,
-    /// The `///` doc comment, if any.
+    /// The doc comment: from the first to the last `///` line before the item, which may be
+    /// interleaved with annotations (ADR-0015).
     pub doc: Option<Span>,
     /// The whole item, annotations and doc comment included.
     pub span: Span,
@@ -477,15 +478,6 @@ pub enum StmtKind {
         /// The value.
         init: ExprId,
     },
-    /// `defer reconcile(probe, every = D, until = T) { arms }`.
-    Defer {
-        /// The probe being reconciled.
-        probe: ExprId,
-        /// Named arguments (`every`, `until`).
-        args: Vec<Arg>,
-        /// `Committed`, `Aborted` and `Timeout` arms.
-        arms: Vec<Arm>,
-    },
     /// `for pat in iter { body }`.
     For {
         /// The loop variable(s).
@@ -595,6 +587,16 @@ pub enum ExprKind {
     },
     /// `escalate(value)`.
     Escalate(ExprId),
+    /// `defer reconcile(probe, every = D, until = T) { arms }`: an expression of type `()`,
+    /// usable as a statement or a match-arm body (ADR-0015).
+    Defer {
+        /// The probe being reconciled.
+        probe: ExprId,
+        /// Named arguments (`every`, `until`).
+        args: Vec<Arg>,
+        /// `Committed`, `Aborted` and `Timeout` arms.
+        arms: Vec<Arm>,
+    },
     /// An expression that could not be parsed.
     Error,
 }

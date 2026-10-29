@@ -77,7 +77,7 @@ rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
 
 /// USD wallet (sender, in our ledger) → XAF mobile money (recipient).
 flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Outcome<()> {
-  let quote = fx::quote(USD -> XAF, valid = 60s)?      // Aborted propagates; Unknown can't
+  let quote = fx::quote(USD, XAF, valid = 60s)?      // Aborted propagates; Unknown can't
 
   let src   = s.wallet.reserve(usd, expires = 5m)
   let funds = src.capture()                            // Money<USD,2>, linear
@@ -195,8 +195,8 @@ fn cash_out_survives_late_success() {
   let before = sim.balance(test_customer)
   cash_out(test_customer, test_agent, 5000 XAF, IdemKey::new())
   sim.run_until_idle()
-  assert sim.balance(test_customer) == before - 5100 XAF   // charged once, not twice
-  assert ledger.balanced()
+  assert(sim.balance(test_customer) + 5100 XAF == before)   // charged once, not twice
+  assert(ledger.balanced())
 }
 ```
 

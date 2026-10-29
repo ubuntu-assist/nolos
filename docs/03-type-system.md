@@ -20,10 +20,17 @@ Passes 4–8 run on the **MIR CFG**, not on the tree, because they are path-sens
 ## 1. Name resolution
 
 - Scopes: prelude → module items → imports → function params → block-local `let`s.
+- The prelude includes `Committed`, `Aborted`, `Unknown` (variants of `Outcome`), `Timeout`
+  (in scope only inside reconcile arms) and `assert` (only callable in `@test` functions,
+  else N0702). These are names, not keywords (ADR-0015).
+- In patterns, a bare identifier starting with an uppercase letter must resolve to a variant;
+  otherwise N0001. It never becomes a binding, so a misspelled `Timout` or an out-of-scope
+  `Timeout` cannot silently match everything.
 - Shadowing allowed for Copy values; shadowing a live linear binding is N0105
   (the old binding would be silently dropped).
 - Output: HIR where every path is resolved to a `DefId` or `LocalId`.
-- Errors: N0001 unknown name, N0002 duplicate definition, N0003 private item.
+- Errors: N0001 unknown name, N0002 duplicate definition, N0003 private item, N0702 `assert`
+  outside a test.
 
 ## 2. Types
 
@@ -110,6 +117,8 @@ linearity lattice (`Unmoved(state)`).
 
 - Match exhaustiveness uses the usefulness algorithm (Maranget, "Warnings for pattern
   matching") on HIR patterns.
+- These rules apply to **resolved** names (prelude `Outcome` variants and reconcile arms),
+  not to keywords (ADR-0015).
 - Special rules for `Outcome`: `Unknown` must be matched by a pattern that names it
   (`Unknown(p)`), never by `_` → N0202.
 - `defer reconcile` must have exactly the arms `Committed`, `Aborted`, `Timeout` → N0204.

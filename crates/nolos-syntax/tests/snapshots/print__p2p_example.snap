@@ -21,10 +21,9 @@ expression: print(&b.m)
           (arm (variant Aborted why) (method hold void why))
           (arm
             (variant Unknown p)
-            (block
-              (defer p
-                (= every duration:30s)
-                (= until (field hold expiry))
-                (arm (variant Committed r) (method hold post r))
-                (arm (variant Aborted r) (method hold void r))
-                (arm (variant Timeout) (escalate hold))))))))))
+            (defer p
+              (= every duration:30s)
+              (= until (field hold expiry))
+              (arm (variant Committed r) (method hold post r))
+              (arm (variant Aborted r) (method hold void r))
+              (arm (variant Timeout) (escalate hold)))))))))

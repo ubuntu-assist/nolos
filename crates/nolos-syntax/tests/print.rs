@@ -159,11 +159,8 @@ impl B {
     }
 }
 
-/// `examples/p2p.nolos`, as the parser should build it.
-///
-/// The `Unknown` arm's body is a block holding the `defer` statement: `docs/02-grammar.md`
-/// makes `defer` a statement, but the example writes it as an arm body. The parser milestone
-/// must settle this (see the M2 open questions).
+/// `examples/p2p.nolos`, as the parser should build it. The `Unknown` arm's body is the
+/// `defer reconcile` expression itself (ADR-0015).
 #[test]
 fn p2p_example() {
     let mut b = B::new();
@@ -240,15 +237,13 @@ fn p2p_example() {
     let hold_e = b.ep("hold");
     let d3b = b.e(ExprKind::Escalate(hold_e));
     let arms = vec![b.arm(d1, d1b), b.arm(d2, d2b), b.arm(d3, d3b)];
-    let defer = b.s(StmtKind::Defer {
+    let defer = b.e(ExprKind::Defer {
         probe,
         args: vec![every, until],
         arms,
     });
-    let defer_block = b.block(vec![defer], None);
-    let defer_block = b.e(ExprKind::Block(defer_block));
     let unknown = b.pvar("Unknown", &["p"]);
-    let arm3 = b.arm(unknown, defer_block);
+    let arm3 = b.arm(unknown, defer);
 
     let m = b.e(ExprKind::Match {
         scrutinee,

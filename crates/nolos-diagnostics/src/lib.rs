@@ -47,6 +47,8 @@ pub mod codes {
     pub const N0015: Code = Code::new(15);
     /// Unescaped `}` in a string.
     pub const N0016: Code = Code::new(16);
+    /// `assert` outside a `@test` function.
+    pub const N0702: Code = Code::new(702);
 }
 
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and

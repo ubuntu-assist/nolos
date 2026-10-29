@@ -100,6 +100,8 @@ part (`part + rem.into_money()`), or explicitly absorbed with `rem.absorb_into(a
 enum Outcome<T> { Committed(T), Aborted(Reason), Unknown(Probe) }
 ```
 
+- `Committed`, `Aborted` and `Unknown` are prelude names for `Outcome`'s variants, not
+  keywords (ADR-0015); the rules below apply to them as resolved names.
 - Every **rail call** returns `Outcome<T>`.
 - A `match` on an `Outcome` must cover all three variants (N0201). Wildcards `_` are **not**
   allowed to cover `Unknown` (N0202) — it must be named.
@@ -153,6 +155,10 @@ defer reconcile(probe, every = 30s, until = hold.expiry) {
 ```
 
 Semantics:
+- `defer reconcile(…) { … }` is an **expression** of type `()` (ADR-0015). It may stand as a
+  statement or as a match-arm body, as in `Unknown(p) => defer reconcile(p, …) { … }`.
+- `Timeout` is a prelude name in scope only inside a reconcile block's arms; elsewhere it does
+  not resolve (N0001).
 - Compiles to a **durable state machine** persisted by the runtime (`07-runtime.md`).
 - The runtime calls the rail's status endpoint every `every`, until a definitive outcome or
   `until` elapses, then runs the matching arm exactly once.
@@ -241,7 +247,11 @@ annotated `@audit` (default on for `flow`s; `@audit(off)` requires a justificati
 ## 14. Annotations
 
 `@audit`, `@audit(off, "reason")`, `@test`, `@copy` (on record fields), `@deprecated`,
-`@max_len(n)` (on String fields, used by screen checks).
+`@max_len(n)` (on String fields, used by screen checks). Annotations and `///` doc comment
+lines may come in any order before an item (ADR-0015).
+
+Inside `@test` functions, the prelude function `assert(cond: Bool)` fails the test when
+`cond` is false. Calling it anywhere else is N0702.
 
 ## 15. Localized keywords
 

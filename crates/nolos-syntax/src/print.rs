@@ -360,12 +360,6 @@ impl Printer<'_> {
                 c.push(self.expr(*init));
                 ("let", c)
             }
-            StmtKind::Defer { probe, args, arms } => {
-                let mut c = vec![self.expr(*probe)];
-                c.extend(args.iter().map(|a| self.arg(a)));
-                c.extend(arms.iter().map(|a| self.arm(a)));
-                ("defer", c)
-            }
             StmtKind::For { pat, iter, body } => (
                 "for",
                 vec![self.pat(*pat), self.expr(*iter), self.block(*body)],
@@ -425,6 +419,12 @@ impl Printer<'_> {
                 ("lambda", vec![self.name(*param), self.expr(*body)])
             }
             ExprKind::Escalate(inner) => ("escalate", vec![self.expr(*inner)]),
+            ExprKind::Defer { probe, args, arms } => {
+                let mut c = vec![self.expr(*probe)];
+                c.extend(args.iter().map(|a| self.arg(a)));
+                c.extend(arms.iter().map(|a| self.arm(a)));
+                ("defer", c)
+            }
             ExprKind::Error => return self.error(e.span),
         };
         self.node(head, e.span, c)

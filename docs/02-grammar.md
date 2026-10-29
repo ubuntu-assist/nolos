@@ -30,12 +30,13 @@ before it (§2.6).
 
 ```
 flow rail session step let type fn import tariff match if else return for in
-defer reconcile escalate within until every expires true false
-Committed Aborted Unknown Timeout
+defer reconcile escalate within true false
 ```
 
-`Reserved Posted Voided Expired Escalated` are **not** keywords; they are built-in typestate
-names resolved in the prelude.
+These are **not** keywords; they are ordinary names resolved in the prelude (ADR-0015):
+`Committed Aborted Unknown Timeout` (outcome variants and reconcile arms), `Reserved Posted
+Voided Expired Escalated` (hold typestates), `assert`. `expires`, `every` and `until` are plain
+identifiers, used as named arguments.
 
 ### 2.3 Identifiers
 
@@ -123,8 +124,10 @@ Notation: `{ x }` = zero or more, `[ x ]` = optional, `|` = choice. Terminals in
 
 ```ebnf
 module        = { item } EOF ;
-item          = { annotation } [ DOC ] ( import | type_decl | rail_decl | session_decl
-                                          | flow_decl | fn_decl | tariff_decl ) ;
+item          = { annotation | DOC } ( import | type_decl | rail_decl | session_decl
+                                     | flow_decl | fn_decl | tariff_decl ) ;
+                ; all DOC lines before an item, in any order among the annotations,
+                ; form its one doc comment (ADR-0015)
 
 annotation    = "@" IDENT [ "(" anno_args ")" ] ;
 anno_args     = anno_arg { "," anno_arg } ;
@@ -163,15 +166,17 @@ type          = path [ "<" type_arg { "," type_arg } ">" ]
 type_arg      = type | INT | CURRENCY ;
 
 block         = "{" { stmt } [ expr ] "}" ;
-stmt          = let_stmt | defer_stmt | for_stmt | return_stmt | expr_stmt ;
+stmt          = let_stmt | for_stmt | return_stmt | expr_stmt ;
 let_stmt      = "let" pattern [ ":" type ] "=" expr [ ";" ] ;
 return_stmt   = "return" [ expr ] [ ";" ] ;
 for_stmt      = "for" pattern "in" expr block ;
-defer_stmt    = "defer" "reconcile" "(" expr { "," named_arg } ")" "{" { arm } "}" ;
 expr_stmt     = expr [ ";" ] ;
 
 pattern       = IDENT | "_" | "(" pattern { "," pattern } ")"
               | path [ "(" pattern { "," pattern } ")" ] ;
+                ; a bare IDENT starting with an uppercase letter is a variant pattern
+                ; (it must resolve to a variant, else N0001); lowercase or `_` binds
+                ; (ADR-0015, rule 3a)
 
 expr          = or_expr ;
 or_expr       = and_expr { "||" and_expr } ;
@@ -183,9 +188,12 @@ unary         = [ "!" | "-" ] postfix ;
 postfix       = primary { call_suffix | "." IDENT | "?" } ;
 call_suffix   = "(" [ arg { "," arg } [ "," ] ] ")" ;
 arg           = named_arg | expr ;
-named_arg     = IDENT "=" ( expr | IDENT IDENT ) ;      ; e.g. round = up
+named_arg     = IDENT "=" expr ;                        ; e.g. round = up, expires = 120s
 primary       = literal | path | "(" expr { "," expr } ")" | "[" [ expr { "," expr } ] "]"
-              | block | if_expr | match_expr | lambda | "escalate" "(" expr ")" ;
+              | block | if_expr | match_expr | lambda | "escalate" "(" expr ")"
+              | defer_expr ;
+defer_expr    = "defer" "reconcile" "(" expr { "," named_arg } ")" "{" { arm } "}" ;
+                ; type (); may be a match-arm body or a statement (ADR-0015)
 lambda        = IDENT "->" expr ;
 if_expr       = "if" expr block [ "else" ( if_expr | block ) ] ;
 match_expr    = "match" expr "{" { arm } "}" ;
@@ -232,14 +240,15 @@ node kind; nodes refer to each other by typed IDs (`ItemId`, `ExprId`, `StmtId`,
 Module { items }
 Item::{Import, Type, Rail, Session, Flow, Fn, Tariff, Error}
 Flow { name, params, ret, within, body }
-Stmt::{Let, Defer, For, Return, Expr, Error}
+Stmt::{Let, For, Return, Expr, Error}
 Expr::{Lit, Path, Call, Method, Field, Binary, Unary, Try, Tuple, List, Block, If, Match,
-       Lambda, Escalate, Error}
+       Lambda, Escalate, Defer, Error}
 Pattern::{Bind, Wild, Tuple, Variant, Error}
 TypeExpr::{Path{args}, List, Tuple, Error}
 ```
 
 - Every node family has an `Error` variant, so the parser can always return a full `Module`.
+- `Item::doc` spans all the item's `///` lines (ADR-0015).
 - Names and literal text are interned symbols. Literals keep their exact source text
   (`5000 XAF`) and are never converted to numbers in the AST.
 - A string literal is `Lit::Str(parts)`: decoded text pieces and interpolated `ExprId`s, in
