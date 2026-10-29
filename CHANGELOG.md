@@ -3,7 +3,17 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
-- M2 (started): AST in `nolos-syntax` (arena-allocated, typed IDs, a span on every node, an
+
+## M2 — Parser + AST + formal core (2026-10-29)
+- Formal core `docs/formal/lambda-nolos.md`: λ-Nolos, a minimal calculus with `Amount`
+  (copy), `Money` and `Hold` (linear), hold typestate (Reserved/Pending), `Outcome` with
+  hold-indexed evidence, and `defer`. Typing rules, small-step semantics (rail fate and
+  reconciliation timing as nondeterminism), proof sketches of progress, preservation,
+  conservation (balances + held + live money + delivered + escalated is invariant),
+  agreement with the rail, and no orphaned holds. §7 flags 10 issues in
+  `03-type-system.md`: F1–F3 unsound (no `Pending` state, so `void` after a committed rail
+  call type-checks; receipts and outcomes not tied to their hold), F4–F10 ambiguous.
+- AST in `nolos-syntax` (arena-allocated, typed IDs, a span on every node, an
   `Error` variant in every node family), a symbol interner, and an S-expression printer for
   parser snapshots (`docs/02-grammar.md` §5 updated).
 - ADR-0015: grammar fixes so the examples parse. `defer reconcile` is an expression;

@@ -175,6 +175,9 @@ A violation found by the suite is a P0 bug.
 
 ## 10. Formal core (M2)
 
-`docs/formal/` will hold a small calculus **λ-Nolos** (linear money, Outcome, Hold typestate)
-with typing rules and a progress + conservation theorem sketch. Optional mechanisation in
-Lean 4.
+`docs/formal/lambda-nolos.md` defines **λ-Nolos**, a small calculus with linear money,
+`Outcome`, `Hold` typestate and `defer`, with typing rules, small-step semantics, and proof
+sketches of progress, preservation, conservation and agreement with the rail. Its §7 lists
+rules in this document that the calculus shows to be unsound (F1–F3: no `Pending` state, and
+receipts and outcomes not tied to their hold) or ambiguous (F4–F10). These need ADRs before
+M3 implements §4–§6. Mechanisation in Lean 4 is optional.

@@ -25,12 +25,12 @@ Tick boxes as you go. Each milestone should end with a short entry in `CHANGELOG
 
 **Accept:** every example lexes without errors; `5000.5 XAF` → N0011; fuzz 5 min no panic.
 
-## M2 — Parser + AST + formal core (≈4 weeks)
+## M2 — Parser + AST + formal core (≈4 weeks) — done 2026-10-29
 
 - [x] Recursive-descent parser for the full grammar, with error recovery
 - [x] AST (`nolos-syntax::ast`) and pretty-printer (S-expr) for snapshots
 - [x] N0020, N0021; parser never panics (fuzz)
-- [ ] `docs/formal/lambda-nolos.md`: core calculus + typing rules + conservation theorem sketch
+- [x] `docs/formal/lambda-nolos.md`: core calculus + typing rules + conservation theorem sketch
 
 **Accept:** all examples parse to snapshots; 30 broken inputs in `tests/parser/err` produce
 sensible diagnostics and a full module.
