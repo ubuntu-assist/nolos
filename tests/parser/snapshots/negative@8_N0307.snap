@@ -1,0 +1,10 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn negative() {\nlet skim = Orange_Money::collection.reserve(5000 XAF, expires = 1m)?\n}\n"
+---
+(module
+  (fn negative
+    (params)
+    (block
+      (let skim
+        (? (method Orange_Money::collection reserve money:"5000 XAF" (= expires duration:1m)))))))

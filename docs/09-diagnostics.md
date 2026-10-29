@@ -69,6 +69,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0304 | rounding mode required | typeck |
 | N0305 | subtraction may underflow; use `checked_sub` | typeck |
 | N0306 | money × money is not defined | typeck |
+| N0307 | `{op}` is not available on collection account `{rail}::collection` | typeck |
 | N0401 | `IdemKey::new()` is only allowed in tests | idempotency |
 | N0402 | idempotency key `{k}` used for two rail calls on one path | idempotency |
 | N0403 | rail call requires an idempotency key | idempotency |

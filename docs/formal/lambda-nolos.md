@@ -59,6 +59,12 @@ units, so no floats appear anywhere.
 `copy(τ)` holds for `Amt`, `Unit`, `Wallet` and `Insufficient`. Every other type is linear. A
 copy type never contains `Money`, a hold or evidence (Lemma 3).
 
+**The collection account is not a wallet.** Wallet constants `w` range over a set `𝒲` with
+`K ∉ 𝒲`. No term denotes `K`, so `reserve`, `void`, `capture` and `credit` can never touch it.
+Only `expect`, `call` and `post` on an `in` hold reach it, implicitly. This is the calculus
+counterpart of the surface type `CollectionAccount` (`01-language-spec.md` §11), which is not
+a `Wallet` or `Account` and has no money operations (N0307).
+
 ### 1.2 Expressions
 
 ```
@@ -275,7 +281,7 @@ $$
 
 ### 3.1 Configurations
 
-A configuration is `C = ⟨W ; H ; F ; I ; X ; Q ; T⟩`:
+A configuration is `C = ⟨W ; H ; F ; I ; X ; S ; Q ; T⟩`:
 
 | Part | Meaning |
 |---|---|
@@ -284,10 +290,11 @@ A configuration is `C = ⟨W ; H ; F ; I ; X ; Q ; T⟩`:
 | `F : ι ↦ f`, `f ∈ {C, A}` | the rail's **true** fate for each called hold, fixed at call time and hidden from the program unless reported |
 | `I ∈ ℕ` | inbound: the total the rails deposited into `K` for internal-custody holds |
 | `X ∈ ℕ` | escalated `Money`: funds parked in the escalation queue by a flow abort |
+| `S ∈ ℕ` | settled: the total the runtime has swept out of `K` (e.g. to a bank), outside flows |
 | `Q` | multiset of deferred reconciliations `⟨ι; e_c; e_a; e_t⟩` (the outbox, `07-runtime.md` §3) |
 | `T` | multiset of threads (closed terms) |
 
-A flow starts as `⟨W₀ ; ∅ ; ∅ ; 0 ; 0 ; ∅ ; {e}⟩` with `⊢ e : Unit`. There is **no error
+A flow starts as `⟨W₀ ; ∅ ; ∅ ; 0 ; 0 ; 0 ; ∅ ; {e}⟩` with `⊢ e : Unit`. There is **no error
 state**: every failure mode is a step (§3.2).
 
 ### 3.2 Thread rules
@@ -341,6 +348,7 @@ Linear values captured by a `defer` have already been substituted into `e_c`, `e
 | R-Resolve-A | `⟨ι; e_c; e_a; e_t⟩ ∈ Q`, `F(ι) = A` | remove it; `T += e_a[abrt ι / a]` |
 | R-Timeout | `⟨ι; e_c; e_a; e_t⟩ ∈ Q` | remove it; `T += e_t` |
 | R-Expire | `H(ι).s = R` and `own(C, ι) = 0` | `s := Expired`; if `κ = out`: `W(w) += n` |
+| R-Settle | `m ≤ free(K)` | `W(K) −= m`; `S += m` (runtime settlement outside flows) |
 | R-Done | `() ∈ T` | remove it |
 
 A reconciliation leaves `Q` exactly once, so **exactly one arm runs** (`07-runtime.md` §3).
@@ -348,6 +356,11 @@ A reconciliation leaves `Q` exactly once, so **exactly one arm runs** (`07-runti
 The polling schedule (`every`, `until`) is abstracted away: at any time the status poll may
 reveal the fate (Resolve), or the deadline may pass (Timeout). Every behaviour of the real
 scheduler is one of these interleavings.
+
+Here `free(K) = W(K) − owed(K)`, and
+`owed(K) = Σ { n_ι : κ_ι = in, F(ι) = C, H(ι).s ∈ {P, Escalated} }`: the committed
+collections not yet posted. Escalated ones stay in `K` until a human resolves them, so
+settlement never sweeps money a `post` or an escalation still needs.
 
 R-Expire is ADR-0021 decision 4: only holds no thread or deferred block owns can expire.
 By invariant 4 below, every `R` or `P` hold is owned in a well-typed configuration, so
@@ -377,8 +390,9 @@ counting additive branches once.
    them occurs once `H(ι).s` is terminal.
 5. **Evidence.** If `rcpt ι` occurs in `C` then `F(ι) = C`. If `abrt ι` occurs then
    `F(ι) = A`. `probe ι` occurs only while `H(ι).s = P`, or as the probe of an entry in `Q`.
-6. **Collection account.** `W(K) ≥ Σ { n_ι : κ_ι = in, F(ι) = C, H(ι).s = P }`. The
-   committed, not-yet-posted collections are always covered by `K`.
+6. **Collection account.** `W(K) ≥ owed(K)`, where
+   `owed(K) = Σ { n_ι : κ_ι = in, F(ι) = C, H(ι).s ∈ {P, Escalated} }`. The committed
+   collections that have not been posted are always covered by `K`.
 
 **Lemma 1 (additive branches).** In a well-typed term, every arm of a `case` or `defer`, and
 both branches of `case reserve`, contain the same multiset of linear runtime values, apart
@@ -393,6 +407,22 @@ and `·;Δ' ⊢ v : τ'`, then `Γ; Δ ⊎ Δ' ⊢ e[v/x] : τ`. In the linear c
 once along every path, counting additive branches once.
 
 *Sketch.* Standard, by induction on the typing derivation.
+
+**Lemma 4 (only three rules touch `K`).** The only rules that change `W(K)` are:
+- R-Call-C/U on an `in` hold with fate `C`, which adds `n`;
+- R-Post-In, which subtracts `n`;
+- R-Settle, which subtracts `m ≤ free(K)`.
+
+Each preserves invariant 6.
+
+*Sketch.* `K ∉ 𝒲`, so no `reserve(w, …)`, `void` of an `out` hold, `capture` or
+`credit(w, …)` names `K`. R-Void-R/P, R-Esc and R-Expire on an `in` hold leave `W` unchanged.
+For the three rules that do touch `K`:
+- **R-Call-C/U** adds `n` to both `W(K)` and `owed(K)`.
+- **R-Post-In** subtracts `n` from both: `ι` leaves `owed(K)` as `s` becomes `Posted`.
+- **R-Settle** subtracts at most `W(K) − owed(K)`.
+
+A voided `in` hold has fate `A` (Agreement), so it was never in `owed(K)`.
 
 **Lemma 3 (copy values carry nothing linear).** If `copy(τ)` and `⊢ v : τ`, then `v` contains
 no `money n`, no `hold ι` and no evidence.
@@ -416,12 +446,12 @@ no `money n`, no `hold ι` and no evidence.
 - **R-Call-\*.** Update `Σ(ι) := (P, κ)`. The `hold ι` keeps its single occurrence. New
   evidence `rcpt ι` or `abrt ι`, or a `probe ι`, is created exactly once, and only when
   `F(ι)` is set to match (invariants 4, 5). For `in` holds committed by the rail, `W(K)` grows
-  by `n` together with `I`, which re-establishes invariant 6.
+  by `n` together with `I`, and `owed(K)` by the same `n` (Lemma 4).
 - **R-Post-Out, R-Post-In, R-Void-P.** Typing gives `Hold[ι, P, κ]` and the matching evidence.
   Invariant 3 gives `s = P`, and invariant 5 gives the required `F(ι)`. Both the hold and the
   evidence are consumed (`own` drops to 0, the evidence disappears), and `s` becomes
   terminal. For R-Post-In, invariant 6 gives `W(K) ≥ n`, and it still holds afterwards
-  because `ι` leaves the sum.
+  because `ι` leaves `owed(K)` (Lemma 4).
 - **R-Void-R, R-Capture, R-Esc-\*.** Similar. R-Esc-With removes the evidence of the same `ι`.
 - **R-Split-Abort.** Removes the thread. Every hold it owned becomes `Escalated` (`own` drops
   to 0), and its evidence and probes disappear with it.
@@ -430,6 +460,8 @@ no `money n`, no `hold ι` and no evidence.
   Lemma 2, instantiating `r`/`a` with the single piece of evidence that invariant 5 justifies.
   Lemma 1 keeps the ownership counts unchanged.
 - **R-Expire.** Never applies to a well-typed configuration (invariant 4).
+- **R-Settle.** Changes only `W(K)` and `S`, and keeps `W(K) ≥ owed(K)` by its side
+  condition (Lemma 4).
 - **Pure rules.** Lemma 2.
 
 ### 5.2 Progress
@@ -466,7 +498,7 @@ $$
 \;+\; \sum_{t \in T} \mu(t) \;+\; \sum_{q \in Q} \mu(q)
 \;+\; \sum_{\kappa_\iota = \mathit{out},\ s_\iota = \mathrm{Posted}} n_\iota
 \;+\; \sum_{\kappa_\iota = \mathit{out},\ s_\iota = \mathrm{Escalated}} n_\iota
-\;+\; X
+\;+\; X \;+\; S
 $$
 
 The terms are, in order:
@@ -474,7 +506,8 @@ The terms are, in order:
 - **held**: reserved or pending outbound holds, i.e. funds set aside, possibly at a rail;
 - **live `Money`** in program custody, including money captured by pending `defer`s;
 - **delivered**: posted outbound holds;
-- **escalated**: escalated outbound holds plus escalated `Money` `X`.
+- **escalated**: escalated outbound holds plus escalated `Money` `X`;
+- **settled**: swept out of `K` by the runtime, `S`.
 
 > **Theorem (Conservation).** If `⊢ C` and `C → C'`, then `Total(C') − I' = Total(C) − I`.
 
@@ -499,6 +532,7 @@ to `I`.
 | R-Split-Abort | the thread's held to escalated (holds); `μ(t)` to `X` |
 | R-Defer, R-Resolve, R-Timeout | money moves between `T` and `Q` (equal `μ` by Lemma 1) |
 | R-Expire | never fires on well-typed configurations |
+| R-Settle | `m` from `W(K)` to settled |
 | pure rules | substitution moves linear values exactly once (Lemma 2); copy substitutions duplicate nothing (Lemma 3) |
 
 Linearity is essential. With weakening, a `money n` could be dropped and `μ` would fall. With
@@ -507,7 +541,7 @@ contraction, it could be duplicated and `μ` would rise.
 Every flow starts with `Total = Σ W₀` and `I = 0`, so in every reachable configuration:
 
 $$
-\sum_w W_0(w) + I \;=\; \sum_w W(w) + \text{held} + \text{live money} + \text{delivered} + \text{escalated}.
+\sum_w W_0(w) + I \;=\; \sum_w W(w) + \text{held} + \text{live money} + \text{delivered} + \text{escalated} + \text{settled}.
 $$
 
 This is the conservation obligation of `03-type-system.md` §9 (ADR-0021 decision 6).
@@ -570,7 +604,7 @@ It is well-typed:
   evidence to consume.
 - The `Err` branch consumes nothing; `Δ₂` is empty there.
 
-The three negative examples in `docs/12-examples.md` are **ill-typed**:
+The four ADR-0021 negative examples in `docs/12-examples.md` are **rejected**:
 
 1. **F1, refund after the rail committed:** `Committed(r) ⇒ void(hold)`. T-Void-R needs
    `Hold[ι, R, out]`, but `hold : Hold[ι, P, out]`. The other form, T-Void-P, needs an
@@ -580,8 +614,15 @@ The three negative examples in `docs/12-examples.md` are **ill-typed**:
    for the same reason, and `p : Probe[ι]` is dropped. In Nolos: N0103 and N0102.
 3. **Evidence for another hold:** `Committed(r) ⇒ post(h₂, r)` with `r : Rcpt[ι₁]` and
    `h₂ : Hold[ι₂, P, out]`. T-Post-Out requires the two names to be equal. In Nolos: N0107.
+4. **Taking money out of the collection account:**
+   `Orange_Money::collection.reserve(5000 XAF, …)` would be `reserve(K, 5000)`. That is not
+   even a term, because `K ∉ 𝒲`. Were it allowed, it could take money that a committed,
+   unposted collection is owed: invariant 6 would fail, and that collection's R-Post-In could
+   never step, breaking progress. In Nolos: N0307.
 
-Under the rules of `03-type-system.md` before ADR-0021, all three were accepted.
+Under the rules of `03-type-system.md` before ADR-0021, the first three were accepted. The
+fourth was not ruled out either: nothing stopped a program from holding the collection
+account as a `Wallet`.
 
 ---
 
@@ -596,6 +637,7 @@ Under the rules of `03-type-system.md` before ADR-0021, all three were accepted.
 | T-Call (threaded hold) | rail calls borrow their hold (§4) |
 | `case reserve` | `Result<Hold, Insufficient>` and `?` (`01` §4) |
 | T-Case / T-Defer arity | exhaustiveness (§6), N0201/N0202/N0204 |
+| `K ∉ 𝒲`, Lemma 4, R-Settle bounded by `free(K)` | `CollectionAccount` (`01` §11, N0307); runtime refuses it as a `Wallet` (`07`) |
 | `Total − I` and Agreement | soundness obligations (§9) |
 
 ---

@@ -41,11 +41,14 @@ Passes 4–8 run on the **MIR CFG**, not on the tree, because they are path-sens
     | Amount<C,S> | Money<C,S> | Hold<C,ι> | Remainder<C> | Allowance<C> | IdemKey
     | Receipt<ι> | Abort<ι> | Probe<ι> | Probe
     | Outcome<τ,ι> | Outcome<τ> | Result<τ,τ> | [τ] | (τ, …) | Record(DefId, [τ]) | Enum(DefId, [τ])
-    | Handle(Wallet|Account|Customer|Merchant|Agent|Device) | Fn([τ] → τ, effects)
+    | Handle(Wallet|Account|Customer|Merchant|Agent|Device|CollectionAccount) | Fn([τ] → τ, effects)
 C ::= currency constant | currency variable
 S ::= 0..=6 | scale variable
 ι ::= hold name (rigid) | hold-name variable          (ADR-0021; never written by users)
 ```
+
+`Handle(CollectionAccount)` never unifies with `Wallet` or `Account`, and has no money
+operations (N0307, `01-language-spec.md` §11).
 
 `Outcome<τ,ι>` is the result of a rail operation on hold `ι`:
 `Committed(Receipt<ι>) | Aborted(Abort<ι>) | Unknown(Probe<ι>)`. The plain `Outcome<τ>` is

@@ -252,4 +252,7 @@ match MTN_MoMo::credit(h1, to, key) {
   Aborted(why) => h1.void(why)
   Unknown(p)   => escalate(h1, p)
 }
+
+// N0307: taking money out of a collection account other than by posting an expected hold
+let skim = Orange_Money::collection.reserve(5000 XAF, expires = 1m)?
 ```

@@ -37,7 +37,8 @@ operation on that hold carry the same name, so they can only settle that hold. H
 inferred and never written: `Hold<XAF>` in a signature means "a hold with some name"
 (`03-type-system.md` §2.2).
 - **Handle** — opaque references to host-provided resources, Copy but effect-gated:
-  `Wallet`, `Account`, `Device`, `Customer`, `Merchant`, `Agent`.
+  `Wallet`, `Account`, `Device`, `Customer`, `Merchant`, `Agent`, and `CollectionAccount`
+  (§11), which is deliberately *not* a `Wallet` or `Account`.
 - **Key** — `IdemKey`: Copy, but may only be *consumed by a rail call* once per derivation
   path (see §7).
 
@@ -278,6 +279,19 @@ Binds a local name to an adapter package (`08-rails.md`). Adapter operations are
 `::` — `MTN_MoMo::debit(hold, key)`. An operation that takes a hold borrows it (§2) and
 returns `Outcome<…, ι>` for that hold. `Rail::expect(amount, expires = D)` creates the hold for
 a `custody = internal` operation on the rail's collection account (§5).
+
+**Collection accounts.** `Rail::collection` has type `CollectionAccount`, a handle distinct
+from `Wallet` and `Account`. Programs can name it (for example in journal entries) but cannot
+move money in or out of it:
+- it has no `reserve`, `credit`, `debit`, `hold_funds` or `capture` (**N0307**);
+- it is not accepted where a `Wallet` or `Account` is expected (N0307).
+
+Money enters it only when the rail commits an internal-custody operation. It leaves only
+through `post(receipt)` on a hold from `Rail::expect`, which returns that amount as `Money`, or
+through runtime settlement outside flows. Settlement may withdraw only the balance not owed to
+committed, unposted collections (`08-rails.md`). This keeps every committed collection
+postable: invariant 6 of `formal/lambda-nolos.md`. The runtime ledger enforces the same rule
+for hosts, which could otherwise pass a collection account's ID as a `Wallet`.
 
 ## 12. Control flow
 

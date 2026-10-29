@@ -55,6 +55,8 @@ pub mod codes {
     pub const N0022: Code = Code::new(22);
     /// Rail evidence for a different hold (ADR-0021).
     pub const N0107: Code = Code::new(107);
+    /// A money operation on a rail's collection account (ADR-0021 follow-up).
+    pub const N0307: Code = Code::new(307);
     /// `assert` outside a `@test` function.
     pub const N0702: Code = Code::new(702);
 }

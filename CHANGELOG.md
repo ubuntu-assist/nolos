@@ -3,6 +3,14 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- Collection accounts can no longer be debited by programs.
+  - `Rail::collection` has the distinct handle type `CollectionAccount`, with no
+    reserve/credit/debit/hold_funds/capture, and is not accepted as a `Wallet` or `Account`
+    (new N0307, negative example 8).
+  - The runtime ledger refuses collection accounts passed by hosts, and settlement outside
+    flows may only sweep the free balance.
+  - λ-Nolos: `K ∉ 𝒲`, Lemma 4 (only R-Call, R-Post-In and R-Settle touch `K`, each
+    preserving invariant 6), R-Settle, and a settled bucket `S` in conservation.
 - ADR-0021 (resolves λ-Nolos findings F1–F10):
   - **Hold names:** `Hold<C,ι>`, `Outcome<T,ι>`, linear `Receipt<ι>`/`Abort<ι>`/`Probe<ι>`;
     `ι` fresh per hold, inferred, never written; evidence for another hold is new N0107.

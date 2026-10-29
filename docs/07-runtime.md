@@ -9,7 +9,7 @@ compiler. The runtime must never contain business logic.
 | Component | Responsibility |
 |---|---|
 | `Amount`, `Money` | Immutable integer minor units + currency + scale; checked arithmetic; formatting for screens/SMS |
-| `Ledger` interface | `reserve`, `post`, `void`, `expire`, `credit`, `debit`, `balance`, `transaction(fn)` |
+| `Ledger` interface | `reserve`, `post`, `void`, `expire`, `credit`, `debit`, `balance`, `transaction(fn)`. Collection accounts are flagged: every operation except an internal-custody `post` and `settle` refuses them, so a host cannot pass one as a `Wallet` (`01` §11) |
 | Ledger adapters | `PostgresLedger` (double-entry tables, provided migrations), `TigerBeetleLedger`, `FormanceLedger` |
 | `Rails` registry | Loads generated rail clients; HTTP, auth, callbacks, signature verification |
 | `DeferScheduler` | Durable timers for `defer reconcile`; stores state in the ledger DB (outbox table); at-least-once wake-up, exactly-once arm execution via a per-defer lease + state version |

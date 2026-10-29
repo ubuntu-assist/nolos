@@ -62,6 +62,12 @@ returns an outcome indexed by that hold. `-> Outcome<Receipt>` in an adapter mea
   *expected* amount on the collection account and reserves nothing from the payer.
   `void(abort)` cancels the expectation.
 
+**Collection accounts** (`01` §11). A program sees `Rail::collection` as a
+`CollectionAccount` with no money operations (N0307). The runtime may **settle** a collection
+account outside flows, e.g. sweep it to a bank account. Settlement withdraws at most the
+**free** balance: the balance minus the amounts of committed collections not yet posted. So
+every `post` on an internal-custody hold can always be paid.
+
 The compiler reads adapters for **types, latency, idempotency and custody**; the codegen reads
 them to emit HTTP clients. Any field the compiler cannot statically validate (paths,
 headers) is checked against an optional OpenAPI file.
