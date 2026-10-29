@@ -9,16 +9,18 @@ CI also checks this file (`crates/nolos-parser/tests/docs_examples.rs`):
   later phase, not by the parser;
 - each code a negative example cites is registered in `09-diagnostics.md`.
 
-Reminder (`01-language-spec.md` §3): `Amount<C,S>` is a Copy quantity; `Money<C,S>` is linear
-funds, which only appear from `post`/`capture` on internal-custody holds, conversions and
-allowances.
+Reminder (`01-language-spec.md` §3, §5): `Amount<C,S>` is a Copy quantity; `Money<C,S>` is
+linear funds, which only appear from `post` on internal-custody holds (funds from the rail's
+collection account), `capture`, conversions and allowances. `reserve` returns
+`Result<Hold, Insufficient>`; a rail call borrows its hold, and its outcome carries linear
+evidence for that hold only (ADR-0021).
 
 | File | Milestone | Shows |
 |---|---|---|
 | `p2p.nolos` | M3 | reserve, outbound rail call, Outcome, defer reconcile |
 | `payroll.nolos` | M4 | split_by, derived keys, for-loop over holds |
 | `remittance.nolos` | M4 | capture, FX conversion, dust, `?` propagation |
-| `cash_out.nolos` | M5 | tariff, internal-custody debit, Money split, Remainder |
+| `cash_out.nolos` | M5 | tariff, internal-custody debit (`Rail::expect`), Money split, Remainder |
 | `merchant_pay.nolos` | M5 | USSD session, deadlines, fee split |
 | `offline.nolos` | M8 | allowances |
 | `tests.nolos` | M4 | simulated faults |
@@ -30,8 +32,8 @@ import rails::mojaloop
 rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
 
 /// Wallet-to-wallet transfer through the national switch.
-flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF,0>, key: IdemKey) {
-  let hold = from.reserve(amt, expires = 120s)
+flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF,0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = from.reserve(amt, expires = 120s)?
   match Switch::transfer(hold, to, key) {
     Committed(r) => hold.post(r)                 // outbound custody: post returns ()
     Aborted(why) => hold.void(why)
@@ -41,6 +43,7 @@ flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF,0>, key: IdemKey) {
       Timeout      => escalate(hold)
     }
   }
+  Ok(())
 }
 ```
 
@@ -52,13 +55,14 @@ rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
 
 type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
 
-flow payroll(company: Wallet, staff: [Employee], batch: IdemKey) {
+flow payroll(company: Wallet, staff: [Employee], batch: IdemKey) -> Result<(), Insufficient> {
   let total = sum(staff.map(e -> e.salary))
-  let pool  = company.reserve(total, expires = 2h)
+  let pool  = company.reserve(total, expires = 2h)?
   let parts = pool.split_by(staff, e -> e.salary)   // Σ parts == total, checked
   for (e, part) in parts {
     pay_one(e, part, batch.derive(e.id))
   }
+  Ok(())
 }
 
 fn pay_one(e: Employee, part: Hold<XAF>, key: IdemKey) {
@@ -85,7 +89,7 @@ rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
 flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Outcome<()> {
   let quote = fx::quote(USD, XAF, valid = 60s)?      // Aborted propagates; Unknown can't
 
-  let src   = s.wallet.reserve(usd, expires = 5m)
+  let src   = s.wallet.reserve(usd, expires = 5m)?       // Insufficient → Aborted
   let funds = src.capture()                            // Money<USD,2>, linear
   let (xaf, dust) = convert(funds, quote, round = down)
   fx_dust.credit(dust)                                 // leftover cents must go somewhere
@@ -120,7 +124,7 @@ tariff cash_out_fee: Amount<XAF,0> -> Amount<XAF,0> {
 @audit
 flow cash_out(c: Customer, a: Agent, amt: Amount<XAF,0>, key: IdemKey) {
   let fee  = cash_out_fee(amt)
-  let hold = c.wallet.reserve(amt + fee, expires = 90s)
+  let hold = Orange_Money::expect(amt + fee, expires = 90s)   // on the collection account
 
   match Orange_Money::debit(hold, c.msisdn, key) {
     Committed(r) => settle(hold.post(r), a, amt)       // internal custody: post returns Money
@@ -155,7 +159,7 @@ session ussd PayMerchant(180s, 182 chars) {
 
 flow pay(c: Customer, m: Merchant, amt: Amount<XAF,0>, key: IdemKey) within 4s {
   let fee  = amt.percent(1%, round = up)
-  let hold = c.wallet.reserve(amt + fee, expires = 120s)
+  let hold = MTN_MoMo::expect(amt + fee, expires = 120s)
 
   match MTN_MoMo::debit(hold, c.msisdn, key) {
     Committed(r) => {
@@ -227,4 +231,25 @@ let total = 5000 XAF + 10.00 USD
 // N0402: same key used twice
 MTN_MoMo::debit(h1, c.msisdn, key)
 MTN_MoMo::debit(h2, c.msisdn, key)
+
+// N0103 + N0102: refund after the rail committed (formal finding F1)
+match MTN_MoMo::credit(hold, to, key) {
+  Committed(r) => hold.void("customer asked")
+  Aborted(why) => hold.void(why)
+  Unknown(p)   => escalate(hold, p)
+}
+
+// N0103 + N0102: timeout treated as failure, so the customer is refunded (corpus item 1)
+match MTN_MoMo::credit(hold, to, key) {
+  Committed(r) => hold.post(r)
+  Aborted(why) => hold.void(why)
+  Unknown(p)   => hold.void("timed out")
+}
+
+// N0107: settling another hold with this hold's receipt
+match MTN_MoMo::credit(h1, to, key) {
+  Committed(r) => h2.post(r)
+  Aborted(why) => h1.void(why)
+  Unknown(p)   => escalate(h1, p)
+}
 ```

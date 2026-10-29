@@ -203,7 +203,7 @@ primary       = literal | path | "[" [ expr { "," expr } ] "]"
               | "(" ")"                                   ; unit value
               | "(" expr ")"                              ; grouping: same as the inner expr
               | "(" expr "," expr { "," expr } ")"        ; tuple: 2 or more (ADR-0016)
-              | block | if_expr | match_expr | lambda | "escalate" "(" expr ")"
+              | block | if_expr | match_expr | lambda | "escalate" "(" expr [ "," expr ] ")"
               | defer_expr ;
 defer_expr    = "defer" "reconcile" "(" expr { "," named_arg } ")" "{" { arm } "}" ;
                 ; type (); may be a match-arm body or a statement (ADR-0015)
@@ -279,6 +279,8 @@ TypeExpr::{Path{args}, List, Tuple, Error}
 - A string literal is `Lit::Str(parts)`: decoded text pieces and interpolated `ExprId`s, in
   order.
 - `x.f(args)` is `Method`; `x.f` alone is `Field`; `f(args)` is `Call`.
+- `escalate(value)` or `escalate(hold, evidence)`: the optional second argument is the
+  `Receipt`, `Abort` or `Probe` of the same hold, stored in the escalation record (ADR-0021).
 - `()` is `Tuple([])`, the unit type, value or pattern. A tuple has 2 or more elements. `(x)`
   is grouping and produces no node of its own: it is the inner type, expression or pattern
   (ADR-0016, ADR-0017). A variant's parenthesised payload (`Committed(r)`) is not a tuple.

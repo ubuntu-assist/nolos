@@ -13,3 +13,12 @@ flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF,0>, key: IdemKey) {
     Timeout => escalate(hold),
   }
 }
+
+/// ADR-0021: escalate with the rail evidence of the same hold.
+fn escalate_with_evidence(hold: Hold<XAF>, key: IdemKey) {
+  match MTN_MoMo::credit(hold, to, key) {
+    Committed(r) => escalate(hold, r)
+    Aborted(why) => escalate(hold, why)
+    Unknown(p)   => escalate(hold, p)
+  }
+}

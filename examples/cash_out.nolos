@@ -11,7 +11,7 @@ tariff cash_out_fee: Amount<XAF,0> -> Amount<XAF,0> {
 @audit
 flow cash_out(c: Customer, a: Agent, amt: Amount<XAF,0>, key: IdemKey) {
   let fee  = cash_out_fee(amt)
-  let hold = c.wallet.reserve(amt + fee, expires = 90s)
+  let hold = Orange_Money::expect(amt + fee, expires = 90s)   // on the collection account
 
   match Orange_Money::debit(hold, c.msisdn, key) {
     Committed(r) => settle(hold.post(r), a, amt)       // internal custody: post returns Money

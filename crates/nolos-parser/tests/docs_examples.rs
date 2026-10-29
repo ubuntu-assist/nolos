@@ -71,7 +71,8 @@ fn negative_examples_parse() {
         snippets.len()
     );
 
-    for (codes, snippet) in snippets {
+    // Snapshots are numbered: two negative examples may cite the same codes.
+    for (index, (codes, snippet)) in snippets.into_iter().enumerate() {
         assert!(
             !codes.is_empty(),
             "negative example without a code:\n{snippet}"
@@ -113,7 +114,7 @@ fn negative_examples_parse() {
             omit_expression => true,
             description => src.as_str(),
         }, {
-            insta::assert_snapshot!(format!("negative@{}", codes.join("_")), print(&parsed.module));
+            insta::assert_snapshot!(format!("negative@{}_{}", index + 1, codes.join("_")), print(&parsed.module));
         });
     }
 }

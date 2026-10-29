@@ -3,6 +3,25 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- ADR-0021 (resolves λ-Nolos findings F1–F10):
+  - **Hold names:** `Hold<C,ι>`, `Outcome<T,ι>`, linear `Receipt<ι>`/`Abort<ι>`/`Probe<ι>`;
+    `ι` fresh per hold, inferred, never written; evidence for another hold is new N0107.
+  - **`Pending` typestate:** a rail call borrows its hold and moves it Reserved→Pending.
+    From Pending, `post` needs that hold's receipt and `void` its abort; a voluntary `void`
+    is only allowed from Reserved.
+  - **`escalate(hold[, evidence])`** with no implicit consumption; the grammar and parser
+    accept the optional second argument.
+  - **`reserve`** returns `Result<Hold, Insufficient>`; `?` works on `Result`.
+  - **Internal custody** uses `Rail::expect` on the collection account; `post` yields
+    `Money` from it.
+  - **Expiry** applies only to unowned holds.
+  - **A failed split assertion** escalates everything the flow owns.
+  - **`defer` headers** are evaluated before capture.
+  - **Conservation** becomes `Total − inbound` invariant, plus Agreement with the rail.
+  - Updated: `01`, `02` §3/§5, `03`, `05`, `08`, `09`, `12-examples.md` and `examples/`
+    (`reserve(…)?` and `-> Result<(), Insufficient>`, `Rail::expect` in cash_out and
+    merchant_pay, three new negative examples), and `formal/lambda-nolos.md` (custody index,
+    linear evidence, no error state, unconditional progress, inbound-aware conservation).
 
 ## M2 — Parser + AST + formal core (2026-10-29)
 - Formal core `docs/formal/lambda-nolos.md`: λ-Nolos, a minimal calculus with `Amount`

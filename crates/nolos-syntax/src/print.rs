@@ -418,7 +418,11 @@ impl Printer<'_> {
             ExprKind::Lambda { param, body } => {
                 ("lambda", vec![self.name(*param), self.expr(*body)])
             }
-            ExprKind::Escalate(inner) => ("escalate", vec![self.expr(*inner)]),
+            ExprKind::Escalate { value, evidence } => {
+                let mut c = vec![self.expr(*value)];
+                c.extend(evidence.iter().map(|&e| self.expr(e)));
+                ("escalate", c)
+            }
             ExprKind::Defer { probe, args, arms } => {
                 let mut c = vec![self.expr(*probe)];
                 c.extend(args.iter().map(|a| self.arg(a)));

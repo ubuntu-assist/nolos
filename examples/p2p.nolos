@@ -2,8 +2,8 @@ import rails::mojaloop
 rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
 
 /// Wallet-to-wallet transfer through the national switch.
-flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF,0>, key: IdemKey) {
-  let hold = from.reserve(amt, expires = 120s)
+flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF,0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = from.reserve(amt, expires = 120s)?
   match Switch::transfer(hold, to, key) {
     Committed(r) => hold.post(r)                 // outbound custody: post returns ()
     Aborted(why) => hold.void(why)
@@ -13,4 +13,5 @@ flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF,0>, key: IdemKey) {
       Timeout      => escalate(hold)
     }
   }
+  Ok(())
 }

@@ -3,13 +3,14 @@ rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
 
 type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
 
-flow payroll(company: Wallet, staff: [Employee], batch: IdemKey) {
+flow payroll(company: Wallet, staff: [Employee], batch: IdemKey) -> Result<(), Insufficient> {
   let total = sum(staff.map(e -> e.salary))
-  let pool  = company.reserve(total, expires = 2h)
+  let pool  = company.reserve(total, expires = 2h)?
   let parts = pool.split_by(staff, e -> e.salary)   // Σ parts == total, checked
   for (e, part) in parts {
     pay_one(e, part, batch.derive(e.id))
   }
+  Ok(())
 }
 
 fn pay_one(e: Employee, part: Hold<XAF>, key: IdemKey) {

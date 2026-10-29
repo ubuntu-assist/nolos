@@ -24,4 +24,14 @@ input_file: tests/parser/ok/expr_escalate_defer.nolos
               (arm (variant Committed r) (method hold post r))
               (arm (variant Aborted r) (method hold void r))
               (arm (variant Timeout) (escalate hold))))))
-      (tail (defer probe (arm (variant Timeout) (escalate hold)))))))
+      (tail (defer probe (arm (variant Timeout) (escalate hold))))))
+  (fn escalate_with_evidence
+    (doc)
+    (params (param hold (Hold XAF)) (param key IdemKey))
+    (block
+      (tail
+        (match
+          (call MTN_MoMo::credit hold to key)
+          (arm (variant Committed r) (escalate hold r))
+          (arm (variant Aborted why) (escalate hold why))
+          (arm (variant Unknown p) (escalate hold p)))))))

@@ -17,7 +17,7 @@ input_file: examples/cash_out.nolos
     (params (param c Customer) (param a Agent) (param amt (Amount XAF int:0)) (param key IdemKey))
     (block
       (let fee (call cash_out_fee amt))
-      (let hold (method (field c wallet) reserve (+ amt fee) (= expires duration:90s)))
+      (let hold (call Orange_Money::expect (+ amt fee) (= expires duration:90s)))
       (tail
         (match
           (call Orange_Money::debit hold (field c msisdn) key)

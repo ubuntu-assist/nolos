@@ -15,9 +15,10 @@ adapter GsmaMM_v1_2 {
   async       = callback | poll
   timeout     = 3s                // worst-case synchronous latency per call
   max_status_polls = 20
+  collection_account = "collections:gsma"   // where internal-custody funds arrive (ADR-0021)
 
   op debit(hold: Hold<C>, payer: Msisdn) -> Outcome<Receipt>
-     custody = internal            // collected funds arrive in our ledger: post() yields Money
+     custody = internal            // Committed: funds deposited in the collection account; post() yields Money
      http POST "/transactions/type/merchantpay"
      status   GET "/requeststates/{serverCorrelationId}"
      lookup   GET "/responses/{clientCorrelationId}"
@@ -46,6 +47,20 @@ adapter Mojaloop_FSPIOP_v1_1 {
                  "RECEIVED" => Unknown, "RESERVED" => Unknown }
 }
 ```
+
+**Hold identity (ADR-0021).** An operation whose first parameter is a hold borrows it and
+returns an outcome indexed by that hold. `-> Outcome<Receipt>` in an adapter means
+`Outcome<Receipt<ι>, ι>` for the hold passed in. Its arms bind linear `Receipt<ι>`,
+`Abort<ι>` (carrying the rail's `Reason`) and `Probe<ι>`. Adapters never write `ι`.
+
+**Custody.**
+- `custody = outbound`: on `Committed` the funds have left through the rail, and
+  `post(receipt)` returns `()`.
+- `custody = internal`: on `Committed` the rail has deposited the funds into the adapter's
+  `collection_account` in our ledger, and `post(receipt)` returns them as `Money`. The hold
+  for such an operation comes from `Rail::expect(amount, expires = D)`: it records the
+  *expected* amount on the collection account and reserves nothing from the payer.
+  `void(abort)` cancels the expectation.
 
 The compiler reads adapters for **types, latency, idempotency and custody**; the codegen reads
 them to emit HTTP clients. Any field the compiler cannot statically validate (paths,
@@ -77,8 +92,13 @@ Fault vocabulary (CLI `--simulate` and `simulate()` in tests):
 | `http_5xx_but_done` | 5xx returned but rail committed (GSMA lookup case) |
 | `crash_after(n)` | process crashes after n effects; restart and resume defers |
 
-The simulator checks the **soundness invariants** after every scenario (conservation, no
-orphan holds, totality) and fails loudly on violation.
+The simulator checks the **soundness invariants** of `03-type-system.md` §9 after every
+scenario, and fails loudly on violation:
+- conservation, including inbound deposits on collection accounts;
+- agreement with the rail: a posted hold's rail committed it, and a hold voided after a call
+  was aborted;
+- no orphan holds, also after a failed runtime assertion;
+- totality.
 
 Also exposed as an HTTP server (`nolos sim serve`) so generated TS/Kotlin/Go code can be tested
 against the same scripted rails (differential testing).

@@ -10,7 +10,7 @@ session ussd PayMerchant(180s, 182 chars) {
 
 flow pay(c: Customer, m: Merchant, amt: Amount<XAF,0>, key: IdemKey) within 4s {
   let fee  = amt.percent(1%, round = up)
-  let hold = c.wallet.reserve(amt + fee, expires = 120s)
+  let hold = MTN_MoMo::expect(amt + fee, expires = 120s)
 
   match MTN_MoMo::debit(hold, c.msisdn, key) {
     Committed(r) => {

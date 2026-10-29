@@ -53,11 +53,12 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0022 | {construct} arm has no body | parser |
 | N0101 | use of moved value `{x}` | linearity |
 | N0102 | linear value `{x}` dropped / hold not resolved on some path | linearity / typestate |
-| N0103 | `{method}` not allowed: `{x}` is in state {state} | typestate |
+| N0103 | `{method}` not allowed: `{x}` is in state {state} (e.g. a voluntary `void` of a `Pending` hold) | typestate |
 | N0104 | `{x}` was moved into a defer block | linearity |
 | N0105 | shadowing live linear binding `{x}` | resolve |
 | N0106 | linear value moved inside loop | linearity |
-| N0110 | split sum could not be proven equal (runtime assertion inserted) | linearity (warning) |
+| N0107 | `{op}` needs evidence for hold `{x}`, found evidence for hold `{y}` | typestate |
+| N0110 | split sum could not be proven equal (runtime assertion inserted; on failure the flow stops and everything it owns is escalated) | linearity (warning) |
 | N0201 | match on Outcome is not exhaustive: missing {variants} | exhaustiveness |
 | N0202 | `Unknown` must be handled explicitly, not by `_` | exhaustiveness |
 | N0203 | `?` cannot propagate `Unknown` | exhaustiveness |

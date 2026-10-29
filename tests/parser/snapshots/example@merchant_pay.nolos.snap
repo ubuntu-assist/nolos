@@ -19,7 +19,7 @@ input_file: examples/merchant_pay.nolos
     (within duration:4s)
     (block
       (let fee (method amt percent pct:1% (= round up)))
-      (let hold (method (field c wallet) reserve (+ amt fee) (= expires duration:120s)))
+      (let hold (call MTN_MoMo::expect (+ amt fee) (= expires duration:120s)))
       (tail
         (match
           (call MTN_MoMo::debit hold (field c msisdn) key)

@@ -8,14 +8,16 @@ input_file: examples/payroll.nolos
   (type Employee (record (field id String) (field msisdn Msisdn) (field salary (Amount XAF int:0))))
   (flow payroll
     (params (param company Wallet) (param staff (list Employee)) (param batch IdemKey))
+    (-> (Result (tuple) Insufficient))
     (block
       (let total (call sum (method staff map (lambda e (field e salary)))))
-      (let pool (method company reserve total (= expires duration:2h)))
+      (let pool (? (method company reserve total (= expires duration:2h))))
       (let parts (method pool split_by staff (lambda e (field e salary))))
       (for
         (tuple e part)
         parts
-        (block (tail (call pay_one e part (method batch derive (field e id))))))))
+        (block (tail (call pay_one e part (method batch derive (field e id))))))
+      (tail (call Ok (tuple)))))
   (fn pay_one
     (params (param e Employee) (param part (Hold XAF)) (param key IdemKey))
     (block

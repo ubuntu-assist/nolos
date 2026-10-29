@@ -1,0 +1,21 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/escalate_too_many_args.nolos
+---
+(module (fn f (params) (block (expr (error)) (expr (escalate hold (error))) (let after int:1))))
+
+error[N0020]: expected `)`, found `,`
+  --> escalate_too_many_args.nolos:2:19
+  |
+2 |   escalate(hold, r, extra)
+  |                   ^ expected `)` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found `)`
+  --> escalate_too_many_args.nolos:3:17
+  |
+3 |   escalate(hold,)
+  |                 ^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

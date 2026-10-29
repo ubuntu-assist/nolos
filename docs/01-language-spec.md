@@ -25,10 +25,17 @@ Only `flow`s are exported to the host language by code generation.
 Every type has a **kind**:
 
 - **Copy** — may be duplicated and dropped freely: `Int`, `Decimal`, `Bool`, `String`,
-  `Duration`, `Percent`, `Msisdn`, `Currency`, `Reason`, `Receipt`, `Amount<C,S>`,
+  `Duration`, `Percent`, `Msisdn`, `Currency`, `Reason`, `Insufficient`, `Amount<C,S>`,
   records of Copy fields.
-- **Linear** — must be used **exactly once**: `Money<C,S>`, `Hold<C>`, `Remainder<C>`,
-  `Allowance<C>`, `Probe`, and any record or enum containing a linear field.
+- **Linear** — must be used **exactly once**: `Money<C,S>`, `Hold<C,ι>`, `Remainder<C>`,
+  `Allowance<C>`, `Probe` / `Probe<ι>`, the rail evidence `Receipt<ι>` and `Abort<ι>`
+  (ADR-0021), and any record or enum containing a linear field.
+
+`ι` is a **hold name**: every hold gets a fresh one when it is created (`reserve`,
+`hold_funds`, `Rail::expect`, each part of `split_by`). Evidence and outcomes from a rail
+operation on that hold carry the same name, so they can only settle that hold. Hold names are
+inferred and never written: `Hold<XAF>` in a signature means "a hold with some name"
+(`03-type-system.md` §2.2).
 - **Handle** — opaque references to host-provided resources, Copy but effect-gated:
   `Wallet`, `Account`, `Device`, `Customer`, `Merchant`, `Agent`.
 - **Key** — `IdemKey`: Copy, but may only be *consumed by a rail call* once per derivation
@@ -36,7 +43,9 @@ Every type has a **kind**:
 
 "Use" of a linear value means: passing it to a function or method that takes it by value,
 returning it, storing it into a linear field that is itself used, or destructuring it.
-Reading a field marked `@copy` (e.g. `hold.expiry`, `hold.amount`) does not consume.
+Reading a field marked `@copy` (e.g. `hold.expiry`, `hold.amount`) does not consume. A
+**rail call borrows** its hold argument: the hold stays usable afterwards, in state `Pending`
+(§5, ADR-0021).
 
 ## 3. Amounts and Money
 
@@ -97,52 +106,85 @@ part (`part + rem.into_money()`), or explicitly absorbed with `rem.absorb_into(a
 ## 4. Outcomes
 
 ```
-enum Outcome<T> { Committed(T), Aborted(Reason), Unknown(Probe) }
+enum Outcome<T, ι> { Committed(Receipt<ι>), Aborted(Abort<ι>), Unknown(Probe<ι>) }   // rail op on hold ι
+enum Outcome<T>    { Committed(T),          Aborted(Reason),   Unknown(Probe) }      // everything else
 ```
 
 - `Committed`, `Aborted` and `Unknown` are prelude names for `Outcome`'s variants, not
   keywords (ADR-0015); the rules below apply to them as resolved names.
-- Every **rail call** returns `Outcome<T>`.
+- A **rail operation on a hold** returns `Outcome<T, ι>`, indexed by that hold's name. Its arms
+  bind *evidence* for that hold: a linear `Receipt<ι>` (the rail committed), a linear
+  `Abort<ι>` (the rail aborted; `.reason` is an `@copy` read), or a linear `Probe<ι>`.
+- Other outcomes (`fx::quote(…)`, a flow's own `-> Outcome<T>`) are plain `Outcome<T>`
+  (ADR-0021).
 - A `match` on an `Outcome` must cover all three variants (N0201). Wildcards `_` are **not**
   allowed to cover `Unknown` (N0202) — it must be named.
 - `Probe` is linear. It can be consumed only by:
   - `defer reconcile(probe, every = D, until = T) { ... }` (§6), or
   - `rail::status(probe)` which returns `Outcome<T>` again (bounded — at most N nested
     status calls, N declared by the rail), or
-  - `escalate_probe(probe)` which routes to a human queue.
+  - `escalate(probe)` or `escalate(hold, probe)`, which route to a human queue (§5).
 - `expr?` on an `Outcome`: propagates `Aborted` to the caller (the enclosing flow must itself
   return `Outcome`), and is a compile error on `Unknown` (N0203) — unknown outcomes cannot be
   silently propagated.
+- `expr?` on a `Result<T, E>` (ADR-0021): in a function returning `Result<_, E>` it propagates
+  `Err`; in a flow returning a plain `Outcome<_>` it propagates `Err(e)` as
+  `Aborted(e.reason)`.
 
 ## 5. Holds (typestate)
 
-`Hold<C>` represents reserved funds. Its state is tracked statically:
+`Hold<C,ι>` represents reserved funds; `ι` is its hold name (§2). Its state is tracked
+statically (ADR-0021):
 
 ```
-Reserved --post(receipt)--> Posted     (terminal)
-Reserved --void(reason)---> Voided     (terminal)
-Reserved --expire()-------> Expired    (terminal; also automatic at runtime at expiry)
-Reserved --escalate()-----> Escalated  (terminal from the program's view; human queue)
+Reserved --rail call (borrow)---> Pending
+Reserved --void(reason)---------> Voided     (terminal; voluntary, before any rail call)
+Reserved --capture()------------> Captured   (terminal; funds become Money)
+Reserved --expire()-------------> Expired    (terminal)
+Pending  --post(Receipt<ι>)-----> Posted     (terminal)
+Pending  --void(Abort<ι>)-------> Voided     (terminal)
+Reserved, Pending --escalate----> Escalated  (terminal from the program's view; human queue)
 ```
 
-- Created by `wallet.reserve(amount: Amount<C,S>, expires = Duration) -> Hold<C>`.
-- `hold.post(r: Receipt)`:
-  - if `r` comes from a rail operation with `custody = outbound` (the funds left to the
-    rail), `post` returns `()`;
-  - otherwise (`custody = internal`, e.g. a debit that brings funds into our ledger, or an
-    internal transfer), `post` returns `Money<C,S>`, which is linear and must be used.
-  The checker learns the custody from the rail adapter signature (`08-rails.md`).
-- `hold.void(reason) -> ()` returns funds to the source wallet.
+- Created by `wallet.reserve(amount: Amount<C,S>, expires = Duration)`, which returns
+  `Result<Hold<C,ι>, Insufficient>` with a fresh `ι`: reserving fails when the balance is too
+  low. `Insufficient` is copy (`.reason`, `.requested`, `.available`).
+- A rail operation on a hold borrows it and moves it to `Pending`. From `Pending` the hold can
+  only be settled with evidence **for the same hold** (N0107 otherwise), as the rail decided:
+- `hold.post(r: Receipt<ι>)`, only from `Pending`, consumes `r`:
+  - `custody = outbound` (the funds left through the rail): `post` returns `()`;
+  - `custody = internal`: `Committed` means the rail deposited the funds into its
+    **collection account** in our ledger (`08-rails.md`), and `post` returns that amount as
+    `Money<C,S>`, which is linear and must be used.
+  The checker learns the custody from the rail adapter signature.
+- `hold.void(why: Abort<ι>)` from `Pending` consumes the evidence. `hold.void(reason)` with a
+  plain `Reason` is a **voluntary** void, allowed only from `Reserved` (N0103 from
+  `Pending`). Either returns the funds to the source wallet.
+- `escalate(hold)` (any non-terminal state) routes the hold to the human queue and consumes
+  only the hold. `escalate(hold, e)`, where `e` is a `Receipt<ι>`, `Abort<ι>` or `Probe<ι>` of
+  the same hold (N0107), also consumes `e`, and the escalation record stores it. There is no
+  implicit consumption: evidence that is neither used nor escalated is N0102.
+- `Rail::expect(amount, expires = D) -> Hold<C,ι>` (fresh `ι`) is the hold for a
+  `custody = internal` operation: it sets aside the **expected** amount on the rail's
+  collection account and reserves nothing from the payer. `post` turns the deposit into
+  `Money`; `void` cancels the expectation.
 - `hold.capture() -> Money<C,S>` captures the reserved funds inside our own ledger, with no
   rail involved (e.g. the sender's balance in a remittance). Never returns `Unknown`.
-- `account.hold_funds(m: Money<C,S>, expires = D) -> Hold<C>` deposits linear funds into an
-  account and immediately reserves them, so they can be sent out through a rail.
-- `hold.split_by(list, f)` and `pool.split_by(...)` produce `[Hold<C>]` whose sum equals the
-  original (checked statically when amounts are literal/derived, else dynamically with a
-  generated assertion + N0110 warning).
+- `account.hold_funds(m: Money<C,S>, expires = D) -> Hold<C,ι>` deposits linear funds into an
+  account and immediately reserves them (fresh `ι`), so they can be sent out through a rail.
+- `hold.split_by(list, f)` and `pool.split_by(...)` produce `[Hold<C,ι>]`, a fresh `ι` per
+  part, whose sum equals the original (checked statically when amounts are literal/derived,
+  else dynamically with a generated assertion + N0110 warning). If that assertion fails, the
+  runtime stops the flow and atomically escalates the parent hold and every other linear
+  value the flow owns; no parts are created (ADR-0021). A failed `Money` split escalates the
+  `Money`.
 - `hold.amount` and `hold.expiry` are `@copy` reads.
-- A `Hold` in state `Reserved` at the end of any path → **N0102**.
-- Using a hold after a terminal transition → **N0103**.
+- **Expiry.** The runtime auto-expires only holds that no live flow or pending `defer` owns
+  (holds orphaned by a crash). A hold the program owns is never changed behind its back; a
+  `defer … until = hold.expiry` reaches its `Timeout` arm instead.
+- A `Hold` in state `Reserved` or `Pending` at the end of any path → **N0102**.
+- Using a hold after a terminal transition, or an operation not allowed in its state (e.g.
+  a voluntary `void` from `Pending`) → **N0103**.
 
 ## 6. Deferred reconciliation
 
@@ -162,8 +204,12 @@ Semantics:
 - Compiles to a **durable state machine** persisted by the runtime (`07-runtime.md`).
 - The runtime calls the rail's status endpoint every `every`, until a definitive outcome or
   `until` elapses, then runs the matching arm exactly once.
-- All three arms are mandatory (N0204). The `Timeout` arm must leave every captured linear
-  value in a terminal state; `escalate(x)` is the usual choice.
+- All three arms are mandatory (N0204). For a probe `Probe<ι>`, the `Committed` and `Aborted`
+  arms bind `Receipt<ι>` and `Abort<ι>` for the same hold. The `Timeout` arm must leave every
+  captured linear value in a terminal state; `escalate(x)` is the usual choice.
+- Header arguments (`every`, `until`) are evaluated first, as `@copy` reads, **before** the
+  block captures anything, so `until = hold.expiry` reads the hold before it moves
+  (ADR-0021).
 - Captured variables: linear values used in the arms are **moved into** the deferred block.
   They are unusable after the `defer` statement (N0104 if used).
 - Inside the block, only effects allowed in reconciliation context may be used
@@ -229,7 +275,9 @@ rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject, async = callback|poll, timeo
 ```
 
 Binds a local name to an adapter package (`08-rails.md`). Adapter operations are called with
-`::` — `MTN_MoMo::debit(hold, key)`.
+`::` — `MTN_MoMo::debit(hold, key)`. An operation that takes a hold borrows it (§2) and
+returns `Outcome<…, ι>` for that hold. `Rail::expect(amount, expires = D)` creates the hold for
+a `custody = internal` operation on the rail's collection account (§5).
 
 ## 12. Control flow
 

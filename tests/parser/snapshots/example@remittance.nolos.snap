@@ -12,7 +12,7 @@ input_file: examples/remittance.nolos
     (-> (Outcome (tuple)))
     (block
       (let quote (? (call fx::quote USD XAF (= valid duration:60s))))
-      (let src (method (field s wallet) reserve usd (= expires duration:5m)))
+      (let src (? (method (field s wallet) reserve usd (= expires duration:5m))))
       (let funds (method src capture))
       (let (tuple xaf dust) (call convert funds quote (= round down)))
       (expr (method fx_dust credit dust))

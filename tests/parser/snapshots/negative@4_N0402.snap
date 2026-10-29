@@ -1,6 +1,6 @@
 ---
 source: crates/nolos-parser/tests/docs_examples.rs
-description: "fn negative() {\nMTN_MoMo::debit(h1, c.msisdn, key)\nMTN_MoMo::debit(h2, c.msisdn, key)\n}\n"
+description: "fn negative() {\nMTN_MoMo::debit(h1, c.msisdn, key)\nMTN_MoMo::debit(h2, c.msisdn, key)\n\n}\n"
 ---
 (module
   (fn negative

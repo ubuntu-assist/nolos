@@ -235,7 +235,10 @@ fn p2p_example() {
     let d2b = b.call1("hold", "void", "r");
     let d3 = b.pvar("Timeout", &[]);
     let hold_e = b.ep("hold");
-    let d3b = b.e(ExprKind::Escalate(hold_e));
+    let d3b = b.e(ExprKind::Escalate {
+        value: hold_e,
+        evidence: None,
+    });
     let arms = vec![b.arm(d1, d1b), b.arm(d2, d2b), b.arm(d3, d3b)];
     let defer = b.e(ExprKind::Defer {
         probe,
@@ -579,7 +582,10 @@ fn every_node_kind() {
     let then = b.block(vec![], Some(empty));
     let yes = b.el(LitKind::Bool, "true");
     let h = b.ep("h");
-    let esc = b.e(ExprKind::Escalate(h));
+    let esc = b.e(ExprKind::Escalate {
+        value: h,
+        evidence: None,
+    });
     let then2 = b.block(vec![], Some(esc));
     let ret = b.s(StmtKind::Return(None));
     let else2 = b.block(vec![ret], None);

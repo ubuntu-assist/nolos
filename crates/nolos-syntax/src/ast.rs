@@ -587,8 +587,13 @@ pub enum ExprKind {
         /// The body.
         body: ExprId,
     },
-    /// `escalate(value)`.
-    Escalate(ExprId),
+    /// `escalate(value)` or `escalate(hold, evidence)` (ADR-0021).
+    Escalate {
+        /// The hold (or probe) routed to the human queue.
+        value: ExprId,
+        /// Rail evidence for the same hold, stored in the escalation record.
+        evidence: Option<ExprId>,
+    },
     /// `defer reconcile(probe, every = D, until = T) { arms }`: an expression of type `()`,
     /// usable as a statement or a match-arm body (ADR-0015).
     Defer {

@@ -14,7 +14,7 @@
 //! named_arg   = IDENT "=" expr ;
 //! primary     = literal | path | "[" [ expr { "," expr } ] "]"
 //!             | "(" ")" | "(" expr ")" | "(" expr "," expr { "," expr } ")"
-//!             | block | if_expr | match_expr | lambda | "escalate" "(" expr ")"
+//!             | block | if_expr | match_expr | lambda | "escalate" "(" expr [ "," expr ] ")"
 //!             | defer_expr ;
 //! defer_expr  = "defer" "reconcile" "(" expr { "," named_arg } ")" "{" { arm } "}" ;
 //! lambda      = IDENT "->" expr ;
@@ -351,15 +351,20 @@ impl Parser<'_> {
         }
     }
 
-    /// `"escalate" "(" expr ")"`.
+    /// `"escalate" "(" expr [ "," expr ] ")"`: the optional second argument is the rail
+    /// evidence for the same hold (ADR-0021).
     fn escalate(&mut self) -> ExprKind {
         self.bump();
         if self.expect_p(P::LParen).is_none() {
             return ExprKind::Error;
         }
-        let value = self.with_newlines(false, |p| p.expr());
+        let (value, evidence) = self.with_newlines(false, |p| {
+            let value = p.expr();
+            let evidence = p.eat_p(P::Comma).map(|_| p.expr());
+            (value, evidence)
+        });
         match self.expect_p(P::RParen) {
-            Some(_) => ExprKind::Escalate(value),
+            Some(_) => ExprKind::Escalate { value, evidence },
             None => ExprKind::Error,
         }
     }

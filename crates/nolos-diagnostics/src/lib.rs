@@ -53,6 +53,8 @@ pub mod codes {
     pub const N0021: Code = Code::new(21);
     /// A match or reconcile arm with nothing after `=>`.
     pub const N0022: Code = Code::new(22);
+    /// Rail evidence for a different hold (ADR-0021).
+    pub const N0107: Code = Code::new(107);
     /// `assert` outside a `@test` function.
     pub const N0702: Code = Code::new(702);
 }

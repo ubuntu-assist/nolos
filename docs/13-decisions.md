@@ -293,6 +293,97 @@ and the parser then rejected it.
 newlines as significant. If the parser gains another newline-insensitive context, the lexer
 must push for it, and the property test must generate it.
 
+## ADR-0021 — Hold identity, Pending typestate and the λ-Nolos findings (F1–F10)
+**Status:** Accepted
+**Context:** `docs/formal/lambda-nolos.md` §7 found that the rules in `03-type-system.md` are
+**unsound** for G2's purpose:
+- **F1:** `void` is allowed after a rail call, so `Committed(r) => hold.void(…)` refunds money
+  the rail delivered (corpus item 1).
+- **F2, F3:** receipts and outcomes are not tied to their hold.
+
+They are **ambiguous** in seven more places (F4–F10). This ADR settles all ten so that M3 can
+implement §4–§6.
+
+**Decision:**
+1. **Pending state; rail calls borrow (F1, F7).** A rail call on a hold *borrows* it (it is
+   not a move) and moves it from `Reserved` to `Pending`. From `Pending`:
+   - `post` requires that hold's `Receipt`;
+   - `void` requires that hold's `Abort` evidence;
+   - `escalate` is always allowed.
+
+   A voluntary `void(reason)` is allowed only from `Reserved`, before any rail call.
+2. **Type-level hold identity (F2, F3).** Holds carry a hold name `ι`: `Hold<C, ι>`.
+   - `ι` is fresh for every `reserve` (and `hold_funds`, and each part of `split_by`).
+   - It is inferred and never written by users.
+   - A rail operation on a hold returns `Outcome<T, ι>` with
+     `Committed(Receipt<ι>)`, `Aborted(Abort<ι>)`, `Unknown(Probe<ι>)`.
+   - `Receipt<ι>` and `Abort<ι>` are **linear**.
+   - `post` and `void` check that the evidence's `ι` equals the hold's `ι` (new N0107).
+3. **`reserve` can fail (F4).** `wallet.reserve(…)` returns `Result<Hold<C, ι>, Insufficient>`.
+4. **Expiry (F5).** The runtime auto-expires only holds that no live flow or pending `defer`
+   owns, i.e. holds orphaned by a crash. A hold owned by a program is never changed behind
+   its back.
+5. **Internal custody (F6).** For `custody = internal`, `Committed` means the rail has
+   deposited the funds into our **collection account** (configured per rail).
+   `post(receipt)` then returns `Money` drawn from that account.
+6. **Conservation (F8).** §9 of `03-type-system.md` uses the corrected formula of
+   `lambda-nolos.md` §5.3, plus the Agreement property (§5.4):
+   balances + reserved/pending holds + live `Money` + delivered + escalated = initial
+   balances + inbound (funds the rails deposited for internal-custody operations).
+7. **Failed split assertions (F9).** When the runtime assertion for an unprovable split
+   (N0110) fails, the parent hold is escalated atomically, and no parts are created.
+8. **`defer` header arguments (F10)** are evaluated, as `@copy` reads, before the block
+   captures any linear value. So `until = hold.expiry` reads the hold before it moves.
+
+**Settled points** (needed by the decisions above; (a) as amended at acceptance, (b)–(e) as
+proposed):
+- **(a) Escalating evidence.** Because `Receipt` and `Abort` are linear, an arm such as
+  `Committed(r) => escalate(hold)` would drop `r` (N0102). There is **no implicit
+  consumption**: `escalate(hold)` consumes only the hold. To escalate with evidence, write
+  `escalate(hold, e)`. The optional second argument is a `Receipt`, `Abort` or `Probe` of the
+  same `ι` (checked with N0107), and the escalation record stores it. The grammar allows
+  `"escalate" "(" expr [ "," expr ] ")"`.
+- **(b) Outcomes without a hold.** `fx::quote(…)` and a flow's own `-> Outcome<T>` are not
+  tied to a hold. *Decided:* plain `Outcome<T>` = `Committed(T) | Aborted(Reason) |
+  Unknown(Probe)` stays for those. Only rail operations on a hold return `Outcome<T, ι>`.
+  `Abort<ι>` exposes `.reason` as an `@copy` read.
+- **(c) `?` on `Result`.** *Decided:* `?` also applies to `Result<T, E>`. In a function
+  returning `Result<_, E>` it propagates `Err`. In a flow returning a plain `Outcome<_>` it
+  becomes `Aborted(e.reason)`. Flows that reserve then return `Result<(), Insufficient>`
+  (or `Outcome<_>`) and write `from.reserve(…)?`.
+- **(d) The payer-side hold of an internal-custody debit.** `cash_out` and `merchant_pay`
+  reserve the *payer's* wallet in our ledger before a `custody = internal` debit. Under
+  decision 5 the posted `Money` comes from the collection account, so posting that hold
+  would debit the payer twice. An internal-custody operation takes a hold on the rail's
+  collection account for the *expected* amount, created by `Rail::expect(amount,
+  expires = D)`, and reserves nothing from the payer. `post` turns the deposited amount into
+  `Money`; `void` cancels the expectation. The two examples change accordingly. The name
+  `expect` was preferred to `collect`: the next line performs the collection
+  (`Rail::debit(hold, …)`), and `collect` would read as if it took the money itself.
+- **(e) Scope of a failed split assertion.** Escalating only the parent hold leaves the
+  flow's other linear values (other holds, `Money`, probes) live, so G3 still fails after an
+  assertion failure. *Decided:* the flow stops and the runtime atomically escalates the
+  parent hold **and every linear value the flow owns**. A failed `Money` split, which has no
+  parent hold, escalates the `Money` itself.
+
+**Guarantees affected:**
+- **G2 is strengthened.** Every outcome is handled, *and* each arm can only settle the hold
+  that was called, in the way the rail decided.
+- **G1/G3 hold on every execution**, not just those without runtime errors: λ-Nolos loses its
+  `err` state.
+- **G5 is unaffected.**
+
+**Consequences:**
+- M3 implements hold names in the type checker (unification of `ι`, like lifetimes with
+  elision: an elided `ι` in a parameter is universally quantified, and in a result it is
+  fresh).
+- The examples change: every `reserve` gains `?` or a `match`, and so do the signatures of
+  flows that reserve.
+- New code N0107. N0103 covers `void`/`post` in the wrong state, including `Pending`. The
+  negative examples in `12-examples.md` include F1, corpus item 1 and N0107.
+- `lambda-nolos.md` is updated so that `p2p` still type-checks and corpus item 1 and the F1
+  example are rejected.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?
