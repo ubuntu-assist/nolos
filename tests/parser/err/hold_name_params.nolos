@@ -1,0 +1,4 @@
+// ADR-0023 (a): hold-name parameters were withdrawn, for flows and fns alike.
+flow exported<h>(x: Hold<XAF,h>) {}
+fn settle<h>(x: Hold<XAF,h>, o: Outcome<h>) {}
+fn after() {}

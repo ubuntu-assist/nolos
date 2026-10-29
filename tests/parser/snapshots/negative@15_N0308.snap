@@ -1,0 +1,15 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn negative() {\nlet c = Orange_Money::expect(amt, expires = 90s)\nmatch MTN_MoMo::debit(c, payer, key) {\n  Committed(r) => revenue.credit(c.post(r))\n  Aborted(why) => c.void(why)\n  Unknown(p)   => escalate(c, p)\n}\n\n}\n"
+---
+(module
+  (fn negative
+    (params)
+    (block
+      (let c (call Orange_Money::expect amt (= expires duration:90s)))
+      (tail
+        (match
+          (call MTN_MoMo::debit c payer key)
+          (arm (variant Committed r) (method revenue credit (method c post r)))
+          (arm (variant Aborted why) (method c void why))
+          (arm (variant Unknown p) (escalate c p)))))))

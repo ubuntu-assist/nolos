@@ -1,0 +1,9 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "flow refund(m: Money<XAF,0>, to: Wallet) -> Outcome<()> {\n  to.credit(m)\n  Committed(())\n}\n\n"
+---
+(module
+  (flow refund
+    (params (param m (Money XAF int:0)) (param to Wallet))
+    (-> (Outcome (tuple)))
+    (block (expr (method to credit m)) (tail (call Committed (tuple))))))

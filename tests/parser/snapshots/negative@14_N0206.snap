@@ -1,0 +1,20 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn negative() {\nmatch MTN_MoMo::credit(hold, to, key) {\n  Committed(r) => hold.post(r)\n  Aborted(why) => hold.void(why)\n  Unknown(p)   => defer reconcile(p, every = 30s) {\n    Committed(r) => hold.post(r)\n    Aborted(r)   => hold.void(r)\n    Timeout      => escalate(hold)\n  }\n}\n\n}\n"
+---
+(module
+  (fn negative
+    (params)
+    (block
+      (tail
+        (match
+          (call MTN_MoMo::credit hold to key)
+          (arm (variant Committed r) (method hold post r))
+          (arm (variant Aborted why) (method hold void why))
+          (arm
+            (variant Unknown p)
+            (defer p
+              (= every duration:30s)
+              (arm (variant Committed r) (method hold post r))
+              (arm (variant Aborted r) (method hold void r))
+              (arm (variant Timeout) (escalate hold)))))))))

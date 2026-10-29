@@ -38,27 +38,36 @@ Passes 4–8 run on the **MIR CFG**, not on the tree, because they are path-sens
 
 ```
 τ ::= Int | Decimal | Bool | String | Duration | Percent | Msisdn | Reason | Insufficient
-    | Amount<C,S> | Money<C,S> | Hold<C,ι> | Collection<C,ι> | Remainder<C> | Allowance<C>
+    | Amount<C,S> | Money<C,S> | Hold<C,ι> | Collection<R,C,ι> | Remainder<C> | Allowance<C>
     | IdemKey | ∃ι.τ                                  (∃ only as list elements, ADR-0022)
     | Receipt<ι> | Abort<ι> | Probe<ι> | Probe
-    | Outcome<τ,ι> | Outcome<τ> | Result<τ,τ> | [τ] | (τ, …) | Record(DefId, [τ]) | Enum(DefId, [τ])
+    | Outcome<ι> | Outcome<τ> | Result<τ,τ> | [τ] | (τ, …) | Record(DefId, [τ]) | Enum(DefId, [τ])
     | Handle(Wallet|Account|Customer|Merchant|Agent|Device|CollectionAccount) | Fn([τ] → τ, effects)
 C ::= currency constant | currency variable
 S ::= 0..=6 | scale variable
+R ::= rail binding                                    (ADR-0023)
 ι ::= hold name (rigid) | hold-name variable          (ADR-0021; never written by users)
 ```
 
 `Handle(CollectionAccount)` never unifies with `Wallet` or `Account`, and has no money
 operations (N0307, `01-language-spec.md` §11).
 
-`Hold<C,ι>` is an outbound hold; `Collection<C,ι>` is an internal-custody hold from
-`Rail::expect` (ADR-0022). They never unify with each other.
+`Hold<C,ι>` is an outbound hold; `Collection<R,C,ι>` is an internal-custody hold from
+`R::expect` (ADR-0022). They never unify with each other. Two `Collection`s unify only if
+their rail bindings `R` are equal; an operation of binding `R'` applied to a
+`Collection<R,…>` is **N0308** (ADR-0023).
 
-`Outcome<τ,ι>` is the result of a rail operation on hold `ι`:
-`Committed(Receipt<ι>) | Aborted(Abort<ι>) | Unknown(Probe<ι>)`. The plain `Outcome<τ>` is
-`Committed(τ) | Aborted(Reason) | Unknown(Probe)`, for outcomes not tied to a hold. A rail
-operation that takes a `Hold` or `Collection` can never return a plain `Outcome<τ>`: the
-adapter loader rejects it (N0902, ADR-0022, review R7).
+`Outcome<ι>` is the result of a rail operation on hold `ι`:
+`Committed(Receipt<ι>) | Aborted(Abort<ι>) | Unknown(Probe<ι>)`. The rail's data are `@copy`
+fields of `Receipt<ι>`. The plain `Outcome<τ>` is `Committed(τ) | Aborted(Reason) |
+Unknown(Probe)`, for outcomes not tied to a hold. A rail operation that takes a `Hold` or
+`Collection` can never return a plain `Outcome<τ>`: the adapter loader rejects it (N0902,
+ADR-0022, review R7).
+
+**Evidence is abstract (ADR-0023).** `Receipt<ι>`, `Abort<ι>`, `Probe<ι>` and `Outcome<ι>`
+have no constructors in programs; only rail operations and `rail::status` produce them.
+`Probe<ι>` never unifies with or coerces to plain `Probe`, so `escalate(p)` cannot bypass
+N0108. Writing `Committed(x)` at type `Outcome<ι>`, or any conversion, is **N0310**.
 
 ### 2.2 Inference
 
@@ -70,30 +79,38 @@ adapter loader rejects it (N0902, ADR-0022, review R7).
 - Numeric literals without a unit default to `Int`/`Decimal`; they are **never** coerced to
   `Amount` (N0303: "a bare number is not money; write `5000 XAF`").
 - **Hold names** (ADR-0021, ADR-0022) are unified like currencies. `reserve` (in its `Ok`
-  result), `hold_funds` and `Rail::expect` introduce a **fresh rigid** `ι`, fresh per
-  evaluation. A rail operation on a hold with name `ι` returns `Outcome<T,ι>`. `post`, `void`
+  result), `hold_funds` and `R::expect` introduce a **fresh rigid** `ι`, fresh per
+  evaluation. A rail operation on a hold with name `ι` returns `Outcome<ι>`. `post`, `void`
   and `escalate(hold, e)` unify the evidence's `ι` with the hold's `ι`; a mismatch is
   **N0107**.
 - **Elision** in signatures, like lifetimes: each elided hold name in a parameter type is a
   separate universally quantified name (`fn pay_one(part: Hold<XAF>)` accepts any hold). In a
-  result type it is fresh (existential). A hold name never escapes the scope that introduced
-  it.
-- **Explicit hold-name parameters** (ADR-0022, review R6). Because elided names are separate,
-  a helper that needs a hold and its outcome *related* declares them:
-  `fn settle<h>(x: Hold<XAF,h>, o: Outcome<Receipt,h>)`. Inside the body `h` is rigid; at each
-  call it is unified with the arguments' names. Flows cannot declare hold-name parameters.
-- **Packed lists** (ADR-0022). `[Hold<C>]`, `[Collection<C>]` and lists of tuples containing
+  result type it is a **fresh rigid name at each call** (ADR-0023, M2). A hold name never
+  escapes the scope that introduced it. Hold names are never written: the explicit `fn`
+  hold-name parameters of ADR-0022 were withdrawn by ADR-0023, because C1 (below) leaves them
+  no use.
+- **Written types mean `Reserved` (ADR-0023, C1).** `Hold` or `Collection` in any written type
+  (`fn` parameter or result, list element, tuple or record field, `let` annotation) denotes a
+  hold in state `Reserved`. A `Pending` hold, and hold-bound evidence (`Receipt<ι>`, `Abort<ι>`,
+  `Probe<ι>`, `Outcome<ι>`), never appears in a written type and never crosses a call or a
+  `return` (**N0111**, see §4).
+- **Packed lists** (ADR-0022). `[Hold<C>]`, `[Collection<R,C>]` and lists of tuples containing
   them have elements of type `∃ι.Hold<C,ι>` (etc.). `split_by` returns `[(T, Hold<C>)]`.
   `for pat in list { … }` unpacks each element with a fresh rigid `ι` scoped to that
   iteration. Any other element access (`get`, `first`, `last`, …) is **N0109**, because it
-  could alias or drop holds.
+  could alias or drop holds. The non-hold components of an element must be Copy, and a list
+  of linear values may not contain another (**N0112**, ADR-0023).
+- **Flow signatures are Copy (ADR-0023, H4).** A `flow`'s parameter and result types must be
+  Copy; a flow whose result type contains `Outcome` is also rejected (**N0309**). Flows that can
+  fail return `Result<T, Reason>`.
 
 ### 2.3 Kinds
 
 `kind(τ) ∈ { Copy, Linear }`. A record/enum/tuple/list is Linear if any component is Linear.
-`Outcome<T>` and `Outcome<T,ι>` are Linear (because of `Probe`). `Receipt<ι>` and `Abort<ι>` are
+`Outcome<T>` and `Outcome<ι>` are Linear (because of `Probe`). `Receipt<ι>` and `Abort<ι>` are
 Linear: rail evidence must be used exactly once, by `post`, `void` or `escalate(hold, e)`
-(ADR-0021). `Insufficient` is Copy.
+(ADR-0021), in the body where its hold became `Pending` (ADR-0023). `Insufficient`, `Reason`
+and `Result<T, Reason>` with `T` Copy are Copy.
 
 ## 3. MIR (control-flow graph)
 
@@ -120,17 +137,23 @@ Rules:
   "moved on some paths but not others".
 - A **rail call borrows** its hold argument: it is a `Read`, not a `Move`, and it advances the
   hold's typestate to `Pending` (§5, ADR-0021). Every other by-value argument is a `Move`.
+- A `Pending` hold, or hold-bound evidence, may be `Move`d only into `post`, `void`,
+  `escalate`, or a `defer reconcile` capture in the same body. Any other move (an argument to
+  a `fn`, a `return`, a tuple, record or list) → **N0111** (ADR-0023).
 - Moving a linear value into a `defer` block marks it `Moved` at the defer site (N0104 if
   used later). The `defer` header arguments are evaluated first, as `@copy` reads, so
   `until = hold.expiry` is a `Read` that happens before the capture.
 - Linear values in a `for` loop body must be consumed every iteration; moving a value
   declared outside the loop inside it → N0106.
+- Inside `for` over a list containing linear values, `return` and `?` → **N0102**, because
+  the elements not yet visited would be dropped. The help says to settle the current element
+  (void or escalate it) and to move any `?` before the loop (ADR-0023, H1).
 
 Implementation: standard forward may-analysis, worklist algorithm, bitsets per block.
 
 ## 5. Typestate check (G3)
 
-Typestate for `Hold<C,ι>` and `Collection<C,ι>` (and later `Allowance<C>`, `Session`) as a
+Typestate for `Hold<C,ι>` and `Collection<R,C,ι>` (and later `Allowance<C>`, `Session`) as a
 finite automaton (ADR-0021, ADR-0022):
 
 ```
@@ -155,8 +178,10 @@ answer for that hold (or escalation) can settle it.
 
 - State is tracked per hold-local along the CFG (forward analysis, lattice = powerset of
   states).
-- Calling a method not defined in the current state, or on the other custody type (e.g.
-  `capture` on a `Collection`) → N0103.
+- **Every-state rule (ADR-0023).** For each state, the operations allowed are exactly those
+  in the automaton above, plus `@copy` reads (`.amount`, `.expiry`) in `Reserved` and
+  `Pending`. Anything else → N0103: a method not defined in the current state, one on the other
+  custody type (e.g. `capture` on a `Collection`), and a second rail call on a `Pending` hold.
 - `escalate(p)` alone on a hold-bound `Probe<ι>` → **N0108**: write `escalate(hold, p)`, so
   the hold and its evidence go to the human queue together (ADR-0022).
 - At exit, the state set must be ⊆ accepting → else **N0102** (orphaned hold; `Reserved` or
@@ -175,7 +200,11 @@ linearity lattice (`Unmoved(state)`).
   not to keywords (ADR-0015).
 - Special rules for `Outcome`: `Unknown` must be matched by a pattern that names it
   (`Unknown(p)`), never by `_` → N0202.
-- `defer reconcile` must have exactly the arms `Committed`, `Aborted`, `Timeout` → N0204.
+- `?` on a plain `Outcome` maps `Aborted(why)` to `Err(why)` in a body returning
+  `Result<_, Reason>`; on `Unknown` it is N0203. `?` on a hold-bound `Outcome<ι>` → **N0205**
+  (ADR-0023).
+- `defer reconcile` must have exactly the arms `Committed`, `Aborted`, `Timeout` → N0204, and
+  a finite `until` → else **N0206** (ADR-0023).
 - Missing arm → **N0201** with the missing variant listed.
 
 ## 7. Effect and budget analysis (G4)
@@ -190,7 +219,9 @@ Each function has an effect row:
 
 - `flow` may have any effects. `fn` effects are inferred and must be a subset of the caller's
   allowed effects.
-- Inside `defer reconcile` arms: `session(_)` and new `reserve` are forbidden (N0603).
+- Inside `defer reconcile` arms: `session(_)`, `reserve`, `hold_funds` and `expect` are
+  forbidden (N0603, ADR-0023).
+- The function given to `split_by` must have no effects → **N0606** (ADR-0023).
 - Pure `fn`s (no effects) may be called anywhere, including tariffs.
 
 ### 7.2 Budgets
@@ -232,19 +263,23 @@ programs run on the simulator:
   | delivered | posted outbound `Hold`s |
   | escalated | escalated outbound `Hold`s, **plus** escalated `Money` (`X`, from a flow stopped by a failed split assertion) |
   | settled | swept out of collection accounts by the runtime (`S`) |
+  | exchanged out | per currency, `Money` handed to the FX counterparty by `convert` |
+  | escrowed | allowance limits granted and not yet spent (M8) |
 
   Their sum equals Σ initial balances + Σ inbound (funds the rails deposited for
-  internal-custody operations).
-- **Agreement with the rail** (§5.4), under assumption **A1** (rail honesty, `01` §4): every
-  posted hold's rail committed it, and every hold voided after a rail call was aborted by its
-  rail. A hold whose fate the program never learned (`Unknown`, then `Timeout`) ends
+  internal-custody operations) + Σ exchanged in (per currency, `Money` received from the FX
+  counterparty by `convert`). The check runs per currency (ADR-0023, M5).
+- **Agreement with the rail** (§5.6), under assumptions **A1** and **A1′** (rail honesty and
+  time-based finality, `01` §4): every posted hold's rail committed it, for the hold's amount
+  (ADR-0023, M1), and every hold voided after a rail call was aborted by its rail. A hold whose fate the program never learned (`Unknown`, then `Timeout`) ends
   **settled correctly after reconciliation, or `Escalated`** (review R2).
-- **Settlement** never takes more than `W(K) − owed(K)`. `owed(K)` is every `Collection` in
-  `Pending` or `Escalated`, whatever the rail's outcome (ADR-0022), so the runtime computes it
-  without knowing the rail's answers.
+- **Settlement** never takes more than `W(K) − owed(K)`, per rail binding. `owed(K)` is every
+  `Collection` of that binding in `Pending` or `Escalated` and not yet resolved by a human,
+  whatever the rail's outcome (ADR-0022, ADR-0023), so the runtime computes it without knowing
+  the rail's answers.
 - **Termination** (§5.7 of the calculus): every execution of a well-typed flow, with its
   defers, terminates under assumption **A2** (fairness: the runtime eventually processes every
-  deferred entry, by resolving or timing out by `until`).
+  deferred entry, by resolving or timing out by its finite `until`, N0206).
 - **No orphan:** when a flow and its defers have finished, no hold is `Reserved` or
   `Pending`. This includes flows stopped by a failed runtime assertion, because the runtime
   escalates everything the flow owns (ADR-0021).
@@ -260,4 +295,6 @@ sketches of progress, preservation, conservation and agreement with the rail. It
 rules in this document that the calculus shows to be unsound (F1–F3: no `Pending` state, and
 receipts and outcomes not tied to their hold) or ambiguous (F4–F10). **ADR-0021 resolves all
 ten**; §2, §4, §5 and §9 above include its rules (hold names, `Pending`, linear evidence,
-borrowing rail calls). Mechanisation in Lean 4 is optional.
+borrowing rail calls). Its §8 and §9 record the two independent reviews and their resolution
+(ADR-0022, ADR-0023), whose rules are also included above. Mechanisation in Lean 4 is
+optional.

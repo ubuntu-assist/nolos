@@ -3,10 +3,10 @@ import fx
 rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
 
 /// USD wallet (sender, in our ledger) → XAF mobile money (recipient).
-flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Outcome<()> {
-  let quote = fx::quote(USD, XAF, valid = 60s)?      // Aborted propagates; Unknown can't
+flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Result<(), Reason> {
+  let quote = fx::quote(USD, XAF, valid = 60s)?      // Aborted → Err; Unknown can't (N0203)
 
-  let src   = s.wallet.reserve(usd, expires = 5m)?       // Insufficient → Aborted
+  let src   = s.wallet.reserve(usd, expires = 5m)?       // Insufficient → Err(reason)
   let funds = src.capture()                            // Money<USD,2>, linear
   let (xaf, dust) = convert(funds, quote, round = down)
   fx_dust.credit(dust)                                 // leftover cents must go somewhere
@@ -21,5 +21,5 @@ flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Outcome<()
       Timeout       => escalate(out)
     }
   }
-  Committed(())
+  Ok(())
 }

@@ -1,2 +1,0 @@
-flow exported<h>(x: Hold<XAF,h>) {}
-fn after() {}

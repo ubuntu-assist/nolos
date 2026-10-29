@@ -1,0 +1,8 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn negative() {\nlet parts = pool.split_by(staff, e -> current_salary(e))\n\n}\n"
+---
+(module
+  (fn negative
+    (params)
+    (block (let parts (method pool split_by staff (lambda e (call current_salary e)))))))

@@ -34,8 +34,8 @@ defer reconcile escalate within true false
 ```
 
 These are **not** keywords; they are ordinary names resolved in the prelude (ADR-0015):
-`Committed Aborted Unknown Timeout` (outcome variants and reconcile arms), `Reserved Posted
-Voided Expired Escalated` (hold typestates), `assert`. `expires`, `every` and `until` are plain
+`Committed Aborted Unknown Timeout` (outcome variants and reconcile arms), `Reserved Pending
+Posted Voided Captured Split Expired Escalated` (hold typestates), `assert`. `expires`, `every` and `until` are plain
 identifiers, used as named arguments.
 
 ### 2.3 Identifiers
@@ -156,8 +156,8 @@ session_decl  = "session" IDENT IDENT "(" DURATION "," SIZE ")" "{" { step } "}"
 step          = "step" IDENT "within" DURATION [ "->" type ] [ block ] ;
 
 flow_decl     = "flow" IDENT "(" [ params ] ")" [ "->" type ] [ "within" DURATION ] block ;
-fn_decl       = "fn"   IDENT [ generics ] "(" [ params ] ")" [ "->" type ] block ;
-                ; generics here are hold-name parameters, e.g. fn f<h>(x: Hold<XAF,h>) (ADR-0022)
+fn_decl       = "fn"   IDENT "(" [ params ] ")" [ "->" type ] block ;
+                ; no hold-name parameters: ADR-0022 added them, ADR-0023 withdrew them
 params        = param { "," param } [ "," ] ;
 param         = IDENT ":" type ;
 
@@ -252,7 +252,7 @@ put each `.call()` on its own line.
   - A failed expression is never extended by postfix operators.
   - A token the lexer already rejected is not reported again, and at most one diagnostic is
     reported per token.
-- Tests: `tests/parser/err/` (32 broken inputs, each must report a diagnostic and still yield
+- Tests: `tests/parser/err/` (35 broken inputs, each must report a diagnostic and still yield
   a module), and the `parser` fuzz target, which checks that every node span lies in the
   source.
 
@@ -266,7 +266,7 @@ node kind; nodes refer to each other by typed IDs (`ItemId`, `ExprId`, `StmtId`,
 Module { items }
 Item::{Import, Type, Rail, Session, Flow, Fn, Tariff, Error}
 Flow { name, params, ret, within, body }
-Fn   { name, generics, params, ret, body }    ; generics: hold-name parameters (ADR-0022)
+Fn   { name, params, ret, body }
 Stmt::{Let, For, Return, Expr, Error}
 Expr::{Lit, Path, Call, Method, Field, Binary, Unary, Try, Tuple, List, Block, If, Match,
        Lambda, Escalate, Defer, Error}

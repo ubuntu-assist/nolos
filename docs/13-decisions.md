@@ -385,7 +385,7 @@ proposed):
   example are rejected.
 
 ## ADR-0022 — Review fixes: Collection type, packed holds, erasure, termination, rail honesty
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0023 (explicit `fn` hold-name parameters withdrawn)
 **Context:** An independent review of ADR-0021 and `formal/lambda-nolos.md` found eight issues.
 The review also listed mismatches between `03-type-system.md` and the calculus (R1–R7).
 These were merged with a separate audit (M1–M7); the mismatches the audit found that the
@@ -493,6 +493,146 @@ review did not are kept as M4–M7.
 - `lambda-nolos.md` changes in every section.
 - The examples need no text changes: `Rail::expect` already yields what is now a
   `Collection`. New negative examples cover N0108 and N0109.
+
+## ADR-0023 — Second review: keep surface programs inside λ-Nolos
+**Status:** Accepted
+**Context:** A second independent review compared the surface language (`01`, `03`, `08`)
+with `formal/lambda-nolos.md`. The calculus leaves out functions and lists, which is sound only
+if they never carry a `Pending` hold. Nothing in the spec enforced that. The review also found
+places where the surface language allows programs the calculus has no rule for, and places
+where the documents disagree. Severity: critical (C), high (H), medium (M), low.
+
+**Decision:**
+1. **Pending holds stay where they became Pending (C1).**
+   - `Hold` or `Collection` in any written type means **`Reserved`**. This covers `fn`
+     parameters and results, list elements, tuple and record fields, and `let` annotations.
+   - A `Pending` hold cannot be moved, stored, passed or returned. It can only be posted with
+     its `Receipt`, voided with its `Abort`, or escalated. That must happen in the body that made
+     the rail call, either directly or in the arms of a `defer reconcile` written in that body
+     (the block captures it, as today).
+   - Hold-bound evidence (`Receipt<ι>`, `Abort<ι>`, `Probe<ι>`, `Outcome<…, ι>`) follows the
+     same rule. Without its `Pending` hold, nothing could consume it.
+   - Violations are new **N0111**.
+   - The calculus may then model functions and lists with `Reserved` holds only, which is what
+     §2.6 already does.
+2. **No early exit from a loop over a list of holds (H1).** Inside `for` over a list
+   containing linear values, `return` and `?` are **N0102**: the elements not yet visited would
+   be dropped. The help text says to settle the current element (void or escalate) and move
+   any `?` before the loop. The grammar has no `break` or `continue`; if they are added, they
+   follow the same rule.
+3. **A collection belongs to one rail binding (H2).**
+   - The type becomes `Collection<R, C, ι>`, where `R` is the rail binding inferred from
+     `R::expect`. Written form: `Collection<Orange_Money, XAF>` (`ι` elided).
+   - Passing it to an operation of another binding is new **N0308**. (N0903 is already the
+     adapter custody mismatch, and codes are never reused.)
+   - The collection account is **per rail binding**, configured in `nolos.toml`
+     (`[rails.<Binding>] collection_account = "…"`), not in the adapter. Before this, two
+     bindings of `GsmaMM_v1_2` shared one account.
+   - `owed`, `committed` and settlement are computed per account `K_R`.
+4. **Settlement text (H3).** `08-rails.md` uses `owed(K)` (ADR-0022 decision 2), not
+   "committed collections not yet posted".
+5. **Flow signatures are Copy (H4).**
+   - Flow parameters and results may not contain a linear type (new **N0309**). The host has no
+     linearity checker, so a `Money`, hold or piece of evidence crossing the boundary could be
+     dropped or duplicated there.
+   - A flow that can fail returns **`Result<T, Reason>`** (Copy), never an `Outcome`. A flow
+     whose result type contains `Outcome` is N0309 (settled point b).
+   - `offline.nolos` passes `Allowance` across the boundary. It stays an M8 example, not
+     compiled before M8, until an M8 ADR decides how allowances cross the boundary.
+6. **Committed amount ≠ requested amount (M1).** The runtime never delivers such a report as
+   `Committed`.
+   - It journals the report and opens a reconciliation exception in the `EscalationQueue`.
+   - It delivers `Unknown` to the program, and status reports stay `Unknown`, so the program
+     reaches `Timeout` and escalates the hold itself.
+   - The runtime does not change the program-owned hold (ADR-0021 decision 4).
+7. **Elided result names (M2).** An elided hold name in a result type is a **fresh rigid name
+   at each call**, not an existential.
+8. **Evidence is abstract (M3).**
+   - `Probe<ι>` never coerces to or unifies with plain `Probe`. Otherwise `escalate(p)` would
+     bypass N0108.
+   - `Receipt`, `Abort`, `Probe` and `Outcome<…, ι>` have no constructors: only rail
+     operations and `status` produce them.
+   - Constructing or converting one is new **N0310**.
+9. **Time-based abort finality (M4).**
+   - An adapter with `aborts_final = false` must declare `abort_final_after = D` (new loader
+     code **N0904**).
+   - New assumption **A1′**: such a rail never commits more than `D` after reporting a
+     failure. The runtime reports `Aborted` only after `D`.
+   - A commit after `D` breaks A1′. It is journaled and escalated as a reconciliation
+     exception; the program may already have voided.
+   - `late_success_after_abort` gains `after = D`, and `08` states the two cases.
+10. **`split_by` in the calculus (M5).**
+    - New rules T-SplitBy, R-SplitBy and R-SplitBy-Abort.
+    - The surface rules the calculus relies on become explicit:
+      - `f` is pure (new **N0606**);
+      - the element type `T` is Copy, and lists of linear values do not nest (new **N0112**).
+    - Conservation gains rows for `hold_funds` (live money to held), `convert` (per-currency
+      exchange buckets, like `I`) and `spend` (escrow to live money; placeholder until M8).
+11. **Proof completeness (M6).**
+    - Every preservation case is written out.
+    - New **co-location** lemma: evidence for `ι` lives in the same thread or `Q` entry as
+      hold `ι`.
+    - New **renaming** lemma: consistent renaming of hold names preserves typing. It is used by
+      R-Unpack and per-evaluation freshness.
+    - New invariant 7: a hold in `R` has no evidence anywhere.
+    - A note that `Δ₁` in T-Reserve and T-Expect is empty (an `Amt` term consumes nothing
+      linear), so freshness with respect to `Δ₁` is automatic.
+12. **Write-ahead and defer ownership (M7).**
+    - The runtime persists the hold's `Pending` state, the idempotency key and the request
+      hash **before** sending the rail request, in one transaction. After a crash it resumes by
+      status or lookup, never by a new request.
+    - Linear values moved into a scheduled `defer` are owned by the scheduler, not the flow. A
+      later flow stop (failed split assertion) does not escalate them, and expiry never touches
+      them.
+13. **Low-severity fixes.**
+    - Cross-references corrected (see Consequences).
+    - The duplicate `01` §3.4 is removed.
+    - One list of the ways `Money` is created.
+    - `?` on `Outcome<…, ι>` is new **N0205**: it would drop the `Abort` and leave the hold
+      `Pending`.
+    - Typestate states an every-state rule: any operation not listed for the current state is
+      N0103, including a second rail call on a `Pending` hold.
+    - `defer reconcile` requires a finite `until` (new **N0206**); A2 and termination rely on it.
+    - Human resolution of an escalated `Collection` (received, or not received) removes it
+      from `owed(K)`. New runtime rules in the calculus.
+    - Adapter operations declare their `IdemKey` parameter.
+    - The unused `T` in `Outcome<T, ι>` is dropped: hold-bound outcomes are `Outcome<ι>`, and
+      receipt data are `@copy` fields of `Receipt<ι>`.
+    - N0603 also covers `expect` and `hold_funds` inside reconcile.
+
+**Settled points** ((a), (c), (d), (e) as proposed; (b) changed at acceptance):
+- **(a) Explicit `fn` hold-name parameters (ADR-0022).** Their only use was relating a hold to
+  its outcome, which C1 now forbids across a call. *Proposed:* withdraw them: remove
+  `generics` from `fn_decl` and `Fn` in `02`.
+- **(b) Flow results.** `remit` returned a plain `Outcome<()>`, which is linear because of
+  `Probe`. *Decided:* flows return `Result<T, Reason>`, which is Copy; a flow whose result type
+  contains `Outcome` is N0309. In a flow returning `Result<_, Reason>`:
+  - `?` on a plain `Outcome` maps `Aborted(why)` to `Err(why)`; on `Unknown` it is still N0203;
+  - `?` on a `Result<_, E>` whose `E` is not `Reason` (e.g. `Insufficient`) propagates
+    `Err(e.reason)`. This replaces ADR-0021 point (c)'s "becomes `Aborted(e.reason)`".
+
+  `remit` becomes `-> Result<(), Reason>` and ends in `Ok(())`.
+- **(c) N0308 for the other-rail call,** instead of reusing N0903.
+- **(d) Collection account configured in `nolos.toml`,** so the grammar (`rail_val` has no
+  `STRING`) and the examples stay unchanged.
+- **(e) Hold-bound outcomes become `Outcome<ι>`** (adapters write `-> Outcome<h>`), rather than
+  `Committed(Receipt<T, ι>)`.
+
+**Guarantees affected:** none weakened.
+- **G1:** H4 closes the host boundary; C1 and H1 close function, list and early-exit gaps.
+- **G2:** M3, N0205 and N0206.
+- **G3:** C1, H1 and M7.
+- **G5:** write-ahead (M7).
+- **Agreement** gains M1 and A1′ (M4).
+
+**Consequences:**
+- New codes: N0111, N0112, N0205, N0206, N0308, N0309, N0310, N0606, N0904.
+- Text changes in `00`, `01`, `02`, `03`, `05`, `06`, `07`, `08`, `09`, `10`, `11`, `12` and
+  `formal/lambda-nolos.md` (new §9 records this review).
+- Canonical examples: `remittance.nolos` returns `Result<(), Reason>` (point b);
+  `offline.nolos` is deferred to M8 (H4). No other example changes.
+- ADR-0022's explicit hold-name parameters are withdrawn (point a). The parser rejects
+  `fn f<h>(…)` with N0020, as it already did for flows.
 
 ## Open questions
 

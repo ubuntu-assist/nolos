@@ -1,0 +1,14 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn negative() {\nmatch MTN_MoMo::credit(hold, to, key) {\n  Committed(r) => finish(hold, r)\n  Aborted(why) => hold.void(why)\n  Unknown(p)   => escalate(hold, p)\n}\n\n}\n"
+---
+(module
+  (fn negative
+    (params)
+    (block
+      (tail
+        (match
+          (call MTN_MoMo::credit hold to key)
+          (arm (variant Committed r) (call finish hold r))
+          (arm (variant Aborted why) (method hold void why))
+          (arm (variant Unknown p) (escalate hold p)))))))

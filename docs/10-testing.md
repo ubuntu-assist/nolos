@@ -42,10 +42,13 @@ The corpus doubles as the evidence table for pitches.
 ## 3. Soundness generator
 
 `proptest` strategy generates small flows from a grammar of well-typed constructs
-(reserve/split/rail call/match/defer/credit) and random rail fault scripts. Invariants checked
+(reserve/expect/split/split_by/hold_funds/convert/rail call/match/defer/credit) and random rail
+fault scripts, including `commit_amount` and human resolution of escalated collections
+(ADR-0023). Invariants checked
 by `nolos-sim` (see `03-type-system.md` §9), under assumptions A1 (rail honesty) and A2
-(fairness). The fault `late_success_after_abort` is the one scenario that breaks A1 on
-purpose, to test `aborts_final` and the runtime's contradiction handling. Run 10k cases in
+(fairness). The fault `late_success_after_abort(after)` is the one scenario that breaks A1 or A1′ on
+purpose (when `after` passes `abort_final_after`), to test `aborts_final` and the runtime's
+contradiction handling. Settlement bounds are checked per rail binding. Run 10k cases in
 CI, 1M nightly.
 
 ## 4. CI pipeline

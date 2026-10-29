@@ -9,7 +9,7 @@ input_file: examples/remittance.nolos
   (flow remit
     (doc)
     (params (param s Sender) (param r Msisdn) (param usd (Amount USD int:2)) (param key IdemKey))
-    (-> (Outcome (tuple)))
+    (-> (Result (tuple) Reason))
     (block
       (let quote (? (call fx::quote USD XAF (= valid duration:60s))))
       (let src (? (method (field s wallet) reserve usd (= expires duration:5m))))
@@ -30,4 +30,4 @@ input_file: examples/remittance.nolos
               (arm (variant Committed rc) (method out post rc))
               (arm (variant Aborted rc) (method out void rc))
               (arm (variant Timeout) (escalate out))))))
-      (tail (call Committed (tuple))))))
+      (tail (call Ok (tuple))))))

@@ -61,10 +61,14 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0108 | probe for hold `{x}` must be escalated with its hold: `escalate({x}, {p})` | typestate |
 | N0109 | cannot access an element of a list of holds; iterate with `for` | linearity |
 | N0110 | split sum could not be proven equal (runtime assertion inserted; on failure the flow stops and everything it owns is escalated) | linearity (warning) |
+| N0111 | `Pending` hold or its evidence `{x}` cannot be {moved/passed/stored/returned}; settle it here with `post`, `void`, `escalate` or `defer reconcile` (ADR-0023) | linearity |
+| N0112 | list `{x}` may only pair holds with Copy values, and lists of linear values cannot nest | linearity |
 | N0201 | match on Outcome is not exhaustive: missing {variants} | exhaustiveness |
 | N0202 | `Unknown` must be handled explicitly, not by `_` | exhaustiveness |
 | N0203 | `?` cannot propagate `Unknown` | exhaustiveness |
 | N0204 | reconcile block must have arms Committed, Aborted, Timeout | exhaustiveness |
+| N0205 | `?` cannot be used on the outcome of a rail operation on hold `{x}`; match it | exhaustiveness |
+| N0206 | reconcile block needs a finite `until` | exhaustiveness |
 | N0301 | currency mismatch: {a} vs {b} | typeck |
 | N0302 | scale mismatch: {a} vs {b} | typeck |
 | N0303 | a bare number is not money; write `{n} {cur}` | typeck |
@@ -72,6 +76,9 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0305 | subtraction may underflow; use `checked_sub` | typeck |
 | N0306 | money × money is not defined | typeck |
 | N0307 | `{op}` is not available on collection account `{rail}::collection` | typeck |
+| N0308 | collection `{x}` belongs to rail `{r1}`, not `{r2}` | typeck |
+| N0309 | flow `{f}` cannot take or return linear type `{ty}`; flows return `Result<T, Reason>` | typeck |
+| N0310 | `{ty}` is rail evidence and cannot be constructed or converted | typeck |
 | N0401 | `IdemKey::new()` is only allowed in tests | idempotency |
 | N0402 | idempotency key `{k}` used for two rail calls on one path | idempotency |
 | N0403 | rail call requires an idempotency key | idempotency |
@@ -79,14 +86,16 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0502 | tariff ranges leave a gap at {amount} | tariffs |
 | N0601 | session `{s}` worst case {t} exceeds budget {b} | budgets |
 | N0602 | screen text at step `{step}` may exceed {n} chars (max {m}) | budgets |
-| N0603 | effect `{e}` not allowed inside reconcile | effects |
+| N0603 | effect `{e}` not allowed inside reconcile (includes `reserve`, `hold_funds`, `expect`) | effects |
 | N0604 | flow `{f}` worst case {t} exceeds deadline {d} | budgets |
 | N0605 | loop over list of unknown length in a deadline-bound flow | budgets |
+| N0606 | the function passed to `split_by` must be pure | effects |
 | N0701 | recursion is not allowed in Nolos | control flow |
 | N0702 | `assert` is only allowed in @test functions | resolve |
 | N0901 | unsupported target `{t}` | driver |
 | N0902 | adapter operation `{op}` takes a hold but returns a plain `Outcome`; return `Outcome<…, {h}>` | rails loader |
 | N0903 | adapter operation `{op}` has `custody = {c}` but takes a `{ty}` | rails loader |
+| N0904 | adapter `{a}` has `aborts_final = false` but no `abort_final_after` | rails loader |
 
 ## 4. Rules for adding a code
 

@@ -22,10 +22,12 @@ If a Nolos program compiles:
 1. **Conservation (G1).** Money values are linear: they cannot be copied, and cannot be
    dropped. Every amount reserved, split, converted or received ends up somewhere explicit.
 2. **Outcome totality (G2).** Every call to an external rail returns
-   `Outcome<T> = Committed | Aborted | Unknown`, and every case is handled. `Unknown` can only
+   `Outcome = Committed | Aborted | Unknown` (`Outcome<ι>` for an operation on hold `ι`), and
+   every case is handled. `Unknown` can only
    be discharged by a probe (status query) or by escalation.
-3. **No orphaned holds (G3).** Every `Hold` reaches a terminal state
-   (`Posted`, `Voided`, `Expired`, or `Escalated`) on every control-flow path.
+3. **No orphaned holds (G3).** Every `Hold` and `Collection` reaches a terminal state
+   (`Posted`, `Voided`, `Captured`, `Split` or `Escalated`) on every control-flow path.
+   (`Expired` is reached only by holds a crash orphaned, through the runtime.)
 4. **Static time budgets (G4).** Declared deadlines (`within`, session limits such as USSD
    180 s / 182 chars) are checked statically by summing worst-case budgets along each path.
 5. **Correct idempotency (G5).** Every effectful rail call carries an `IdemKey` derived from a

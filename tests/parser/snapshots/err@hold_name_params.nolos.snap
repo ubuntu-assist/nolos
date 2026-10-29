@@ -1,0 +1,21 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/hold_name_params.nolos
+---
+(module (error) (error) (fn after (params) (block)))
+
+error[N0020]: expected `(`, found `<`
+  --> hold_name_params.nolos:2:14
+  |
+2 | flow exported<h>(x: Hold<XAF,h>) {}
+  |              ^ expected `(` here
+  |
+  = help: check the syntax of this flow declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `(`, found `<`
+  --> hold_name_params.nolos:3:10
+  |
+3 | fn settle<h>(x: Hold<XAF,h>, o: Outcome<h>) {}
+  |          ^ expected `(` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

@@ -9,20 +9,22 @@ CI also checks this file (`crates/nolos-parser/tests/docs_examples.rs`):
   later phase, not by the parser;
 - each code a negative example cites is registered in `09-diagnostics.md`.
 
-Reminder (`01-language-spec.md` §3, §5): `Amount<C,S>` is a Copy quantity; `Money<C,S>` is
-linear funds, which only appear from `post` on internal-custody holds (funds from the rail's
-collection account), `capture`, conversions and allowances. `reserve` returns
+Reminder (`01-language-spec.md` §2, §3, §5): `Amount<C,S>` is a Copy quantity; `Money<C,S>`
+is linear funds, which only appear from `post` on a `Collection` (funds from the rail
+binding's collection account), `capture`, `convert` and `allowance.spend`. `reserve` returns
 `Result<Hold, Insufficient>`; a rail call borrows its hold, and its outcome carries linear
-evidence for that hold only (ADR-0021).
+evidence for that hold only (ADR-0021). A `Pending` hold and its evidence stay in the body
+that made the call, and flow signatures are Copy: flows that can fail return
+`Result<T, Reason>` (ADR-0023).
 
 | File | Milestone | Shows |
 |---|---|---|
 | `p2p.nolos` | M3 | reserve, outbound rail call, Outcome, defer reconcile |
 | `payroll.nolos` | M4 | split_by, derived keys, for-loop over holds |
-| `remittance.nolos` | M4 | capture, FX conversion, dust, `?` propagation |
-| `cash_out.nolos` | M5 | tariff, internal-custody debit (`Rail::expect`), Money split, Remainder |
+| `remittance.nolos` | M4 | capture, FX conversion, dust, `?` from `Outcome` and `Result` into `Result<(), Reason>` |
+| `cash_out.nolos` | M5 | tariff, internal-custody debit (`R::expect`), Money split, Remainder |
 | `merchant_pay.nolos` | M5 | USSD session, deadlines, fee split |
-| `offline.nolos` | M8 | allowances |
+| `offline.nolos` | M8 | allowances. Its flows pass `Allowance` across the host boundary, which N0309 forbids (ADR-0023); it awaits the M8 ADR on allowances |
 | `tests.nolos` | M4 | simulated faults |
 
 ## p2p.nolos
@@ -86,10 +88,10 @@ import fx
 rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
 
 /// USD wallet (sender, in our ledger) → XAF mobile money (recipient).
-flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Outcome<()> {
-  let quote = fx::quote(USD, XAF, valid = 60s)?      // Aborted propagates; Unknown can't
+flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Result<(), Reason> {
+  let quote = fx::quote(USD, XAF, valid = 60s)?      // Aborted → Err; Unknown can't (N0203)
 
-  let src   = s.wallet.reserve(usd, expires = 5m)?       // Insufficient → Aborted
+  let src   = s.wallet.reserve(usd, expires = 5m)?       // Insufficient → Err(reason)
   let funds = src.capture()                            // Money<USD,2>, linear
   let (xaf, dust) = convert(funds, quote, round = down)
   fx_dust.credit(dust)                                 // leftover cents must go somewhere
@@ -104,7 +106,7 @@ flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Outcome<()
       Timeout       => escalate(out)
     }
   }
-  Committed(())
+  Ok(())
 }
 ```
 
@@ -266,4 +268,58 @@ match MTN_MoMo::credit(hold, to, key) {
 // N0109: reaching into a list of holds instead of iterating it
 let parts = pool.split_by(staff, e -> e.salary)
 let first = parts.first()
+
+// N0111: passing a Pending hold and its receipt to a helper
+match MTN_MoMo::credit(hold, to, key) {
+  Committed(r) => finish(hold, r)
+  Aborted(why) => hold.void(why)
+  Unknown(p)   => escalate(hold, p)
+}
+
+// N0112: pairing holds with linear values (payouts: [Money<XAF,0>])
+let parts = pool.split_by(payouts, m -> m.amount)
+
+// N0205: `?` on the outcome of a rail operation on a hold drops the Abort
+let r = MTN_MoMo::credit(hold, to, key)?
+
+// N0206: a reconcile block with no `until` might never end
+match MTN_MoMo::credit(hold, to, key) {
+  Committed(r) => hold.post(r)
+  Aborted(why) => hold.void(why)
+  Unknown(p)   => defer reconcile(p, every = 30s) {
+    Committed(r) => hold.post(r)
+    Aborted(r)   => hold.void(r)
+    Timeout      => escalate(hold)
+  }
+}
+
+// N0308: a collection expected on one rail, debited through another
+let c = Orange_Money::expect(amt, expires = 90s)
+match MTN_MoMo::debit(c, payer, key) {
+  Committed(r) => revenue.credit(c.post(r))
+  Aborted(why) => c.void(why)
+  Unknown(p)   => escalate(c, p)
+}
+
+// N0309: a flow taking Money from the host and returning an Outcome
+flow refund(m: Money<XAF,0>, to: Wallet) -> Outcome<()> {
+  to.credit(m)
+  Committed(())
+}
+
+// N0310 + N0102: forging a receipt; the abort `why` is dropped
+match MTN_MoMo::credit(hold, to, key) {
+  Committed(r) => hold.post(r)
+  Aborted(why) => hold.post(Receipt())
+  Unknown(p)   => escalate(hold, p)
+}
+
+// N0606: split_by with a function that reads the ledger
+let parts = pool.split_by(staff, e -> current_salary(e))
+
+// N0102: leaving a loop over holds early drops the parts not yet visited
+for (e, part) in parts {
+  if e.blocked { return Ok(()) }
+  pay_one(e, part, batch.derive(e.id))
+}
 ```

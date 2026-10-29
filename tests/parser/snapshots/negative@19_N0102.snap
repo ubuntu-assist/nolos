@@ -1,0 +1,14 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn negative() {\nfor (e, part) in parts {\n  if e.blocked { return Ok(()) }\n  pay_one(e, part, batch.derive(e.id))\n}\n}\n"
+---
+(module
+  (fn negative
+    (params)
+    (block
+      (for
+        (tuple e part)
+        parts
+        (block
+          (expr (if (field e blocked) (block (return (call Ok (tuple))))))
+          (tail (call pay_one e part (method batch derive (field e id)))))))))

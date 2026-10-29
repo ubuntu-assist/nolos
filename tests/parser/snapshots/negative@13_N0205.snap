@@ -1,0 +1,5 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn negative() {\nlet r = MTN_MoMo::credit(hold, to, key)?\n\n}\n"
+---
+(module (fn negative (params) (block (let r (? (call MTN_MoMo::credit hold to key))))))
