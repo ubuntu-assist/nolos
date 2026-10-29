@@ -1,0 +1,7 @@
+fn f() {
+  defer (p) { Timeout => escalate(h) }
+  defer reconcile p { Timeout => escalate(h) }
+  defer reconcile(p, every 30s) { Timeout => escalate(h) }
+  defer reconcile(p, until = h.expiry { Timeout => escalate(h) }
+  let after = 1
+}

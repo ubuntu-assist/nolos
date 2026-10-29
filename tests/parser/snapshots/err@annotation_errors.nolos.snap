@@ -1,0 +1,54 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/annotation_errors.nolos
+---
+(module
+  (error)
+  (fn a (params) (block))
+  (error)
+  (fn b (params) (block))
+  (error)
+  (fn c (params) (block))
+  (error)
+  (fn d (params) (block))
+  (error))
+
+error[N0020]: expected an annotation name, found keyword `fn`
+  --> annotation_errors.nolos:2:1
+  |
+2 | fn a() {}
+  | ^^ expected an annotation name here
+  |
+  = help: check the syntax of this module in docs/02-grammar.md §3
+
+error[N0020]: expected an annotation argument (identifier, string or integer), found keyword `fn`
+  --> annotation_errors.nolos:4:1
+  |
+4 | fn b() {}
+  | ^^ expected an annotation argument (identifier, string or integer) here
+  |
+  = help: check the syntax of this module in docs/02-grammar.md §3
+
+error[N0020]: expected an annotation name, found integer `123`
+  --> annotation_errors.nolos:5:2
+  |
+5 | @123 fn c() {}
+  |  ^^^ expected an annotation name here
+  |
+  = help: check the syntax of this module in docs/02-grammar.md §3
+
+error[N0020]: expected an annotation argument (identifier, string or integer), found `,`
+  --> annotation_errors.nolos:6:12
+  |
+6 | @test(off, , x) fn d() {}
+  |            ^ expected an annotation argument (identifier, string or integer) here
+  |
+  = help: check the syntax of this module in docs/02-grammar.md §3
+
+error[N0020]: expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff` or `import`), found end of file
+  --> annotation_errors.nolos:8:1
+  |
+8 | 
+  | ^ expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff` or `import`) here
+  |
+  = help: check the syntax of this module in docs/02-grammar.md §3

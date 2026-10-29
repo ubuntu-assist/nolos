@@ -26,17 +26,18 @@ impl Parser<'_> {
         let start = self.current().span.start;
         self.expect_p(P::LBrace)?;
         let (stmts, tail) = self.with_newlines(true, |p| p.block_body());
-        let closed = self.expect_p(P::RBrace).is_some();
+        // A missing `}` is reported, but the block is kept so its statements survive.
+        self.expect_p(P::RBrace);
         let span = self.span_from(start);
-        let block = self.m.block_arena.alloc(Block { stmts, tail, span });
-        closed.then_some(block)
+        Some(self.m.block_arena.alloc(Block { stmts, tail, span }))
     }
 
     /// Statements up to (not including) the closing `}`, and the tail expression if any.
     fn block_body(&mut self) -> (Vec<StmtId>, Option<ExprId>) {
         let mut stmts = Vec::new();
         let mut tail = None;
-        while !self.at_p(P::RBrace) && !self.at(TokenKind::Eof) {
+        // An item keyword or `@` cannot occur in a body: the `}` is missing (§4).
+        while !self.at_p(P::RBrace) && !self.at(TokenKind::Eof) && !self.at_item_start() {
             let (start, before, errors) = (self.current().span.start, self.pos, self.diags.len());
             let (kind, has_semi) = self.stmt();
             if self.diags.len() > errors {
@@ -111,15 +112,21 @@ impl Parser<'_> {
         }
     }
 
-    /// After an error in a statement: skips to the next line, `;`, or the enclosing `}`,
-    /// skipping bracketed groups whole. A token that starts a line is never skipped: it begins
-    /// the next statement or arm. (Callers skip one token if a statement consumed nothing.)
+    /// After an error in a statement: skips to a §4 sync point, i.e. the next line, `;`, the
+    /// enclosing `}`, a statement keyword (`let match defer for return`) or an item keyword,
+    /// skipping bracketed groups whole. A sync token is never consumed: it begins the next
+    /// statement, arm or item. (Callers skip one token if a statement consumed nothing.)
     pub(crate) fn recover_stmt(&mut self) {
         loop {
             let token = self.current();
             match token.kind {
                 TokenKind::Eof | TokenKind::Punct(P::RBrace) => return,
-                _ if token.preceded_by_newline => return,
+                _ if token.preceded_by_newline
+                    || self.at_stmt_keyword()
+                    || self.at_item_start() =>
+                {
+                    return;
+                }
                 TokenKind::Punct(P::Semi) => {
                     self.bump();
                     return;

@@ -1,0 +1,13 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn negative() {\nmatch MTN_MoMo::debit(hold, c.msisdn, key) {\n  Committed(r) => settle(hold.post(r), a, amt)\n  _            => hold.void(\"failed\")\n}\n\n}\n"
+---
+(module
+  (fn negative
+    (params)
+    (block
+      (tail
+        (match
+          (call MTN_MoMo::debit hold (field c msisdn) key)
+          (arm (variant Committed r) (call settle (method hold post r) a amt))
+          (arm _ (method hold void (str "failed"))))))))

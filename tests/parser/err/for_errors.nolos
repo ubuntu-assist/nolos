@@ -1,0 +1,6 @@
+fn f() {
+  for x xs { a }
+  for in xs { b }
+  for x in xs
+  let after = 1
+}

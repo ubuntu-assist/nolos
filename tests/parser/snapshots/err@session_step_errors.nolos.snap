@@ -1,0 +1,37 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/session_step_errors.nolos
+---
+(module (error) (error) (error) (error) (flow ok (params) (block)))
+
+error[N0020]: expected `within`, found duration `20s`
+  --> session_step_errors.nolos:2:12
+  |
+2 |   step ask 20s -> Pin
+  |            ^^^ expected `within` here
+  |
+  = help: check the syntax of this session declaration in docs/02-grammar.md §3
+
+error[N0020]: expected a duration such as `20s`, found `->`
+  --> session_step_errors.nolos:5:19
+  |
+5 |   step ask within -> Pin
+  |                   ^^ expected a duration such as `20s` here
+  |
+  = help: check the syntax of this session declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `step` or `}`, found keyword `let`
+  --> session_step_errors.nolos:7:35
+  |
+7 | session ussd U(180s, 182 chars) { let x = 1 }
+  |                                   ^^^ expected `step` or `}` here
+  |
+  = help: check the syntax of this session declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `,`, found `)`
+  --> session_step_errors.nolos:8:20
+  |
+8 | session ussd V(180s) {}
+  |                    ^ expected `,` here
+  |
+  = help: check the syntax of this session declaration in docs/02-grammar.md §3

@@ -66,6 +66,7 @@ cargo run -p nolos-cli -- build examples/p2p.nolos --target ts --out out/
 cargo run -p nolos-cli -- test examples/p2p.nolos --simulate timeout,late_success
 cargo clippy --workspace -- -D warnings
 cargo +nightly fuzz run lexer corpus/lexer ../examples ../tests/lexer -- -dict=lexer.dict -max_total_time=300   # from fuzz/
+cargo +nightly fuzz run parser corpus/parser ../examples ../tests/parser/ok ../tests/parser/err -- -dict=parser.dict -max_total_time=300   # from fuzz/
 cargo fmt --all
 ```
 

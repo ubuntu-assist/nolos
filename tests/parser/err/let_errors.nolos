@@ -1,0 +1,6 @@
+fn f() {
+  let x 5
+  let = 3
+  let (a, b = t
+  let ok = 1
+}

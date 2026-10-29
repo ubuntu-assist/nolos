@@ -242,6 +242,18 @@ put each `.call()` on its own line.
 - On error, produce an `Error` node with the consumed span, emit a diagnostic, resync.
 - The parser must always return a `Module` (possibly with error nodes) so the LSP works on
   broken code.
+- Recovery points as implemented:
+  - In an item, recovery skips to the next item keyword or `@`, skipping `{ … }` whole.
+  - In a block or arm list, recovery stops at a line break, `;`, `}`, a statement keyword, or
+    an item keyword. The sync token is not consumed.
+  - An item keyword or `@` inside a body means its `}` is missing. The error is reported and
+    the block (or arm list) is kept with the statements parsed so far.
+  - A failed expression is never extended by postfix operators.
+  - A token the lexer already rejected is not reported again, and at most one diagnostic is
+    reported per token.
+- Tests: `tests/parser/err/` (32 broken inputs, each must report a diagnostic and still yield
+  a module), and the `parser` fuzz target, which checks that every node span lies in the
+  source.
 
 ## 5. AST (shape)
 

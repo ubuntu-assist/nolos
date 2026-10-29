@@ -1,0 +1,29 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/statement_keyword_sync.nolos
+---
+(module
+  (fn f
+    (params)
+    (block
+      (let a (+ int:1 (error)))
+      (let b int:2)
+      (let c (error))
+      (for x xs (block (tail x)))
+      (let d int:4))))
+
+error[N0020]: expected an expression, found keyword `let`
+  --> statement_keyword_sync.nolos:2:15
+  |
+2 |   let a = 1 + let b = 2
+  |               ^^^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found keyword `for`
+  --> statement_keyword_sync.nolos:3:16
+  |
+3 |   let c = (3 * for x in xs { x }
+  |                ^^^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

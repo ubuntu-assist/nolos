@@ -1,0 +1,17 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/arm_body_next_line.nolos
+---
+(module
+  (flow f
+    (doc)
+    (params (param hold (Hold XAF)))
+    (block
+      (tail
+        (match
+          (method hold status)
+          (arm (variant Committed r) (method hold post r))
+          (arm (variant Aborted why) (block (tail (method hold void why))))
+          (arm
+            (variant Unknown p)
+            (match (method p kind) (arm (variant Fast) int:1) (arm (variant Slow) int:2))))))))

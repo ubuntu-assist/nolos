@@ -1,0 +1,10 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn settle(funds: Money<XAF,0>, a: Agent, amt: Amount<XAF,0>) {\n  let (to_agent, commission) = split(funds, [amt])\n  a.float.credit(to_agent)\n}\n\n"
+---
+(module
+  (fn settle
+    (params (param funds (Money XAF int:0)) (param a Agent) (param amt (Amount XAF int:0)))
+    (block
+      (let (tuple to_agent commission) (call split funds (list amt)))
+      (tail (method (field a float) credit to_agent)))))

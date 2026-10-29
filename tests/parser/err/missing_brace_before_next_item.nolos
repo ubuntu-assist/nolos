@@ -1,0 +1,11 @@
+fn f() {
+  let x = 1
+  let y = x + 2
+
+fn g() { ok }
+
+flow h() {
+  match a {
+    Committed(r) => r
+@audit
+fn i() {}

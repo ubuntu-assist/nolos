@@ -1,0 +1,44 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/chained_comparisons_more.nolos
+---
+(module
+  (fn f
+    (params)
+    (block
+      (let a (== (== x y) z))
+      (let b (< (<= lo amt) hi))
+      (expr (if (<= (< money:"0 XAF" amt) limit) (block (tail (call pay amt)))))
+      (let c (< (< (< a b) c) d)))))
+
+error[N0021]: comparison operators cannot be chained
+  --> chained_comparisons_more.nolos:2:18
+  |
+2 |   let a = x == y == z
+  |                  ^^ second comparison
+  |
+  = help: compare twice and combine with `&&`, e.g. `a < b && b < c`
+
+error[N0021]: comparison operators cannot be chained
+  --> chained_comparisons_more.nolos:3:21
+  |
+3 |   let b = lo <= amt < hi
+  |                     ^ second comparison
+  |
+  = help: compare twice and combine with `&&`, e.g. `a < b && b < c`
+
+error[N0021]: comparison operators cannot be chained
+  --> chained_comparisons_more.nolos:4:18
+  |
+4 |   if 0 XAF < amt <= limit { pay(amt) }
+  |                  ^^ second comparison
+  |
+  = help: compare twice and combine with `&&`, e.g. `a < b && b < c`
+
+error[N0021]: comparison operators cannot be chained
+  --> chained_comparisons_more.nolos:5:17
+  |
+5 |   let c = a < b < c < d
+  |                 ^ second comparison
+  |
+  = help: compare twice and combine with `&&`, e.g. `a < b && b < c`

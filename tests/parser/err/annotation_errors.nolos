@@ -1,0 +1,7 @@
+@
+fn a() {}
+@audit(
+fn b() {}
+@123 fn c() {}
+@test(off, , x) fn d() {}
+@deprecated

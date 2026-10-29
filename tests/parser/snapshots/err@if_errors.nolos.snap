@@ -1,0 +1,47 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/if_errors.nolos
+---
+(module
+  (fn f
+    (params)
+    (block
+      (expr (error))
+      (expr (error))
+      (expr (error))
+      (expr (error))
+      (expr (block (tail c)))
+      (expr (error))
+      (let after int:1))))
+
+error[N0020]: expected `{`, found keyword `if`
+  --> if_errors.nolos:3:3
+  |
+3 |   if a b
+  |   ^^ expected `{` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `{`, found identifier `b`
+  --> if_errors.nolos:3:8
+  |
+3 |   if a b
+  |        ^ expected `{` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found keyword `else`
+  --> if_errors.nolos:4:3
+  |
+4 |   else { c }
+  |   ^^^^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `{`, found integer `2`
+  --> if_errors.nolos:5:20
+  |
+5 |   if ok { 1 } else 2
+  |                    ^ expected `{` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

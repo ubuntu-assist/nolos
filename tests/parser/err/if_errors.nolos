@@ -1,0 +1,7 @@
+fn f() {
+  if { a }
+  if a b
+  else { c }
+  if ok { 1 } else 2
+  let after = 1
+}

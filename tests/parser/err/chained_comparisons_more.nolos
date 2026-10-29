@@ -1,0 +1,6 @@
+fn f() {
+  let a = x == y == z
+  let b = lo <= amt < hi
+  if 0 XAF < amt <= limit { pay(amt) }
+  let c = a < b < c < d
+}

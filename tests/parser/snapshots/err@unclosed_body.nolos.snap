@@ -2,7 +2,7 @@
 source: crates/nolos-parser/tests/golden.rs
 input_file: tests/parser/err/unclosed_body.nolos
 ---
-(module (error) (error) (error))
+(module (error) (error) (flow f (params) (block (let x (block (expr int:1))))))
 
 error[N0020]: expected `,`, found size `182 chars`
   --> unclosed_body.nolos:1:21

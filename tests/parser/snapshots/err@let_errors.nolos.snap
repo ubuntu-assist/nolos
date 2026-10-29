@@ -1,0 +1,29 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/let_errors.nolos
+---
+(module (fn f (params) (block (error) (let (error) int:3) (let (error) t) (let ok int:1))))
+
+error[N0020]: expected `=`, found integer `5`
+  --> let_errors.nolos:2:9
+  |
+2 |   let x 5
+  |         ^ expected `=` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected a pattern, found `=`
+  --> let_errors.nolos:3:7
+  |
+3 |   let = 3
+  |       ^ expected a pattern here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `)`, found `=`
+  --> let_errors.nolos:4:13
+  |
+4 |   let (a, b = t
+  |             ^ expected `)` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

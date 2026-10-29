@@ -1,0 +1,40 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/defer_errors.nolos
+---
+(module
+  (fn f
+    (params)
+    (block (expr (error)) (expr (error)) (expr (error)) (expr (error)) (let after int:1))))
+
+error[N0020]: expected `reconcile`, found `(`
+  --> defer_errors.nolos:2:9
+  |
+2 |   defer (p) { Timeout => escalate(h) }
+  |         ^ expected `reconcile` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `(`, found identifier `p`
+  --> defer_errors.nolos:3:19
+  |
+3 |   defer reconcile p { Timeout => escalate(h) }
+  |                   ^ expected `(` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `=`, found duration `30s`
+  --> defer_errors.nolos:4:28
+  |
+4 |   defer reconcile(p, every 30s) { Timeout => escalate(h) }
+  |                            ^^^ expected `=` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `)`, found `{`
+  --> defer_errors.nolos:5:39
+  |
+5 |   defer reconcile(p, until = h.expiry { Timeout => escalate(h) }
+  |                                       ^ expected `)` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

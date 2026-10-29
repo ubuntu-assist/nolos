@@ -127,6 +127,10 @@ impl Parser<'_> {
     fn postfix(&mut self) -> ExprId {
         let start = self.current().span.start;
         let mut expr = self.primary();
+        // A failed primary is not extended; statement recovery skips the rest.
+        if self.m[expr].kind == ExprKind::Error {
+            return expr;
+        }
         while !self.line_ends_here() {
             let kind = match self.kind() {
                 TokenKind::Punct(P::LParen) => ExprKind::Call {
@@ -341,7 +345,7 @@ impl Parser<'_> {
     fn match_expr(&mut self) -> ExprKind {
         self.bump();
         let scrutinee = self.expr();
-        match self.arm_list() {
+        match self.arm_list("match") {
             Some(arms) => ExprKind::Match { scrutinee, arms },
             None => ExprKind::Error,
         }
@@ -379,7 +383,7 @@ impl Parser<'_> {
         let Some((probe, args)) = header else {
             return ExprKind::Error;
         };
-        match self.arm_list() {
+        match self.arm_list("reconcile") {
             Some(arms) => ExprKind::Defer { probe, args, arms },
             None => ExprKind::Error,
         }
@@ -387,15 +391,23 @@ impl Parser<'_> {
 
     /// `"{" { arm } "}"`, `arm = pattern "=>" ( expr | block ) [ "," ]`. Each arm ends at a
     /// line break once its body is complete; after an error, parsing resumes on the next line.
-    fn arm_list(&mut self) -> Option<Vec<Arm>> {
+    /// Returns `None` only when the opening `{` is missing.
+    ///
+    /// An arm whose `=>` is followed by `}` or by a line that is itself an arm is N0022: the
+    /// body is missing, and the next line is not taken as the body.
+    fn arm_list(&mut self, construct: &str) -> Option<Vec<Arm>> {
         self.expect_p(P::LBrace)?;
         let arms = self.with_newlines(true, |p| {
             let mut arms = Vec::new();
-            while !p.at_p(P::RBrace) && !p.at(TokenKind::Eof) {
+            while !p.at_p(P::RBrace) && !p.at(TokenKind::Eof) && !p.at_item_start() {
                 let (start, before, errors) = (p.current().span.start, p.pos, p.diags.len());
                 let pat = p.pattern();
-                if p.expect_p(P::FatArrow).is_some() {
-                    let body = p.expr();
+                if let Some(arrow) = p.expect_p(P::FatArrow) {
+                    let body = if p.arm_body_missing() {
+                        p.missing_arm_body(arrow.span, construct)
+                    } else {
+                        p.expr()
+                    };
                     p.eat_p(P::Comma);
                     let span = p.span_from(start);
                     arms.push(Arm { pat, body, span });
@@ -408,8 +420,56 @@ impl Parser<'_> {
             }
             arms
         });
-        self.expect_p(P::RBrace)?;
+        // A missing `}` is reported, but the arms are kept (as for blocks).
+        self.expect_p(P::RBrace);
         Some(arms)
+    }
+
+    /// Just after an arm's `=>`: whether its body is missing, i.e. the next token is the closing
+    /// `}`, or it starts a new line that contains a `=>` outside brackets. A body line cannot
+    /// contain a top-level `=>` (nested arms sit inside braces; lambdas use `->`), so such a
+    /// line is the next arm.
+    fn arm_body_missing(&self) -> bool {
+        let first = self.current();
+        if first.kind == TokenKind::Punct(P::RBrace) {
+            return true;
+        }
+        if !first.preceded_by_newline {
+            return false;
+        }
+        let mut depth = 0u32;
+        for (i, token) in self.toks[self.pos..].iter().enumerate() {
+            if i > 0 && token.preceded_by_newline {
+                return false;
+            }
+            match token.kind {
+                TokenKind::Eof => return false,
+                TokenKind::Punct(P::LParen | P::LBracket | P::LBrace) => depth += 1,
+                TokenKind::Punct(P::RParen | P::RBracket | P::RBrace) if depth == 0 => {
+                    return false;
+                }
+                TokenKind::Punct(P::RParen | P::RBracket | P::RBrace) => depth -= 1,
+                TokenKind::Punct(P::FatArrow) if depth == 0 => return true,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Reports N0022 at an arm's `=>` and returns a placeholder body, consuming nothing.
+    fn missing_arm_body(&mut self, arrow: nolos_span::Span, construct: &str) -> ExprId {
+        self.diags.push(Diagnostic::error(
+            codes::N0022,
+            format!("{construct} arm has no body"),
+            Label::new(arrow, "nothing follows this `=>`"),
+            "write the arm's value after `=>`, e.g. `Committed(r) => hold.post(r)`; it may \
+             continue on the next line",
+        ));
+        let span = self.here();
+        self.m.expr_arena.alloc(Expr {
+            kind: ExprKind::Error,
+            span,
+        })
     }
 
     /// Whether the current token can begin an expression.

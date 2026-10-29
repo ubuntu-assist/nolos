@@ -1,0 +1,47 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/arm_without_body.nolos
+---
+(module
+  (flow f
+    (params (param hold (Hold XAF)) (param key IdemKey))
+    (block
+      (expr
+        (match
+          (call MTN_MoMo::debit hold (field c msisdn) key)
+          (arm (variant Committed r) (error))
+          (arm (variant Aborted why) (method hold void why))
+          (arm
+            (variant Unknown p)
+            (defer p
+              (= every duration:30s)
+              (= until (field hold expiry))
+              (arm (variant Committed r) (method hold post r))
+              (arm (variant Aborted r) (error))
+              (arm (variant Timeout) (escalate hold))))))
+      (expr (match s (arm (variant Done r) r) (arm (variant Pending) (error))))
+      (let after int:1))))
+
+error[N0022]: match arm has no body
+  --> arm_without_body.nolos:3:18
+  |
+3 |     Committed(r) =>
+  |                  ^^ nothing follows this `=>`
+  |
+  = help: write the arm's value after `=>`, e.g. `Committed(r) => hold.post(r)`; it may continue on the next line
+
+error[N0022]: reconcile arm has no body
+  --> arm_without_body.nolos:7:20
+  |
+7 |       Aborted(r)   =>
+  |                    ^^ nothing follows this `=>`
+  |
+  = help: write the arm's value after `=>`, e.g. `Committed(r) => hold.post(r)`; it may continue on the next line
+
+error[N0022]: match arm has no body
+   --> arm_without_body.nolos:11:35
+   |
+11 |   match s { Done(r) => r, Pending => }
+   |                                   ^^ nothing follows this `=>`
+   |
+   = help: write the arm's value after `=>`, e.g. `Committed(r) => hold.post(r)`; it may continue on the next line

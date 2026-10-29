@@ -1,0 +1,11 @@
+/// An arm's body may continue on the line after `=>` (§3.2): this is not N0022.
+flow f(hold: Hold<XAF>) {
+  match hold.status() {
+    Committed(r) =>
+      hold.post(r)
+    Aborted(why) =>
+      { hold.void(why) }
+    Unknown(p) =>
+      match p.kind() { Fast => 1, Slow => 2 }
+  }
+}

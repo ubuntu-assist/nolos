@@ -29,7 +29,7 @@ Tick boxes as you go. Each milestone should end with a short entry in `CHANGELOG
 
 - [x] Recursive-descent parser for the full grammar, with error recovery
 - [x] AST (`nolos-syntax::ast`) and pretty-printer (S-expr) for snapshots
-- [ ] N0020, N0021; parser never panics (fuzz)
+- [x] N0020, N0021; parser never panics (fuzz)
 - [ ] `docs/formal/lambda-nolos.md`: core calculus + typing rules + conservation theorem sketch
 
 **Accept:** all examples parse to snapshots; 30 broken inputs in `tests/parser/err` produce

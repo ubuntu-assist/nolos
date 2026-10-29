@@ -315,15 +315,33 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Whether the current token starts an item: an item keyword or `@` (§4 sync tokens).
+    /// These can never appear inside a body, so they also end an unclosed block.
+    pub(crate) fn at_item_start(&self) -> bool {
+        matches!(
+            self.kind(),
+            TokenKind::Punct(P::At)
+                | TokenKind::Keyword(
+                    Kw::Flow | Kw::Fn | Kw::Rail | Kw::Session | Kw::Type | Kw::Tariff | Kw::Import
+                )
+        )
+    }
+
+    /// Whether the current token starts a statement (§4 sync tokens).
+    pub(crate) fn at_stmt_keyword(&self) -> bool {
+        matches!(
+            self.kind(),
+            TokenKind::Keyword(Kw::Let | Kw::Match | Kw::Defer | Kw::For | Kw::Return)
+        )
+    }
+
     /// Skips to the start of the next item (an item keyword or `@`), skipping `{ … }` groups
     /// whole so that nothing inside a body is mistaken for an item.
     pub(crate) fn recover_to_item(&mut self) {
         loop {
             match self.kind() {
-                TokenKind::Eof | TokenKind::Punct(P::At) => return,
-                TokenKind::Keyword(
-                    Kw::Flow | Kw::Fn | Kw::Rail | Kw::Session | Kw::Type | Kw::Tariff | Kw::Import,
-                ) => return,
+                TokenKind::Eof => return,
+                _ if self.at_item_start() => return,
                 TokenKind::Punct(P::LBrace) => {
                     self.skip_group();
                 }

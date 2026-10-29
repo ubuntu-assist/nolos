@@ -51,6 +51,12 @@ jobs:
           mkdir -p corpus/lexer
           cargo +nightly fuzz run lexer corpus/lexer ../examples ../tests/lexer \
             -- -dict=lexer.dict -max_total_time=300
+      - name: parser
+        working-directory: fuzz
+        run: |
+          mkdir -p corpus/parser
+          cargo +nightly fuzz run parser corpus/parser ../examples ../tests/parser/ok ../tests/parser/err \
+            -- -dict=parser.dict -max_total_time=300
       - name: upload crash artifacts
         if: failure()
         uses: actions/upload-artifact@v4

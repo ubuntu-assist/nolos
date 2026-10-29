@@ -1,0 +1,29 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/for_errors.nolos
+---
+(module (fn f (params) (block (error) (for (error) xs (block (tail b))) (error) (let after int:1))))
+
+error[N0020]: expected `in`, found identifier `xs`
+  --> for_errors.nolos:2:9
+  |
+2 |   for x xs { a }
+  |         ^^ expected `in` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected a pattern, found keyword `in`
+  --> for_errors.nolos:3:7
+  |
+3 |   for in xs { b }
+  |       ^^ expected a pattern here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `{`, found keyword `let`
+  --> for_errors.nolos:5:3
+  |
+5 |   let after = 1
+  |   ^^^ expected `{` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

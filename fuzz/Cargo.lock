@@ -104,7 +104,9 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "nolos-currency",
+ "nolos-diagnostics",
  "nolos-lexer",
+ "nolos-parser",
  "nolos-span",
  "nolos-syntax",
 ]
@@ -114,6 +116,15 @@ name = "nolos-lexer"
 version = "0.0.0"
 dependencies = [
  "nolos-currency",
+ "nolos-diagnostics",
+ "nolos-span",
+ "nolos-syntax",
+]
+
+[[package]]
+name = "nolos-parser"
+version = "0.0.0"
+dependencies = [
  "nolos-diagnostics",
  "nolos-span",
  "nolos-syntax",

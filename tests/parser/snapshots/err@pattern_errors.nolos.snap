@@ -1,0 +1,38 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/pattern_errors.nolos
+---
+(module
+  (fn f (params) (block (error) (expr (match x (arm (error) b) (arm ok int:3))) (let after int:1))))
+
+error[N0020]: expected a pattern, found integer `5`
+  --> pattern_errors.nolos:2:7
+  |
+2 |   let 5 = x
+  |       ^ expected a pattern here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected a pattern, found `=>`
+  --> pattern_errors.nolos:4:9
+  |
+4 |     (a, => b
+  |         ^^ expected a pattern here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an identifier after `::`, found `(`
+  --> pattern_errors.nolos:5:13
+  |
+5 |     Status::(x) => 1
+  |             ^ expected an identifier after `::` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `)`, found identifier `b`
+  --> pattern_errors.nolos:6:8
+  |
+6 |     (a b) => 2
+  |        ^ expected `)` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

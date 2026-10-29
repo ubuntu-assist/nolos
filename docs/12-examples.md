@@ -3,6 +3,12 @@
 Each example lives in `examples/` and must compile at the milestone shown. CI compiles every
 example whose milestone has been reached. Update these whenever syntax or semantics change.
 
+CI also checks this file (`crates/nolos-parser/tests/docs_examples.rs`):
+- each `## name.nolos` block is identical to `examples/name.nolos`;
+- each negative example below parses without diagnostics, because it must be rejected by a
+  later phase, not by the parser;
+- each code a negative example cites is registered in `09-diagnostics.md`.
+
 Reminder (`01-language-spec.md` §3): `Amount<C,S>` is a Copy quantity; `Money<C,S>` is linear
 funds, which only appear from `post`/`capture` on internal-custody holds, conversions and
 allowances.

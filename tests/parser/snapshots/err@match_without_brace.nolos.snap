@@ -1,0 +1,23 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/match_without_brace.nolos
+---
+(module
+  (fn f (params) (block (expr (error)) (expr (call Committed r)) (expr (error)) (let after int:1)))
+  (fn g (params) (block)))
+
+error[N0020]: expected `{`, found identifier `Committed`
+  --> match_without_brace.nolos:3:5
+  |
+3 |     Committed(r) => r
+  |     ^^^^^^^^^ expected `{` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found `=>`
+  --> match_without_brace.nolos:3:18
+  |
+3 |     Committed(r) => r
+  |                  ^^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

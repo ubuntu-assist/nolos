@@ -1,0 +1,9 @@
+session ussd S(180s, 182 chars) {
+  step ask 20s -> Pin
+}
+session ussd T(180s, 182 chars) {
+  step ask within -> Pin
+}
+session ussd U(180s, 182 chars) { let x = 1 }
+session ussd V(180s) {}
+flow ok() {}

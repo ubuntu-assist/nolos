@@ -1,0 +1,13 @@
+flow f(hold: Hold<XAF>, key: IdemKey) {
+  match MTN_MoMo::debit(hold, c.msisdn, key) {
+    Committed(r) =>
+    Aborted(why) => hold.void(why)
+    Unknown(p)   => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r)   =>
+      Timeout      => escalate(hold)
+    }
+  }
+  match s { Done(r) => r, Pending => }
+  let after = 1
+}

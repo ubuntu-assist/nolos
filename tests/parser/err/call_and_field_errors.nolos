@@ -1,0 +1,8 @@
+fn f() {
+  g(a b)
+  g(,)
+  g(a = )
+  x.(y)
+  x.5
+  let after = 1
+}

@@ -1,0 +1,54 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/call_and_field_errors.nolos
+---
+(module
+  (fn f
+    (params)
+    (block
+      (expr (call g a))
+      (expr (call g (error)))
+      (expr (call g (= a (error))))
+      (expr (error))
+      (expr (error))
+      (let after int:1))))
+
+error[N0020]: expected `)`, found identifier `b`
+  --> call_and_field_errors.nolos:2:7
+  |
+2 |   g(a b)
+  |       ^ expected `)` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found `,`
+  --> call_and_field_errors.nolos:3:5
+  |
+3 |   g(,)
+  |     ^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found `)`
+  --> call_and_field_errors.nolos:4:9
+  |
+4 |   g(a = )
+  |         ^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected a field or method name, found `(`
+  --> call_and_field_errors.nolos:5:5
+  |
+5 |   x.(y)
+  |     ^ expected a field or method name here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected a field or method name, found integer `5`
+  --> call_and_field_errors.nolos:6:5
+  |
+6 |   x.5
+  |     ^ expected a field or method name here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

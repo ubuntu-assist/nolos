@@ -7,6 +7,7 @@
 | Unit | `crates/*/src` | `cargo test` | Functions inside a phase |
 | Lexer golden | `tests/lexer/` | `insta` | `.nolos` → token stream |
 | Parser golden | `tests/parser/{ok,err}/` | `insta` | AST / diagnostics; never panics |
+| Docs examples | `crates/nolos-parser/tests/docs_examples.rs` | `insta` | `12-examples.md` blocks equal `examples/`; negative examples parse and cite registered codes |
 | UI (diagnostics) | `tests/ui/` | `insta` | One file per error code, rendered output |
 | Check pass | `tests/check/{pass,fail}/` | `insta` | Programs that must compile / must be rejected |
 | IR | `tests/ir/` | `insta` | Lowering output (`.kir`) + verifier |

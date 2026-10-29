@@ -1,0 +1,30 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/half_written_arms.nolos
+---
+(module
+  (fn f
+    (params)
+    (block
+      (tail
+        (match
+          (call MTN_MoMo::debit hold (field c msisdn) key)
+          (arm (variant Committed r) (error))
+          (arm (variant Aborted why) (method hold void why))
+          (arm (error) (escalate p)))))))
+
+error[N0022]: match arm has no body
+  --> half_written_arms.nolos:3:18
+  |
+3 |     Committed(r) =>
+  |                  ^^ nothing follows this `=>`
+  |
+  = help: write the arm's value after `=>`, e.g. `Committed(r) => hold.post(r)`; it may continue on the next line
+
+error[N0020]: expected `)`, found `=>`
+  --> half_written_arms.nolos:6:16
+  |
+6 |     Unknown(p) => escalate(p)
+  |                ^^ expected `)` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

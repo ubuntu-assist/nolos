@@ -1,0 +1,13 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/only_garbage.nolos
+---
+(module (error))
+
+error[N0010]: unexpected characters `$$$`
+  --> only_garbage.nolos:1:1
+  |
+1 | $$$ ))) ]]] }}} ,,, ::: => -> .. ..=
+  | ^^^ not valid Nolos syntax
+  |
+  = help: remove it

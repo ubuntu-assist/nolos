@@ -50,6 +50,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0016 | unescaped `}` in string | lexer |
 | N0020 | expected {expected}, found {found} | parser |
 | N0021 | comparison operators cannot be chained | parser |
+| N0022 | {construct} arm has no body | parser |
 | N0101 | use of moved value `{x}` | linearity |
 | N0102 | linear value `{x}` dropped / hold not resolved on some path | linearity / typestate |
 | N0103 | `{method}` not allowed: `{x}` is in state {state} | typestate |

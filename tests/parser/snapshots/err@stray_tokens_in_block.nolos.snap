@@ -1,0 +1,40 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/stray_tokens_in_block.nolos
+---
+(module
+  (fn f
+    (params)
+    (block
+      (let x int:1)
+      (expr (error))
+      (let y int:2)
+      (expr (error))
+      (expr (error))
+      (let z int:3)
+      (expr (error))
+      (tail done))))
+
+error[N0020]: expected an expression, found `)`
+  --> stray_tokens_in_block.nolos:2:13
+  |
+2 |   let x = 1 ) ] ,
+  |             ^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found `=>`
+  --> stray_tokens_in_block.nolos:4:3
+  |
+4 |   => let z = 3
+  |   ^^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found `;`
+  --> stray_tokens_in_block.nolos:5:5
+  |
+5 |   ; ; ;
+  |     ^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

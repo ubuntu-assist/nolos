@@ -1,0 +1,25 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/missing_brace_before_next_item.nolos
+---
+(module
+  (fn f (params) (block (let x int:1) (let y (+ x int:2))))
+  (fn g (params) (block (tail ok)))
+  (flow h (params) (block (expr (match a (arm (variant Committed r) r)))))
+  (fn i (@audit) (params) (block)))
+
+error[N0020]: expected `}`, found keyword `fn`
+  --> missing_brace_before_next_item.nolos:5:1
+  |
+5 | fn g() { ok }
+  | ^^ expected `}` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `}`, found `@`
+   --> missing_brace_before_next_item.nolos:10:1
+   |
+10 | @audit
+   | ^ expected `}` here
+   |
+   = help: check the syntax of this flow declaration in docs/02-grammar.md §3

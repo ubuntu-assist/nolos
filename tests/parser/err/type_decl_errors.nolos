@@ -1,0 +1,7 @@
+type = { a: Int }
+type A = { a String }
+type B = | X
+type C<> = X
+type D = { a: Int b: Int }
+type E = X(Int
+type Ok = { a: Int }

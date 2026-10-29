@@ -34,6 +34,20 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
   rule. Principle: the lexer's MSISDN rule must treat newlines exactly as the parser's §3.2
   does; mismatches are bugs. Enforced by the `newline_agreement` property test (512 cases
   in CI; it found the interpolation case before the fix; 200k cases pass).
+- Parser error recovery per §4: statement recovery also syncs on statement and item keywords;
+  an item keyword or `@` ends an unclosed block; blocks and arm lists with a missing `}` are
+  kept. `tests/parser/err/` now has 32 broken inputs. New `parser` fuzz target (also checks
+  every node span); 5 minutes locally ran 537k executions with no failures; added to CI.
+- N0022 "match arm has no body": `=>` followed by `}` or by a line that is itself an arm (it
+  has a top-level `=>`) is reported at the empty arm, and the next line is parsed as its own
+  arm instead of being taken as the body. A body on the line after `=>` stays valid.
+  Goldens: `err/arm_without_body.nolos`, `ok/arm_body_next_line.nolos`.
+- `docs_examples` test: every negative example in `12-examples.md` parses with no
+  diagnostics (AST snapshots `negative@N….snap`) and cites only registered codes; every
+  `## name.nolos` block equals `examples/name.nolos`. Mutation-checked: each check fails
+  when its input is broken.
+- Test harness: insta `glob!` tests in one binary hold a lock (insta's glob state is
+  process-wide, so parallel glob tests could blame failures on each other).
 - ADR-0017: the same rule for patterns: `()` is the unit pattern, `(p)` is grouping, tuple
   patterns have 2+ elements; variant payloads (`Committed(r)`) are not tuples.
 

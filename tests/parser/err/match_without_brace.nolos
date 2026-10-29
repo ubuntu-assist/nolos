@@ -1,0 +1,6 @@
+fn f() {
+  match x
+    Committed(r) => r
+  let after = 1
+}
+fn g() {}

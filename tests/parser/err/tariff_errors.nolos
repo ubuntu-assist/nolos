@@ -1,0 +1,11 @@
+tariff a: Amount<XAF,0> -> Amount<XAF,0> {
+  0 XAF ..= 100 XAF => 1.5% round
+}
+tariff b: Amount<XAF,0> -> Amount<XAF,0> {
+  0 XAF ..= 100 XAF 5 XAF
+}
+tariff c: Amount<XAF,0> {
+  0 XAF .. => 5 XAF
+}
+tariff d: Amount<XAF,0> -> Amount<XAF,0> { 100 => 5 XAF }
+flow ok() {}

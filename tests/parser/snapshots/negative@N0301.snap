@@ -1,0 +1,5 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn negative() {\nlet total = 5000 XAF + 10.00 USD\n\n}\n"
+---
+(module (fn negative (params) (block (let total (+ money:"5000 XAF" money:"10.00 USD")))))

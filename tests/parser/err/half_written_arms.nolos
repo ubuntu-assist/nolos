@@ -1,0 +1,8 @@
+fn f() {
+  match MTN_MoMo::debit(hold, c.msisdn, key) {
+    Committed(r) =>
+    Aborted(why) => hold.void(why)
+    Unknown(
+    Unknown(p) => escalate(p)
+  }
+}

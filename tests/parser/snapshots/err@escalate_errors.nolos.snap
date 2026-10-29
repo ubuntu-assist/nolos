@@ -1,0 +1,30 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/escalate_errors.nolos
+---
+(module
+  (fn f (params) (block (expr (error)) (expr (escalate (error))) (expr (error)) (let after int:1))))
+
+error[N0020]: expected `(`, found identifier `hold`
+  --> escalate_errors.nolos:2:12
+  |
+2 |   escalate hold
+  |            ^^^^ expected `(` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found `)`
+  --> escalate_errors.nolos:3:12
+  |
+3 |   escalate()
+  |            ^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `)`, found keyword `let`
+  --> escalate_errors.nolos:5:3
+  |
+5 |   let after = 1
+  |   ^^^ expected `)` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

@@ -7,6 +7,7 @@
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nolos_currency::CurrencyTable;
 use nolos_diagnostics::Diagnostic;
@@ -48,8 +49,18 @@ fn snapshot(prefix: &str, path: &Path) -> usize {
     count
 }
 
+/// insta's `glob!` keeps a process-wide stack of results, so two `glob!` tests running in
+/// parallel can blame a failure on the wrong test. Each one holds this lock.
+static GLOB_LOCK: Mutex<()> = Mutex::new(());
+
+fn glob_lock() -> MutexGuard<'static, ()> {
+    // A failed (panicked) test poisons the lock; the next test can still run.
+    GLOB_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[test]
 fn ok() {
+    let _lock = glob_lock();
     insta::glob!("../../../tests/parser/ok", "*.nolos", |path| {
         let count = snapshot("ok", path);
         assert_eq!(
@@ -63,6 +74,7 @@ fn ok() {
 
 #[test]
 fn err() {
+    let _lock = glob_lock();
     insta::glob!("../../../tests/parser/err", "*.nolos", |path| {
         let count = snapshot("err", path);
         assert!(count > 0, "{} should report a diagnostic", path.display());
@@ -72,6 +84,7 @@ fn err() {
 /// Every canonical example parses without diagnostics (M2 acceptance criterion).
 #[test]
 fn examples() {
+    let _lock = glob_lock();
     insta::glob!("../../../examples", "*.nolos", |path| {
         let count = snapshot("example", path);
         assert_eq!(

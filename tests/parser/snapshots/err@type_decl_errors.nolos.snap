@@ -1,0 +1,53 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/type_decl_errors.nolos
+---
+(module (error) (error) (error) (error) (error) (error) (type Ok (record (field a Int))))
+
+error[N0020]: expected a type name, found `=`
+  --> type_decl_errors.nolos:1:6
+  |
+1 | type = { a: Int }
+  |      ^ expected a type name here
+  |
+  = help: check the syntax of this type declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `:`, found identifier `String`
+  --> type_decl_errors.nolos:2:14
+  |
+2 | type A = { a String }
+  |              ^^^^^^ expected `:` here
+  |
+  = help: check the syntax of this type declaration in docs/02-grammar.md §3
+
+error[N0020]: expected a variant name or `{`, found `|`
+  --> type_decl_errors.nolos:3:10
+  |
+3 | type B = | X
+  |          ^ expected a variant name or `{` here
+  |
+  = help: check the syntax of this type declaration in docs/02-grammar.md §3
+
+error[N0020]: expected a generic parameter name, found `>`
+  --> type_decl_errors.nolos:4:8
+  |
+4 | type C<> = X
+  |        ^ expected a generic parameter name here
+  |
+  = help: check the syntax of this type declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `}`, found identifier `b`
+  --> type_decl_errors.nolos:5:19
+  |
+5 | type D = { a: Int b: Int }
+  |                   ^ expected `}` here
+  |
+  = help: check the syntax of this type declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `)`, found keyword `type`
+  --> type_decl_errors.nolos:7:1
+  |
+7 | type Ok = { a: Int }
+  | ^^^^ expected `)` here
+  |
+  = help: check the syntax of this type declaration in docs/02-grammar.md §3

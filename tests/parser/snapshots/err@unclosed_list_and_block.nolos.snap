@@ -2,7 +2,9 @@
 source: crates/nolos-parser/tests/golden.rs
 input_file: tests/parser/err/unclosed_list_and_block.nolos
 ---
-(module (fn f (params) (block (let y (error)) (let z int:3))) (error))
+(module
+  (fn f (params) (block (let y (error)) (let z int:3)))
+  (fn g (params) (block (expr (if a (block (expr b)))))))
 
 error[N0020]: expected `]`, found keyword `let`
   --> unclosed_list_and_block.nolos:3:3
