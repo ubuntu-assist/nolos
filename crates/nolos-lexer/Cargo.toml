@@ -1,0 +1,10 @@
+[package]
+name = "nolos-lexer"
+description = "Hand-written lexer: source text to token stream."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

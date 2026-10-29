@@ -1,0 +1,25 @@
+import rails::gsma
+import fx
+rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
+
+/// USD wallet (sender, in our ledger) → XAF mobile money (recipient).
+flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Outcome<()> {
+  let quote = fx::quote(USD -> XAF, valid = 60s)?      // Aborted propagates; Unknown can't
+
+  let src   = s.wallet.reserve(usd, expires = 5m)
+  let funds = src.capture()                            // Money<USD,2>, linear
+  let (xaf, dust) = convert(funds, quote, round = down)
+  fx_dust.credit(dust)                                 // leftover cents must go somewhere
+
+  let out = payout_pool.hold_funds(xaf, expires = 10m) // Hold<XAF>
+  match MTN_MoMo::credit(out, r, key) {
+    Committed(rc) => out.post(rc)
+    Aborted(why)  => out.void(why)                     // funds stay in payout_pool; refund flow handles it
+    Unknown(p)    => defer reconcile(p, every = 30s, until = out.expiry) {
+      Committed(rc) => out.post(rc)
+      Aborted(rc)   => out.void(rc)
+      Timeout       => escalate(out)
+    }
+  }
+  Committed(())
+}

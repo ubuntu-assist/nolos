@@ -1,0 +1,31 @@
+import rails::gsma
+rail Orange_Money : GsmaMM_v1_2 { idempotency = reject, timeout = 3s }
+
+tariff cash_out_fee: Amount<XAF,0> -> Amount<XAF,0> {
+  0 XAF ..= 5000 XAF     => 100 XAF
+  5001 XAF ..= 50000 XAF => 1.5% round up
+  50001 XAF ..           => 750 XAF
+}
+
+/// Customer pays an agent from their Orange Money wallet; agent gives cash.
+@audit
+flow cash_out(c: Customer, a: Agent, amt: Amount<XAF,0>, key: IdemKey) {
+  let fee  = cash_out_fee(amt)
+  let hold = c.wallet.reserve(amt + fee, expires = 90s)
+
+  match Orange_Money::debit(hold, c.msisdn, key) {
+    Committed(r) => settle(hold.post(r), a, amt)       // internal custody: post returns Money
+    Aborted(why) => hold.void(why)
+    Unknown(p)   => defer reconcile(p, every = 20s, until = hold.expiry) {
+      Committed(r) => settle(hold.post(r), a, amt)
+      Aborted(r)   => hold.void(r)
+      Timeout      => escalate(hold)
+    }
+  }
+}
+
+fn settle(funds: Money<XAF,0>, a: Agent, amt: Amount<XAF,0>) {
+  let (to_agent, commission) = split(funds, [amt])     // commission is the Remainder
+  a.float.credit(to_agent)
+  revenue.credit(commission)
+}

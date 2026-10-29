@@ -1,0 +1,17 @@
+[package]
+name = "nolos-diagnostics"
+description = "`Diagnostic` type, the `N####` code registry and rendering."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+codespan-reporting = "0.13.1"
+nolos-span = { version = "0.0.0", path = "../nolos-span" }
+
+[dev-dependencies]
+insta = "1.49.0"

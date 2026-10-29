@@ -1,0 +1,33 @@
+import rails::gsma
+rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject, timeout = 3s }
+
+session ussd PayMerchant(180s, 182 chars) {
+  step ask_code   within 20s -> MerchantCode
+  step ask_amount within 20s -> Amount<XAF,0>
+  step confirm    within 30s -> Pin
+  step execute    within 4s { pay(customer, merchant, amount, key) }
+}
+
+flow pay(c: Customer, m: Merchant, amt: Amount<XAF,0>, key: IdemKey) within 4s {
+  let fee  = amt.percent(1%, round = up)
+  let hold = c.wallet.reserve(amt + fee, expires = 120s)
+
+  match MTN_MoMo::debit(hold, c.msisdn, key) {
+    Committed(r) => {
+      pay_out(hold.post(r), m, amt)
+      sms(c.msisdn, "Paid {amt} to {m.name}")
+    }
+    Aborted(why) => hold.void(why)
+    Unknown(p)   => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => pay_out(hold.post(r), m, amt)
+      Aborted(r)   => hold.void(r)
+      Timeout      => escalate(hold)
+    }
+  }
+}
+
+fn pay_out(funds: Money<XAF,0>, m: Merchant, amt: Amount<XAF,0>) {
+  let (to_m, fee) = split(funds, [amt])
+  m.wallet.credit(to_m)
+  fees.credit(fee)
+}

@@ -1,0 +1,105 @@
+# 04 — Compiler Architecture
+
+## 1. Pipeline
+
+```
+ source (.nolos)
+   │  nolos-lexer      lexical analysis (DFA)          → Token stream
+   │  nolos-parser     syntax analysis (rec. descent)  → AST (+ error nodes)
+   │  nolos-resolve    name resolution                  → HIR
+   │  nolos-typeck     types, kinds, currency/scale     → typed HIR
+   │  nolos-mir        CFG construction                 → MIR
+   │  nolos-check      linearity, typestate, exhaustiveness, budgets, idempotency
+   │  nolos-ir         lowering MIR → Nolos IR (SSA, effects explicit) + IR verifier
+   │  nolos-opt        optimizations on IR
+   │  nolos-codegen-*  ts | kotlin | go                 → host source + runtime manifest
+   ▼
+ generated code + reconciliation state machines + audit schema
+```
+
+Rule: each stage depends only on earlier stages' crates. Backends depend only on `nolos-ir`.
+
+## 2. Cargo workspace
+
+```
+crates/
+├── nolos-span          FileId, Span, SourceMap
+├── nolos-diagnostics   Diagnostic, codes registry, rendering
+├── nolos-syntax        Token, TokenKind, AST definitions, pretty-printer
+├── nolos-lexer
+├── nolos-parser
+├── nolos-hir           HIR definitions, DefId, LocalId
+├── nolos-resolve
+├── nolos-types         Ty, Kind, currency table (ISO 4217), unification
+├── nolos-typeck
+├── nolos-mir           MIR + CFG builder
+├── nolos-check         dataflow framework + analyses (one module per guarantee)
+├── nolos-ir            Nolos IR, builder, verifier, textual format (.kir)
+├── nolos-opt           passes
+├── nolos-codegen-ts
+├── nolos-codegen-kotlin
+├── nolos-codegen-go
+├── nolos-rails         rail adapter schema loader + built-in adapters
+├── nolos-sim           fault-injection rail simulator (executes Nolos IR directly)
+├── nolos-driver        orchestrates the pipeline; salsa database (from M5)
+├── nolos-fmt           formatter
+├── nolos-lsp           language server
+└── nolos-cli           `nolos` binary
+```
+
+## 3. Core data structures
+
+- **Spans** everywhere; diagnostics reference spans only, never line/col.
+- **Arenas + IDs**: `AstId`, `HirId`, `LocalId`, `BlockId`, `ValueId`. No `Rc<RefCell<…>>`.
+- **Interning**: symbols (`Symbol(u32)`) and types (`TyId`) interned in a context.
+- **Error tolerance**: every phase has an `Error` variant (`Ty::Error`, `Expr::Error`) that
+  unifies with anything and suppresses cascaded diagnostics.
+
+## 4. Driver and incrementality
+
+- M1–M4: the driver is a plain function pipeline: `check(files) -> (Diagnostics, Option<Ir>)`.
+- M5: migrate to a `salsa` database. Queries:
+  `source_text(file)`, `tokens(file)`, `parse(file)`, `item_tree(file)`, `resolve(module)`,
+  `type_of(def)`, `mir(body)`, `check(body)`, `ir(module)`.
+- The LSP and CLI share the same database.
+
+## 5. CLI
+
+```
+nolos check  <files|dir>                          diagnostics only
+nolos build  <files|dir> --target ts|kotlin|go --out DIR
+nolos test   <files|dir> [--simulate faults]      run @test fns on nolos-sim
+nolos fmt    <files|dir> [--check]
+nolos explain N0102                               long-form docs for a code
+nolos ir     <file>                               dump Nolos IR (debug)
+nolos lsp                                         start language server (stdio)
+```
+
+Exit codes: 0 ok, 1 diagnostics with errors, 2 internal compiler error.
+
+## 6. Project file `nolos.toml`
+
+```toml
+[package]
+name = "wallet-core"
+version = "0.1.0"
+
+[build]
+targets = ["ts"]
+keywords = "en"          # or "fr"
+
+[ledger]
+backend = "postgres"     # postgres | tigerbeetle | formance
+latency = "50ms"
+
+[currencies]
+XAF = { scale = 0 }
+
+[rails]
+mtn = { path = "rails/mtn_momo.rail.nolos" }
+```
+
+## 7. Internal compiler errors
+
+Panics are caught at the driver boundary and reported as `ICE` with the phase name, the input
+file and a request to file a bug. CI fuzzing treats any ICE as a failure.

@@ -1,0 +1,107 @@
+# 11 — Roadmap and Milestones
+
+Work strictly in order. A milestone is done only when **all** acceptance criteria pass in CI.
+Tick boxes as you go. Each milestone should end with a short entry in `CHANGELOG.md`.
+
+---
+
+## M0 — Workspace skeleton (≈1 week)
+
+- [x] Cargo workspace with crates from `04-compiler-architecture.md` §2 (empty libs)
+- [x] `nolos-span`, `nolos-diagnostics` (Diagnostic type + rendering via codespan-reporting)
+- [x] `nolos-cli` with `check` subcommand stub reading files
+- [x] CI: fmt, clippy `-D warnings`, test
+- [x] `examples/` folder with all programs from `12-examples.md`
+
+**Accept:** `cargo test` green; `nolos check examples/p2p.nolos` prints "not implemented" with exit 2.
+
+## M1 — Lexer (≈2 weeks)
+
+- [ ] All tokens from `02-grammar.md` §2 incl. money, duration, percent, size, msisdn
+- [ ] String interpolation tokens
+- [ ] ISO 4217 table in `nolos-types` (currency + default scale)
+- [ ] N0010–N0013 diagnostics
+- [ ] Lexer golden tests for every example; fuzz target
+
+**Accept:** every example lexes without errors; `5000.5 XAF` → N0011; fuzz 5 min no panic.
+
+## M2 — Parser + AST + formal core (≈4 weeks)
+
+- [ ] Recursive-descent parser for the full grammar, with error recovery
+- [ ] AST pretty-printer (S-expr) for snapshots
+- [ ] N0020, N0021; parser never panics (fuzz)
+- [ ] `docs/formal/lambda-nolos.md`: core calculus + typing rules + conservation theorem sketch
+
+**Accept:** all examples parse to snapshots; 30 broken inputs in `tests/parser/err` produce
+sensible diagnostics and a full module.
+
+## M3 — Resolve + types + linearity → TypeScript MVP (≈8 weeks)
+
+- [ ] Name resolution → HIR (N0001–N0003, N0105)
+- [ ] Bidirectional type checker with currency/scale (N0301–N0306)
+- [ ] MIR/CFG builder
+- [ ] Dataflow framework in `nolos-check`
+- [ ] **Linearity (G1)**: N0101, N0102, N0104, N0106
+- [ ] **Exhaustiveness (G2)**: N0201–N0204
+- [ ] Nolos IR + lowering + verifier (linearity, outcome totality)
+- [ ] TypeScript backend for flows, match, rail calls, defers
+- [ ] `@nolos/runtime` (TS): Money, in-memory ledger, Postgres ledger, scheduler, journal
+- [ ] Adapters: `InternalLedger`, `GsmaMM_v1_2`
+
+**Accept:** `nolos build examples/p2p.nolos --target ts` produces code passing `tsc --strict`;
+bug-corpus items 1, 3, 5, 6, 9 rejected with the right codes.
+
+## M4 — Typestate + idempotency + simulator (≈6 weeks)
+
+- [ ] **Typestate (G3)** for Hold: N0102 (orphan), N0103
+- [ ] **Idempotency (G5)**: N0401–N0403; retry/lookup protocols in codegen
+- [ ] Adapters: `Mojaloop_FSPIOP_v1_1`, `Aggregator_Generic`
+- [ ] `nolos-sim` IR interpreter with the full fault vocabulary (`08-rails.md` §3)
+- [ ] `nolos test --simulate`; soundness property suite (10k cases)
+- [ ] Differential testing sim vs generated TS
+
+**Accept:** all examples pass all fault scenarios; soundness suite green; corpus items 2, 4, 10 rejected.
+
+## M5 — Sessions, budgets, tariffs, incrementality, LSP (≈6 weeks)
+
+- [ ] Effects + budgets (G4): N0601–N0605
+- [ ] Session declarations, screen-length checks
+- [ ] Tariffs: N0501, N0502
+- [ ] Migrate driver to `salsa`
+- [ ] `nolos-lsp`: diagnostics, hover (types + hold state), go-to-definition
+- [ ] `nolos fmt`
+- [ ] Localised keyword table (French)
+
+**Accept:** corpus items 7, 8 rejected; LSP shows diagnostics live in VS Code on all examples.
+
+## ★ Pilot gate (after M5)
+
+Run the USSD P2P + merchant-payment pilot (Cameroon, XAF) behind a feature flag. Measure
+reconciliation exceptions per 10k transactions vs the legacy implementation. **Go/no-go**:
+if Nolos does not reduce incidents, fall back to a TS linter + SDK (see ADR-0001).
+
+## M6 — Kotlin backend (≈4 weeks)
+
+- [ ] `nolos-codegen-kotlin`, `runtime/kotlin`, conformance suite parity
+
+## M7 — Go backend (≈4 weeks)
+
+- [ ] `nolos-codegen-go`, `runtime/go`, conformance suite parity
+
+## M8 — Offline allowances + WASM (≈8 weeks)
+
+- [ ] `Allowance<C>` typestate + escrow sum invariant (G6)
+- [ ] WASM target for the offline subset
+- [ ] Secure-element attestation hooks in runtime
+
+## M9 — Choreographies (≈8 weeks)
+
+- [ ] Global multi-party flow syntax `Payer -> Switch -> Payee`
+- [ ] Endpoint projection (G7), deadlock-freedom check
+
+## M10 — Hardening and release 1.0
+
+- [ ] External security audit; nightly soundness 1M / fuzz 1 h
+- [ ] Merkle/ZK journal export
+- [ ] Docs site, `nolos explain` for every code, package registry for adapters
+- [ ] 2–3 production adopters

@@ -1,0 +1,53 @@
+# 10 — Testing Strategy
+
+## 1. Test layers
+
+| Layer | Location | Tool | What |
+|---|---|---|---|
+| Unit | `crates/*/src` | `cargo test` | Functions inside a phase |
+| Lexer golden | `tests/lexer/` | `insta` | `.nolos` → token stream |
+| Parser golden | `tests/parser/{ok,err}/` | `insta` | AST / diagnostics; never panics |
+| UI (diagnostics) | `tests/ui/` | `insta` | One file per error code, rendered output |
+| Check pass | `tests/check/{pass,fail}/` | `insta` | Programs that must compile / must be rejected |
+| IR | `tests/ir/` | `insta` | Lowering output (`.kir`) + verifier |
+| Codegen golden | `tests/codegen/<target>/` | `insta` | Generated source snapshots |
+| Host compile | CI job | `tsc`, `kotlinc`, `go vet` | Generated code compiles cleanly |
+| Simulation | `tests/sim/` | `nolos test --simulate` | Fault scenarios per example |
+| Differential | `tests/diff/` | sim vs generated code | Identical ledger traces |
+| Soundness (property) | `tests/soundness/` | `proptest` | Random well-typed programs × random faults → invariants hold |
+| Fuzz | `fuzz/` | `cargo-fuzz` | Lexer, parser, IR parser, verifier: no panics |
+| Bug corpus | `tests/corpus/` | `nolos check` | Real incident patterns must be rejected |
+
+## 2. Bug corpus (validation of the product thesis)
+
+`tests/corpus/` holds 20–30 programs, each reproducing a real-world incident pattern, with a
+`README` line describing the incident (anonymised). Each must be **rejected** with the
+expected code. Seed list:
+
+1. Timeout treated as failure → customer refunded while MNO committed (N0202/N0201)
+2. Hold never released after aggregator webhook lost (N0102)
+3. Fee computed but never credited (N0102 on Remainder)
+4. Retry with new correlation ID → double debit (N0402)
+5. Currency mix USD/XAF in remittance (N0301)
+6. Float rounding on 1.5% fee (N0304 / N0303)
+7. USSD flow exceeding 180 s with 4 prompts + slow MNO (N0601)
+8. Confirmation screen too long for 182 chars (N0602)
+9. Reconcile job that silently gives up (N0204)
+10. Payroll split losing 1 XAF per employee to rounding (N0102 / N0110)
+
+The corpus doubles as the evidence table for pitches.
+
+## 3. Soundness generator
+
+`proptest` strategy generates small flows from a grammar of well-typed constructs
+(reserve/split/rail call/match/defer/credit) and random rail fault scripts. Invariants checked
+by `nolos-sim` (see `03-type-system.md` §9). Run 10k cases in CI, 1M nightly.
+
+## 4. CI pipeline
+
+```
+fmt → clippy → unit → golden → ui → check → ir+verifier → codegen → host-compile
+    → sim → diff → soundness(10k) → fuzz(5 min smoke) → examples compile
+```
+
+Nightly: soundness 1M, fuzz 1 h per target.

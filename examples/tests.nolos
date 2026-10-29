@@ -1,0 +1,9 @@
+@test
+fn cash_out_survives_late_success() {
+  let sim    = simulate(Orange_Money, [timeout, late_success(after = 75s)])
+  let before = sim.balance(test_customer)
+  cash_out(test_customer, test_agent, 5000 XAF, IdemKey::new())
+  sim.run_until_idle()
+  assert sim.balance(test_customer) == before - 5100 XAF   // charged once, not twice
+  assert ledger.balanced()
+}

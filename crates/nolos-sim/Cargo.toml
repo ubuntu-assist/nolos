@@ -1,0 +1,10 @@
+[package]
+name = "nolos-sim"
+description = "Fault-injection rail simulator that executes Nolos IR directly."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

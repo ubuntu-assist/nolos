@@ -1,0 +1,10 @@
+[package]
+name = "nolos-ir"
+description = "Nolos IR, builder, verifier and the textual `.kir` format."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

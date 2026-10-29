@@ -1,0 +1,9 @@
+flow prepare_offline(w: Wallet, d: Device) -> Allowance<XAF> {
+  w.grant_allowance(d, limit = 20000 XAF, valid = 48h)
+}
+
+flow offline_pay(al: Allowance<XAF>, m: Merchant, amt: Amount<XAF,0>) -> Allowance<XAF> {
+  let (spent, rest) = al.spend(amt)?     // spent: Money<XAF,0>; fails if amt > remaining
+  m.pending.queue(spent)                 // settled when either side reconnects
+  rest
+}

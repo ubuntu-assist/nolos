@@ -1,0 +1,10 @@
+[package]
+name = "nolos-parser"
+description = "Recursive-descent parser with error recovery: tokens to AST."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "nolos-cli"
+description = "The `nolos` command-line compiler."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nolos"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap = { version = "4.5.61", features = ["derive"] }
+nolos-span = { version = "0.0.0", path = "../nolos-span" }

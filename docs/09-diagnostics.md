@@ -1,0 +1,86 @@
+# 09 — Diagnostics
+
+## 1. Format
+
+```
+error[N0102]: Hold<XAF> `hold` may reach end of flow in state Reserved
+  --> flows/p2p.nolos:14:9
+   |
+ 9 |   let hold = from.reserve(amt, expires = 120s)
+   |       ---- hold created here
+...
+14 |       Timeout => notify_ops(hold.amount)
+   |       ^^^^^^^ on this path `hold` is never posted, voided or escalated
+   |
+   = path: Switch::transfer → Unknown → reconcile → Timeout
+   = help: add `escalate(hold)` to the Timeout arm
+```
+
+Every diagnostic has: severity, code, message, primary span + label, optional secondary
+spans, optional `path` note (for path-sensitive errors), and a `help`. `nolos explain N0102`
+prints the long-form entry from `docs/diagnostics/N0102.md`.
+
+## 2. Code ranges
+
+| Range | Phase |
+|---|---|
+| N00xx | Lexing, parsing, resolution |
+| N01xx | Linearity and typestate (G1, G3) |
+| N02xx | Outcome exhaustiveness (G2) |
+| N03xx | Types, currency, scale, money arithmetic |
+| N04xx | Idempotency (G5) |
+| N05xx | Tariffs |
+| N06xx | Effects, budgets, sessions (G4) |
+| N07xx | Control flow restrictions |
+| N09xx | Project / build / backend |
+
+## 3. Registry
+
+| Code | Message | Phase |
+|---|---|---|
+| N0001 | unknown name `{name}` | resolve |
+| N0002 | `{name}` is defined more than once | resolve |
+| N0003 | `{name}` is private to module `{m}` | resolve |
+| N0010 | unexpected character | lexer |
+| N0011 | money literal has more decimals than {cur} scale {s} | lexer |
+| N0012 | unknown currency code `{code}` | lexer |
+| N0013 | unterminated string | lexer |
+| N0020 | expected {expected}, found {found} | parser |
+| N0021 | comparison operators cannot be chained | parser |
+| N0101 | use of moved value `{x}` | linearity |
+| N0102 | linear value `{x}` dropped / hold not resolved on some path | linearity / typestate |
+| N0103 | `{method}` not allowed: `{x}` is in state {state} | typestate |
+| N0104 | `{x}` was moved into a defer block | linearity |
+| N0105 | shadowing live linear binding `{x}` | resolve |
+| N0106 | linear value moved inside loop | linearity |
+| N0110 | split sum could not be proven equal (runtime assertion inserted) | linearity (warning) |
+| N0201 | match on Outcome is not exhaustive: missing {variants} | exhaustiveness |
+| N0202 | `Unknown` must be handled explicitly, not by `_` | exhaustiveness |
+| N0203 | `?` cannot propagate `Unknown` | exhaustiveness |
+| N0204 | reconcile block must have arms Committed, Aborted, Timeout | exhaustiveness |
+| N0301 | currency mismatch: {a} vs {b} | typeck |
+| N0302 | scale mismatch: {a} vs {b} | typeck |
+| N0303 | a bare number is not money; write `{n} {cur}` | typeck |
+| N0304 | rounding mode required | typeck |
+| N0305 | subtraction may underflow; use `checked_sub` | typeck |
+| N0306 | money × money is not defined | typeck |
+| N0401 | `IdemKey::new()` is only allowed in tests | idempotency |
+| N0402 | idempotency key `{k}` used for two rail calls on one path | idempotency |
+| N0403 | rail call requires an idempotency key | idempotency |
+| N0501 | tariff ranges overlap | tariffs |
+| N0502 | tariff ranges leave a gap at {amount} | tariffs |
+| N0601 | session `{s}` worst case {t} exceeds budget {b} | budgets |
+| N0602 | screen text at step `{step}` may exceed {n} chars (max {m}) | budgets |
+| N0603 | effect `{e}` not allowed inside reconcile | effects |
+| N0604 | flow `{f}` worst case {t} exceeds deadline {d} | budgets |
+| N0605 | loop over list of unknown length in a deadline-bound flow | budgets |
+| N0701 | recursion is not allowed in Nolos | control flow |
+| N0901 | unsupported target `{t}` | driver |
+
+## 4. Rules for adding a code
+
+1. Pick the next free number in the right range.
+2. Add a row above and a long-form file `docs/diagnostics/N####.md` (why, bad example,
+   fixed example).
+3. Add `tests/ui/N####.nolos` with a snapshot of the rendered diagnostic.
+4. Never reuse or renumber a code.

@@ -1,0 +1,201 @@
+//! `Diagnostic` type, the `N####` code registry and rendering.
+//!
+//! Every diagnostic has a severity, a code, a message, a primary span with a label, optional
+//! secondary labels, optional notes, an optional `path` note for path-sensitive errors, and a
+//! help message (`docs/09-diagnostics.md` §1). Diagnostics reference [`Span`]s only; lines and
+//! columns are computed when rendering.
+//!
+//! ```text
+//! error[N0102]: Hold<XAF> `hold` may reach end of flow in state Reserved
+//!   --> flows/p2p.nolos:14:9
+//!    |
+//!  9 |   let hold = from.reserve(amt, expires = 120s)
+//!    |       ---- hold created here
+//! ...
+//! 14 |       Timeout => notify_ops(hold.amount)
+//!    |       ^^^^^^^ on this path `hold` is never posted, voided or escalated
+//!    |
+//!    = path: Switch::transfer → Unknown → reconcile → Timeout
+//!    = help: add `escalate(hold)` to the Timeout arm
+//! ```
+
+#![deny(unsafe_code)]
+
+mod render;
+
+use std::fmt;
+
+use nolos_span::Span;
+
+pub use render::RenderError;
+
+/// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and
+/// are never reused or renumbered. Valid codes are `0..=9999`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Code(u16);
+
+impl Code {
+    /// The code `N{number:04}`.
+    pub const fn new(number: u16) -> Self {
+        Self(number)
+    }
+
+    /// The numeric part of the code.
+    pub const fn number(self) -> u16 {
+        self.0
+    }
+}
+
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "N{:04}", self.0)
+    }
+}
+
+/// How serious a diagnostic is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Severity {
+    /// The program is rejected.
+    Error,
+    /// The program is accepted, but something deserves attention (e.g. N0110).
+    Warning,
+}
+
+/// A span with a short explanation, rendered under the source line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Label {
+    /// The source range the label points at.
+    pub span: Span,
+    /// The text printed next to the underline.
+    pub message: String,
+}
+
+impl Label {
+    /// Creates a label.
+    pub fn new(span: Span, message: impl Into<String>) -> Self {
+        Self {
+            span,
+            message: message.into(),
+        }
+    }
+}
+
+/// A compiler message about a source program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    /// Error or warning.
+    pub severity: Severity,
+    /// The registered `N####` code.
+    pub code: Code,
+    /// One-line summary, printed after `error[N####]:`.
+    pub message: String,
+    /// Where the problem is, underlined with `^`.
+    pub primary: Label,
+    /// Related locations, underlined with `-`.
+    pub secondary: Vec<Label>,
+    /// Free-form notes, printed as `= {note}`.
+    pub notes: Vec<String>,
+    /// For path-sensitive errors: the branch steps leading to the problem, printed as
+    /// `= path: a → b → c`. Empty when not applicable.
+    pub path: Vec<String>,
+    /// How to fix the problem, printed last as `= help: {help}`.
+    pub help: String,
+}
+
+impl Diagnostic {
+    /// Creates an error. A code, a primary label and a help message are mandatory.
+    pub fn error(
+        code: Code,
+        message: impl Into<String>,
+        primary: Label,
+        help: impl Into<String>,
+    ) -> Self {
+        Self::new(Severity::Error, code, message, primary, help)
+    }
+
+    /// Creates a warning. A code, a primary label and a help message are mandatory.
+    pub fn warning(
+        code: Code,
+        message: impl Into<String>,
+        primary: Label,
+        help: impl Into<String>,
+    ) -> Self {
+        Self::new(Severity::Warning, code, message, primary, help)
+    }
+
+    fn new(
+        severity: Severity,
+        code: Code,
+        message: impl Into<String>,
+        primary: Label,
+        help: impl Into<String>,
+    ) -> Self {
+        Self {
+            severity,
+            code,
+            message: message.into(),
+            primary,
+            secondary: Vec::new(),
+            notes: Vec::new(),
+            path: Vec::new(),
+            help: help.into(),
+        }
+    }
+
+    /// Adds a secondary label.
+    pub fn with_secondary(mut self, label: Label) -> Self {
+        self.secondary.push(label);
+        self
+    }
+
+    /// Adds a note.
+    pub fn with_note(mut self, note: impl Into<String>) -> Self {
+        self.notes.push(note.into());
+        self
+    }
+
+    /// Sets the path note: the sequence of steps leading to the problem.
+    pub fn with_path<S: Into<String>>(mut self, steps: impl IntoIterator<Item = S>) -> Self {
+        self.path = steps.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Whether this diagnostic rejects the program.
+    pub fn is_error(&self) -> bool {
+        self.severity == Severity::Error
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nolos_span::SourceMap;
+
+    #[test]
+    fn code_is_four_digits() {
+        assert_eq!(Code::new(102).to_string(), "N0102");
+        assert_eq!(Code::new(1).to_string(), "N0001");
+        assert_eq!(Code::new(9999).to_string(), "N9999");
+    }
+
+    #[test]
+    fn builder_collects_everything() {
+        let mut map = SourceMap::new();
+        let f = map.add("a.nolos", "let x = 1").unwrap();
+        let d = Diagnostic::warning(
+            Code::new(110),
+            "split sum could not be proven equal",
+            Label::new(Span::new(f, 0, 3), "here"),
+            "use literal parts",
+        )
+        .with_secondary(Label::new(Span::new(f, 4, 5), "x"))
+        .with_note("a runtime assertion was inserted")
+        .with_path(["a", "b"]);
+
+        assert!(!d.is_error());
+        assert_eq!(d.secondary.len(), 1);
+        assert_eq!(d.notes, ["a runtime assertion was inserted"]);
+        assert_eq!(d.path, ["a", "b"]);
+        assert_eq!(d.help, "use literal parts");
+    }
+}

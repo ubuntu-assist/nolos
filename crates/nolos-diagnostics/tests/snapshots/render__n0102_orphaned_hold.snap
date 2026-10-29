@@ -1,0 +1,15 @@
+---
+source: crates/nolos-diagnostics/tests/render.rs
+expression: diag.render(&map).unwrap()
+---
+error[N0102]: Hold<XAF> `hold` may reach end of flow in state Reserved
+   --> flows/p2p.nolos:14:7
+   |
+ 9 |   let hold = from.reserve(amt, expires = 120s)
+   |       ---- hold created here
+   .
+14 |       Timeout => notify_ops(hold.amount)
+   |       ^^^^^^^ on this path `hold` is never posted, voided or escalated
+   |
+   = path: Switch::transfer → Unknown → reconcile → Timeout
+   = help: add `escalate(hold)` to the Timeout arm

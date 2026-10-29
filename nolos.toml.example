@@ -1,0 +1,17 @@
+[package]
+name = "wallet-core"
+version = "0.1.0"
+
+[build]
+targets = ["ts"]
+keywords = "en"          # or "fr"
+
+[ledger]
+backend = "postgres"     # postgres | tigerbeetle | formance
+latency = "50ms"
+
+[currencies]
+XAF = { scale = 0 }
+
+[rails]
+mtn = { path = "rails/mtn_momo.rail.nolos" }

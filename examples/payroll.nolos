@@ -1,0 +1,25 @@
+import rails::gsma
+rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
+
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
+
+flow payroll(company: Wallet, staff: [Employee], batch: IdemKey) {
+  let total = sum(staff.map(e -> e.salary))
+  let pool  = company.reserve(total, expires = 2h)
+  let parts = pool.split_by(staff, e -> e.salary)   // Σ parts == total, checked
+  for (e, part) in parts {
+    pay_one(e, part, batch.derive(e.id))
+  }
+}
+
+fn pay_one(e: Employee, part: Hold<XAF>, key: IdemKey) {
+  match MTN_MoMo::credit(part, e.msisdn, key) {
+    Committed(r) => part.post(r)
+    Aborted(why) => part.void(why)                   // salary returns to the company wallet
+    Unknown(p)   => defer reconcile(p, every = 1m, until = part.expiry) {
+      Committed(r) => part.post(r)
+      Aborted(r)   => part.void(r)
+      Timeout      => escalate(part)
+    }
+  }
+}
