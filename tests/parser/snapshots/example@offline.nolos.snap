@@ -1,0 +1,16 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: examples/offline.nolos
+---
+(module
+  (flow prepare_offline
+    (params (param w Wallet) (param d Device))
+    (-> (Allowance XAF))
+    (block (tail (method w grant_allowance d (= limit money:"20000 XAF") (= valid duration:48h)))))
+  (flow offline_pay
+    (params (param al (Allowance XAF)) (param m Merchant) (param amt (Amount XAF int:0)))
+    (-> (Allowance XAF))
+    (block
+      (let (tuple spent rest) (? (method al spend amt)))
+      (expr (method (field m pending) queue spent))
+      (tail rest))))

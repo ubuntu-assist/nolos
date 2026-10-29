@@ -49,6 +49,8 @@ pub mod codes {
     pub const N0016: Code = Code::new(16);
     /// Expected one construct, found another.
     pub const N0020: Code = Code::new(20);
+    /// Chained comparison operators.
+    pub const N0021: Code = Code::new(21);
     /// `assert` outside a `@test` function.
     pub const N0702: Code = Code::new(702);
 }

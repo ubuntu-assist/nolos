@@ -1,0 +1,21 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/newlines.nolos
+---
+(module
+  (fn newlines
+    (doc)
+    (params)
+    (block
+      (let a (+ int:1 int:2))
+      (let b (call f x y))
+      (expr foo)
+      (expr bar)
+      (expr baz)
+      (expr (- qux))
+      (let c (method (field a b) c))
+      (let d (&& x y))
+      (expr money:"5000 XAF")
+      (expr msisdn:+237670000000)
+      (let e (+ fee int:12345678))
+      (tail (if a (block (tail b)) (block (tail c)))))))

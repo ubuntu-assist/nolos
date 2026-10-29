@@ -1,0 +1,14 @@
+fn args() {
+  from.reserve(amt, expires = 120s)
+  convert(funds, quote, round = down)
+  amt.percent(1%, round = up)
+  w.grant_allowance(d, limit = 20000 XAF, valid = 48h)
+  a == b
+  f(x == y, flag = a == b)
+  staff.map(e -> e.salary)
+  sum(staff.map(e -> e.salary * 2))
+  f(
+    a,
+    b = 2,
+  )
+}

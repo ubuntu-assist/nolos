@@ -1,0 +1,12 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/expr_if.nolos
+---
+(module
+  (fn ifs
+    (params)
+    (block
+      (expr (if a (block (tail b))))
+      (expr (if a (block (tail b)) (block (tail c))))
+      (expr (if (> a int:0) (block (tail b)) (if (< a int:0) (block (tail c)) (block (tail d)))))
+      (let v (if ok (block (tail int:1)) (block (tail int:2)))))))

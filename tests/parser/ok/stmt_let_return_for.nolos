@@ -1,0 +1,18 @@
+fn statements(xs: [Int]) -> Int {
+  let a = 1
+  let b: Amount<XAF,0> = 5000 XAF;
+  let (to_agent, commission) = split(funds, [amt])
+  let ((x, y), _, z) = triple
+  for (e, part) in parts {
+    pay_one(e, part, batch.derive(e.id))
+  }
+  for x in xs { log(x); }
+  return
+}
+
+fn returns() {
+  if done { return }
+  return 42;
+}
+
+fn tail_value() -> Int { a; b }

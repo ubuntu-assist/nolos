@@ -1,0 +1,27 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/bad_interpolation.nolos
+---
+(module
+  (fn f
+    (params)
+    (block
+      (expr (call sms to (str "Paid " (interp amt) " to " (interp (field m name)))))
+      (expr (call sms to (str "Empty " (interp (error)) " here")))
+      (let after int:1))))
+
+error[N0020]: expected `}` to close the interpolation, found identifier `fee`
+  --> bad_interpolation.nolos:2:22
+  |
+2 |   sms(to, "Paid {amt fee} to {m.name}")
+  |                      ^^^ expected `}` to close the interpolation here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found `}`
+  --> bad_interpolation.nolos:3:19
+  |
+3 |   sms(to, "Empty {} here")
+  |                   ^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

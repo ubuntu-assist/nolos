@@ -1,0 +1,13 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/chained_comparison.nolos
+---
+(module (fn f (params) (block (let ok (< (< a b) c)) (let fine (&& (< a b) (< b c))))))
+
+error[N0021]: comparison operators cannot be chained
+  --> chained_comparison.nolos:2:18
+  |
+2 |   let ok = a < b < c
+  |                  ^ second comparison
+  |
+  = help: compare twice and combine with `&&`, e.g. `a < b && b < c`

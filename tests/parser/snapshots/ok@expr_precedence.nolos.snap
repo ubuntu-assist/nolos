@@ -1,0 +1,16 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/expr_precedence.nolos
+---
+(module
+  (fn precedence
+    (params)
+    (block
+      (expr (- (+ int:1 (* int:2 int:3)) (/ int:4 int:2)))
+      (expr (|| a (&& b (== c d))))
+      (expr (< (+ a b) (* c d)))
+      (expr (&& (! done) (> (- x) int:0)))
+      (expr (* (- (+ a b)) c))
+      (expr (* (+ a b) c))
+      (expr (- (- a b) c))
+      (tail (|| (== (+ amt fee) total) ok)))))

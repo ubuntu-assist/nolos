@@ -1,0 +1,25 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/expr_literals_collections.nolos
+---
+(module
+  (fn literals
+    (params)
+    (block
+      (expr int:42)
+      (expr dec:12.50)
+      (expr pct:1.5%)
+      (expr duration:30s)
+      (expr money:"5000 XAF")
+      (expr msisdn:+237670000000)
+      (expr bool:true)
+      (expr bool:false)
+      (expr (tuple))
+      (expr a)
+      (expr (tuple a b))
+      (expr (tuple a (tuple b c) (list)))
+      (expr (list int:1 int:2 int:3))
+      (expr (list))
+      (expr (list int:1 int:2))
+      (expr (call Committed (tuple)))
+      (tail (block (let x int:1) (tail x))))))

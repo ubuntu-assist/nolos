@@ -1,0 +1,4 @@
+fn f() {
+  let ok = a < b < c
+  let fine = a < b && b < c
+}

@@ -1,0 +1,18 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/expr_postfix.nolos
+---
+(module
+  (fn postfix
+    (params)
+    (block
+      (expr (call f))
+      (expr (call f a b))
+      (expr (call MTN_MoMo::debit hold (field c msisdn) key))
+      (expr (method hold post r))
+      (expr (field hold expiry))
+      (expr (method (field c wallet) reserve (+ amt fee)))
+      (expr (? (call fx::quote USD XAF (= valid duration:60s))))
+      (expr (field (? (method al spend amt)) rest))
+      (expr (call (call f a) b))
+      (let total (method (method staff map (lambda e (field e salary))) sum)))))

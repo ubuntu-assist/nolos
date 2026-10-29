@@ -10,10 +10,10 @@ input_file: tests/parser/ok/flow.nolos
       (param to Msisdn)
       (param amt (Amount XAF int:0))
       (param key IdemKey))
-    (block))
+    (block (let hold (method from reserve amt (= expires duration:120s)))))
   (flow remit
     (params (param s Sender) (param usd (Amount USD int:2)))
     (-> (Outcome Receipt))
     (within duration:4s)
-    (block))
+    (block (tail (block (expr nested) (tail (block (tail braces)))))))
   (flow empty (params) (block)))

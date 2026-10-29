@@ -1,0 +1,21 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/expr_match.nolos
+---
+(module
+  (fn matches
+    (params)
+    (block
+      (expr
+        (match
+          (call MTN_MoMo::debit hold (field c msisdn) key)
+          (arm (variant Committed r) (call settle (method hold post r) a amt))
+          (arm (variant Aborted why) (method hold void why))
+          (arm (variant Unknown p) (escalate p))))
+      (expr (match s (arm (variant Status::Done r) r) (arm (variant Pending) int:0) (arm _ int:1)))
+      (tail
+        (match pair
+          (arm (tuple a b) (block (tail (+ a b))))
+          (arm (tuple) int:0)
+          (arm x x)
+          (arm (variant Committed (tuple)) ok))))))

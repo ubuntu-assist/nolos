@@ -1,0 +1,28 @@
+/// §3.2: a line break ends a statement once the expression is complete.
+fn newlines() {
+  let a = 1 +
+    2
+  let b = f(
+    x,
+    y
+  )
+  foo
+  (bar)
+  baz
+  -qux
+  let c = a
+    .b
+    .c()
+  let d = x &&
+    y
+  5000 XAF
+  +237670000000
+  let e = (fee
+    +12345678)
+  if a {
+    b
+  }
+  else {
+    c
+  }
+}

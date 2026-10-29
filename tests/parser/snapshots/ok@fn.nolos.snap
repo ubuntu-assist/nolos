@@ -5,6 +5,9 @@ input_file: tests/parser/ok/fn.nolos
 (module
   (fn settle
     (params (param funds (Money XAF int:0)) (param a Agent) (param amt (Amount XAF int:0)))
-    (block))
-  (fn total (params (param xs (list (Amount XAF int:0)))) (-> (Amount XAF int:0)) (block))
+    (block (tail (method (field a float) credit funds))))
+  (fn total
+    (params (param xs (list (Amount XAF int:0))))
+    (-> (Amount XAF int:0))
+    (block (tail (call sum xs))))
   (fn noop (params) (block)))

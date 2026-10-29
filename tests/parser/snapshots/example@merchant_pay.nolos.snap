@@ -1,0 +1,48 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: examples/merchant_pay.nolos
+---
+(module
+  (import rails::gsma)
+  (rail MTN_MoMo GsmaMM_v1_2 (opt idempotency reject) (opt timeout duration:3s))
+  (session ussd PayMerchant duration:180s size:"182 chars"
+    (step ask_code duration:20s (-> MerchantCode))
+    (step ask_amount duration:20s (-> (Amount XAF int:0)))
+    (step confirm duration:30s (-> Pin))
+    (step execute duration:4s (block (tail (call pay customer merchant amount key)))))
+  (flow pay
+    (params
+      (param c Customer)
+      (param m Merchant)
+      (param amt (Amount XAF int:0))
+      (param key IdemKey))
+    (within duration:4s)
+    (block
+      (let fee (method amt percent pct:1% (= round up)))
+      (let hold (method (field c wallet) reserve (+ amt fee) (= expires duration:120s)))
+      (tail
+        (match
+          (call MTN_MoMo::debit hold (field c msisdn) key)
+          (arm
+            (variant Committed r)
+            (block
+              (expr (call pay_out (method hold post r) m amt))
+              (tail
+                (call sms
+                  (field c msisdn)
+                  (str "Paid " (interp amt) " to " (interp (field m name)))))))
+          (arm (variant Aborted why) (method hold void why))
+          (arm
+            (variant Unknown p)
+            (defer p
+              (= every duration:30s)
+              (= until (field hold expiry))
+              (arm (variant Committed r) (call pay_out (method hold post r) m amt))
+              (arm (variant Aborted r) (method hold void r))
+              (arm (variant Timeout) (escalate hold))))))))
+  (fn pay_out
+    (params (param funds (Money XAF int:0)) (param m Merchant) (param amt (Amount XAF int:0)))
+    (block
+      (let (tuple to_m fee) (call split funds (list amt)))
+      (expr (method (field m wallet) credit to_m))
+      (tail (method fees credit fee)))))

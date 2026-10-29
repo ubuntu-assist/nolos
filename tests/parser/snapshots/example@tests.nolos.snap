@@ -1,0 +1,16 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: examples/tests.nolos
+---
+(module
+  (fn cash_out_survives_late_success
+    (@test)
+    (params)
+    (block
+      (let sim
+        (call simulate Orange_Money (list timeout (call late_success (= after duration:75s)))))
+      (let before (method sim balance test_customer))
+      (expr (call cash_out test_customer test_agent money:"5000 XAF" (call IdemKey::new)))
+      (expr (method sim run_until_idle))
+      (expr (call assert (== (+ (method sim balance test_customer) money:"5100 XAF") before)))
+      (tail (call assert (method ledger balanced))))))

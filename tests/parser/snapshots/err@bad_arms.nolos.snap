@@ -1,0 +1,39 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/bad_arms.nolos
+---
+(module
+  (fn f
+    (params)
+    (block
+      (expr
+        (match x
+          (arm (variant Aborted why) (method hold void why))
+          (arm (error) nothing)
+          (arm (variant Unknown p) (escalate p))))
+      (tail (error))))
+  (fn after (params) (block)))
+
+error[N0020]: expected `=>`, found identifier `hold`
+  --> bad_arms.nolos:3:18
+  |
+3 |     Committed(r) hold.post(r)
+  |                  ^^^^ expected `=>` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected a pattern, found `=>`
+  --> bad_arms.nolos:5:5
+  |
+5 |     => nothing
+  |     ^^ expected a pattern here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an argument name, found duration `30s`
+  --> bad_arms.nolos:8:22
+  |
+8 |   defer reconcile(p, 30s) { Timeout => escalate(h) }
+  |                      ^^^ expected an argument name here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

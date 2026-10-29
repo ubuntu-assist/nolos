@@ -1,0 +1,14 @@
+fn postfix() {
+  f()
+  f(a, b,)
+  MTN_MoMo::debit(hold, c.msisdn, key)
+  hold.post(r)
+  hold.expiry
+  c.wallet.reserve(amt + fee)
+  fx::quote(USD, XAF, valid = 60s)?
+  al.spend(amt)?.rest
+  f(a)(b)
+  let total = staff
+    .map(e -> e.salary)
+    .sum()
+}

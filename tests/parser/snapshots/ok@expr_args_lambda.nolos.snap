@@ -1,0 +1,17 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/expr_args_lambda.nolos
+---
+(module
+  (fn args
+    (params)
+    (block
+      (expr (method from reserve amt (= expires duration:120s)))
+      (expr (call convert funds quote (= round down)))
+      (expr (method amt percent pct:1% (= round up)))
+      (expr (method w grant_allowance d (= limit money:"20000 XAF") (= valid duration:48h)))
+      (expr (== a b))
+      (expr (call f (== x y) (= flag (== a b))))
+      (expr (method staff map (lambda e (field e salary))))
+      (expr (call sum (method staff map (lambda e (* (field e salary) int:2)))))
+      (tail (call f a (= b int:2))))))

@@ -1,0 +1,15 @@
+flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF,0>, key: IdemKey) {
+  let hold = from.reserve(amt, expires = 120s)
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p)   => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r)   => hold.void(r)
+      Timeout      => escalate(hold)
+    }
+  }
+  defer reconcile(probe) {
+    Timeout => escalate(hold),
+  }
+}

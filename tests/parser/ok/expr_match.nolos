@@ -1,0 +1,16 @@
+fn matches() {
+  match MTN_MoMo::debit(hold, c.msisdn, key) {
+    Committed(r) => settle(hold.post(r), a, amt)
+    Aborted(why) => hold.void(why)
+    Unknown(p)   => escalate(p)
+  }
+  match s { Status::Done(r) => r, Pending => 0, _ => 1 }
+  match pair {
+    (a, b) => {
+      a + b
+    }
+    () => 0
+    (x) => x
+    Committed(()) => ok
+  }
+}

@@ -42,6 +42,7 @@ pub fn lex(file: FileId, src: &str, currencies: &CurrencyTable) -> Lexed {
         currencies,
         pos: 0,
         newline: false,
+        bracket_depth: 0,
         error_start: None,
         modes: Vec::new(),
         out: Lexed::default(),
@@ -57,6 +58,9 @@ struct Lexer<'s> {
     pos: usize,
     /// Whether a `\n` was skipped since the last token.
     newline: bool,
+    /// Unclosed `(` and `[` (braces, including interpolation braces, do not count). Inside
+    /// brackets a line break does not end an expression, so ADR-0018 does not apply there.
+    bracket_depth: u32,
     /// Start of the current run of invalid characters, if any.
     error_start: Option<usize>,
     /// Open strings and interpolations, innermost last. Empty at the top level.
@@ -113,7 +117,7 @@ impl Lexer<'_> {
                     self.flush_error();
                     self.interp_brace(b, start);
                 }
-                b'+' if !self.prev_ends_expression() && self.msisdn_len().is_some() => {
+                b'+' if self.starts_msisdn() => {
                     self.flush_error();
                     self.pos += self.msisdn_len().unwrap_or(1);
                     self.push(TokenKind::Msisdn, start);
@@ -123,6 +127,13 @@ impl Lexer<'_> {
                         self.flush_error();
                         self.pos += len;
                         self.push(TokenKind::Punct(p), start);
+                        match p {
+                            P::LParen | P::LBracket => self.bracket_depth += 1,
+                            P::RParen | P::RBracket => {
+                                self.bracket_depth = self.bracket_depth.saturating_sub(1);
+                            }
+                            _ => {}
+                        }
                     }
                     None => self.invalid_char(),
                 },
@@ -298,6 +309,15 @@ impl Lexer<'_> {
             return;
         }
         self.push(TokenKind::Money, start);
+    }
+
+    /// Whether the `+` at the cursor starts an MSISDN: `+` and 8 to 15 digits, where either
+    /// the previous token cannot end an expression (ADR-0013), or a line break precedes the
+    /// `+` outside any `(` or `[` (ADR-0018). In the second case §3.2 has already ended the
+    /// previous statement, so `+` cannot be an addition.
+    fn starts_msisdn(&self) -> bool {
+        let new_statement = self.newline && self.bracket_depth == 0;
+        (new_statement || !self.prev_ends_expression()) && self.msisdn_len().is_some()
     }
 
     /// Whether the previous token can end an expression: an identifier, a literal, `)`, `]`,

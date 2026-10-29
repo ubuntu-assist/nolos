@@ -18,6 +18,17 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
 - ADR-0016: `()` is the unit type and value, `(x)` is grouping, tuples have 2+ elements (types
   and expressions). `Outcome<()>` parses; all examples parse at item level with no
   diagnostics.
+- Parser: statements (`let`, `return`, `for`, expression statements, block tails), patterns,
+  and expressions with the §3.1 precedence (non-chaining comparisons, N0021), postfix calls,
+  methods, fields and `?`, named arguments, lambdas, `if`/`else if`, `match`,
+  `defer reconcile`, `escalate`, tuples, lists, unit and grouping, and string interpolation.
+  The §3.2 newline rule decides where expressions end. Statement-level error recovery resumes
+  on the next line. All seven examples parse with no diagnostics (snapshots in
+  `tests/parser/snapshots/example@*.snap`).
+- ADR-0018: `+` + 8–15 digits at the start of a line is an MSISDN outside `(`/`[` (the lexer
+  tracks bracket depth); inside brackets ADR-0013 rule 5 still makes it an addition.
+- ADR-0017: the same rule for patterns: `()` is the unit pattern, `(p)` is grouping, tuple
+  patterns have 2+ elements; variant payloads (`Committed(r)`) are not tuples.
 
 ## M1 — Lexer (2026-10-29)
 - Hand-written lexer (`nolos-lexer`) for every token in `02-grammar.md` §2: whitespace,

@@ -1,0 +1,5 @@
+fn f() {
+  sms(to, "Paid {amt fee} to {m.name}")
+  sms(to, "Empty {} here")
+  let after = 1
+}

@@ -1,0 +1,8 @@
+fn strings() {
+  sms(c.msisdn, "Paid {amt} to {m.name}")
+  "nested {f("inner {x}")} done"
+  "escapes \n \{literal\} caf\u{E9}"
+  "math {a + b * 2}"
+  "{if ok { "yes" } else { "no" }}"
+  ""
+}

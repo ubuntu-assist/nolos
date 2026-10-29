@@ -713,7 +713,8 @@ pub enum PatternKind {
     Bind(Name),
     /// `_`.
     Wild,
-    /// `(a, b)`.
+    /// `(a, b, …)` with 2 or more elements, or `()` (empty) for the unit pattern. `(p)` is
+    /// grouping and has no node (ADR-0017).
     Tuple(Vec<PatId>),
     /// `Committed(r)`, `Timeout`, `Status::Done(x)`.
     Variant {

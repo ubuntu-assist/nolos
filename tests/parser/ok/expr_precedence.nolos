@@ -1,0 +1,10 @@
+fn precedence() {
+  1 + 2 * 3 - 4 / 2
+  a || b && c == d
+  a + b < c * d
+  !done && -x > 0
+  -(a + b) * c
+  (a + b) * c
+  a - b - c
+  amt + fee == total || ok
+}

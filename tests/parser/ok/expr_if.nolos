@@ -1,0 +1,14 @@
+fn ifs() {
+  if a { b }
+  if a { b } else { c }
+  if a > 0 {
+    b
+  }
+  else if a < 0 {
+    c
+  }
+  else {
+    d
+  }
+  let v = if ok { 1 } else { 2 }
+}

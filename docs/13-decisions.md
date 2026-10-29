@@ -92,7 +92,7 @@ a `&CurrencyTable` parameter. `nolos-types` re-exports the crate as `nolos_types
 table the type checker uses, because both receive it from the driver.
 
 ## ADR-0013 — Lexing rules for unit-suffixed literals
-**Status:** Accepted
+**Status:** Accepted; rule 5 amended by ADR-0018
 **Context:** `02-grammar.md` §2.5 leaves three gaps. (1) `MONEY = number WS+ CURRENCY` and
 `SIZE = INT WS? "chars"` allow a newline before the unit, so `let n = 5` followed by a line
 starting `MTN::debit(…)` would lex as the money literal `5 MTN`. (2) Money is "recognised when
@@ -198,7 +198,7 @@ escalate within true false`. The lexer, its goldens and the AST change: `Defer` 
 translate the prelude names; that would need prelude aliases.
 
 ## ADR-0016 — Unit, grouping and tuples in types and expressions
-**Status:** Accepted
+**Status:** Accepted; extended to patterns by ADR-0017
 **Context:** `02-grammar.md` §3 wrote both tuple rules as `"(" x { "," x } ")"`. That
 requires at least one element, so the unit type `()` (used by `Outcome<()>` in
 `remittance.nolos`) and the unit value `Committed(())` could not be written. It also made
@@ -213,6 +213,41 @@ The AST represents unit as `Tuple([])`; grouping produces no node.
 **Consequences:** `Outcome<()>` and `Committed(())` parse. Patterns are unchanged: `(p)` is
 still a one-element tuple pattern and there is no `()` pattern. They could follow the same
 rule in a later ADR.
+
+## ADR-0017 — Unit, grouping and tuples in patterns (extends ADR-0016)
+**Status:** Accepted
+**Context:** ADR-0016 settled `()`, `(x)` and tuples for types and expressions but left patterns
+as before: `(p)` was a one-element tuple pattern and there was no `()` pattern. Patterns should
+mirror the values they match.
+**Decision:** In `pattern`:
+- `()` is the unit pattern; it matches the unit value.
+- `(p)` is grouping: exactly the inner pattern. There are no 1-tuple patterns.
+- A tuple pattern has 2 or more elements: `(a, b)`, `(to_agent, commission)`.
+
+A variant's payload in parentheses (`Committed(r)`, `Failed(why, code)`) is not a tuple. It
+keeps 1 or more sub-patterns, so `Committed(())` is the variant `Committed` with a unit
+payload.
+**Guarantees affected:** none.
+**Consequences:** Types, expressions and patterns now share one rule for parentheses. The AST
+represents the unit pattern as `Tuple([])`; grouping produces no node.
+
+## ADR-0018 — An MSISDN may start a line (amends ADR-0013 rule 5)
+**Status:** Accepted
+**Context:** ADR-0013 rule 5 makes `+` an addition after any token that can end an expression,
+even across a line break. Under §3.2 that line break has already ended the statement, so a
+line starting with a phone number after a complete expression (`5000 XAF`, then
+`+237670000000` on the next line) lexed as `+` at the start of a statement, a syntax error.
+**Decision:** `+` followed by 8–15 digits is an MSISDN when either:
+1. the previous token cannot end an expression (ADR-0013 rule 5, unchanged), or
+2. a line break precedes the `+` **and** the lexer is not inside `(` or `[`.
+
+The lexer tracks the depth of unclosed `(` and `[`. Braces, including string interpolation
+braces, do not count. Inside brackets, newlines do not end statements (§3.2), so rule 5 alone
+applies there: `(fee` followed by a line starting `+12345678)` is an addition.
+**Guarantees affected:** none.
+**Consequences:** The lexer and the parser agree on where a line break ends a statement.
+Inside a `{ }` block nested in brackets (`f({` … newline … `+237…`), the `+` is still an
+addition, because bracket depth counts only `(` and `[`.
 
 ## Open questions
 

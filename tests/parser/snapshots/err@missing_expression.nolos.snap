@@ -1,0 +1,23 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/missing_expression.nolos
+---
+(module
+  (fn f (params) (block (let x (error)) (let y int:2) (let z (tuple int:1 (error))) (tail w)))
+  (fn g (params) (block)))
+
+error[N0020]: expected an expression, found keyword `let`
+  --> missing_expression.nolos:3:3
+  |
+3 |   let y = 2
+  |   ^^^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found `)`
+  --> missing_expression.nolos:4:15
+  |
+4 |   let z = (1, )
+  |               ^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

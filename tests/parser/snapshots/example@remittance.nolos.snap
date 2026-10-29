@@ -1,0 +1,33 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: examples/remittance.nolos
+---
+(module
+  (import rails::gsma)
+  (import fx)
+  (rail MTN_MoMo GsmaMM_v1_2 (opt idempotency reject))
+  (flow remit
+    (doc)
+    (params (param s Sender) (param r Msisdn) (param usd (Amount USD int:2)) (param key IdemKey))
+    (-> (Outcome (tuple)))
+    (block
+      (let quote (? (call fx::quote USD XAF (= valid duration:60s))))
+      (let src (method (field s wallet) reserve usd (= expires duration:5m)))
+      (let funds (method src capture))
+      (let (tuple xaf dust) (call convert funds quote (= round down)))
+      (expr (method fx_dust credit dust))
+      (let out (method payout_pool hold_funds xaf (= expires duration:10m)))
+      (expr
+        (match
+          (call MTN_MoMo::credit out r key)
+          (arm (variant Committed rc) (method out post rc))
+          (arm (variant Aborted why) (method out void why))
+          (arm
+            (variant Unknown p)
+            (defer p
+              (= every duration:30s)
+              (= until (field out expiry))
+              (arm (variant Committed rc) (method out post rc))
+              (arm (variant Aborted rc) (method out void rc))
+              (arm (variant Timeout) (escalate out))))))
+      (tail (call Committed (tuple))))))

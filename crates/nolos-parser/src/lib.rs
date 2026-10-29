@@ -9,19 +9,22 @@
 //! `///` doc comments are collected before an item, interleaved with annotations or not
 //! (ADR-0015), and attached to it; anywhere else they are ignored.
 //!
-//! Implemented so far: items and types. Statements and expressions are the next M2 step;
-//! until then block contents are skipped (blocks come out empty) and string interpolations
-//! become placeholder `Error` expressions.
+//! Newlines end statements (§3.2): in a block or a list of arms, a binary operator or postfix
+//! (`(`, `.`, `?`) that starts a new line is not consumed when
+//! [`nolos_syntax::newline_ends_statement`] says the line is complete. Inside `( )`, `[ ]`,
+//! call arguments and string interpolations, newlines are insignificant.
 
 #![deny(unsafe_code)]
 
+mod exprs;
 mod items;
+mod stmts;
 mod types;
 
 use nolos_diagnostics::{codes, Diagnostic, Label};
 use nolos_span::{FileId, Span};
 use nolos_syntax::ast::{LitKind, Module, Name, ScalarLit};
-use nolos_syntax::{Kw, Token, TokenKind, P};
+use nolos_syntax::{newline_ends_statement, Kw, Token, TokenKind, P};
 
 /// The output of [`parse`].
 #[derive(Debug)]
@@ -59,6 +62,10 @@ pub(crate) struct Parser<'a> {
     context: &'static str,
     /// Token index of the last reported error, to avoid two diagnostics at one place.
     last_error: Option<usize>,
+    /// Kind of the last consumed token, for the newline rule.
+    prev_kind: TokenKind,
+    /// Whether a line break can end the current expression (§3.2).
+    newline_significant: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -97,6 +104,8 @@ impl<'a> Parser<'a> {
             diags: Vec::new(),
             context: "module",
             last_error: None,
+            prev_kind: TokenKind::Eof,
+            newline_significant: true,
         }
     }
 
@@ -122,6 +131,31 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn kind(&self) -> TokenKind {
         self.current().kind
+    }
+
+    /// The kind of the token `n` positions ahead (0 is the current token).
+    pub(crate) fn nth_kind(&self, n: usize) -> TokenKind {
+        let last = self.toks.len() - 1;
+        self.toks[(self.pos + n).min(last)].kind
+    }
+
+    /// Whether a line break before the current token ends the expression being parsed
+    /// (§3.2, ADR-0011). Always false where newlines are insignificant.
+    pub(crate) fn line_ends_here(&self) -> bool {
+        self.newline_significant && newline_ends_statement(self.prev_kind, self.current())
+    }
+
+    /// Runs `f` with newlines significant (`true`, in blocks and arm lists) or not (`false`,
+    /// inside brackets), restoring the previous setting afterwards.
+    pub(crate) fn with_newlines<T>(
+        &mut self,
+        significant: bool,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let saved = std::mem::replace(&mut self.newline_significant, significant);
+        let result = f(self);
+        self.newline_significant = saved;
+        result
     }
 
     pub(crate) fn at(&self, kind: TokenKind) -> bool {
@@ -153,6 +187,7 @@ impl<'a> Parser<'a> {
         if token.kind != TokenKind::Eof {
             self.pos += 1;
             self.prev_end = token.span.end;
+            self.prev_kind = token.kind;
         }
         token
     }

@@ -1,0 +1,21 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/unary_twice.nolos
+---
+(module (fn f (params) (block (let a (! (error))) (let b (- (- (error)) y)) (let c int:1))))
+
+error[N0020]: expected an expression, found `!`
+  --> unary_twice.nolos:2:12
+  |
+2 |   let a = !!x
+  |            ^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected an expression, found `-`
+  --> unary_twice.nolos:3:12
+  |
+3 |   let b = --y
+  |            ^ expected an expression here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

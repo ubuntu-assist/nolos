@@ -1,0 +1,34 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: examples/payroll.nolos
+---
+(module
+  (import rails::gsma)
+  (rail MTN_MoMo GsmaMM_v1_2 (opt idempotency reject))
+  (type Employee (record (field id String) (field msisdn Msisdn) (field salary (Amount XAF int:0))))
+  (flow payroll
+    (params (param company Wallet) (param staff (list Employee)) (param batch IdemKey))
+    (block
+      (let total (call sum (method staff map (lambda e (field e salary)))))
+      (let pool (method company reserve total (= expires duration:2h)))
+      (let parts (method pool split_by staff (lambda e (field e salary))))
+      (for
+        (tuple e part)
+        parts
+        (block (tail (call pay_one e part (method batch derive (field e id))))))))
+  (fn pay_one
+    (params (param e Employee) (param part (Hold XAF)) (param key IdemKey))
+    (block
+      (tail
+        (match
+          (call MTN_MoMo::credit part (field e msisdn) key)
+          (arm (variant Committed r) (method part post r))
+          (arm (variant Aborted why) (method part void why))
+          (arm
+            (variant Unknown p)
+            (defer p
+              (= every duration:1m)
+              (= until (field part expiry))
+              (arm (variant Committed r) (method part post r))
+              (arm (variant Aborted r) (method part void r))
+              (arm (variant Timeout) (escalate part)))))))))

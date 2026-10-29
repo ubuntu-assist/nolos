@@ -1,0 +1,10 @@
+fn f() {
+  match x {
+    Committed(r) hold.post(r)
+    Aborted(why) => hold.void(why)
+    => nothing
+    Unknown(p) => escalate(p)
+  }
+  defer reconcile(p, 30s) { Timeout => escalate(h) }
+}
+fn after() {}

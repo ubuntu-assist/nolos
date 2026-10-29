@@ -1,0 +1,39 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: examples/cash_out.nolos
+---
+(module
+  (import rails::gsma)
+  (rail Orange_Money GsmaMM_v1_2 (opt idempotency reject) (opt timeout duration:3s))
+  (tariff cash_out_fee
+    (Amount XAF int:0)
+    (Amount XAF int:0)
+    (row money:"0 XAF" ..= money:"5000 XAF" money:"100 XAF")
+    (row money:"5001 XAF" ..= money:"50000 XAF" (pct:1.5% round up))
+    (row money:"50001 XAF" .. money:"750 XAF"))
+  (flow cash_out
+    (@audit)
+    (doc)
+    (params (param c Customer) (param a Agent) (param amt (Amount XAF int:0)) (param key IdemKey))
+    (block
+      (let fee (call cash_out_fee amt))
+      (let hold (method (field c wallet) reserve (+ amt fee) (= expires duration:90s)))
+      (tail
+        (match
+          (call Orange_Money::debit hold (field c msisdn) key)
+          (arm (variant Committed r) (call settle (method hold post r) a amt))
+          (arm (variant Aborted why) (method hold void why))
+          (arm
+            (variant Unknown p)
+            (defer p
+              (= every duration:20s)
+              (= until (field hold expiry))
+              (arm (variant Committed r) (call settle (method hold post r) a amt))
+              (arm (variant Aborted r) (method hold void r))
+              (arm (variant Timeout) (escalate hold))))))))
+  (fn settle
+    (params (param funds (Money XAF int:0)) (param a Agent) (param amt (Amount XAF int:0)))
+    (block
+      (let (tuple to_agent commission) (call split funds (list amt)))
+      (expr (method (field a float) credit to_agent))
+      (tail (method revenue credit commission)))))

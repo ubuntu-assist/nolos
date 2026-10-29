@@ -69,6 +69,20 @@ fn err() {
     });
 }
 
+/// Every canonical example parses without diagnostics (M2 acceptance criterion).
+#[test]
+fn examples() {
+    insta::glob!("../../../examples", "*.nolos", |path| {
+        let count = snapshot("example", path);
+        assert_eq!(
+            count,
+            0,
+            "{} should parse without diagnostics",
+            path.display()
+        );
+    });
+}
+
 /// Every prefix of every golden file and example parses to a module without panicking.
 #[test]
 fn every_prefix_parses() {

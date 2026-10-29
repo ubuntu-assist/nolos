@@ -84,9 +84,11 @@ Rules:
 - Fractional digits beyond the currency's scale → N0011 and an `Error` token. Digits are
   counted as written (`12.500 USD` is rejected); `_` separators do not count.
 - `DURATION` and `SIZE` take integers only: `1.5s` is `1.5` followed by `s`.
-- `+` followed by 8–15 digits is an `MSISDN` only when the previous token cannot end an
-  expression (an identifier, a literal, `)`, `]`, `}` or a postfix `?`):
-  `pay(+237676000000)` is an MSISDN; `x+12345678`, `r? +12345678` and `{ a } +12345678` are
+- `+` followed by 8–15 digits is an `MSISDN` when the previous token cannot end an
+  expression (an identifier, a literal, `)`, `]`, `}` or a postfix `?`), or when a line
+  break precedes it outside any `(` or `[` (ADR-0018):
+  `pay(+237676000000)` and a line starting `+237676000000` are MSISDNs; `x+12345678`,
+  `r? +12345678`, `{ a } +12345678`, and `(fee` followed by a line starting `+12345678)`, are
   additions.
 - A money literal never becomes a float at any stage: tokens carry no value, only a span.
 
@@ -174,8 +176,11 @@ return_stmt   = "return" [ expr ] [ ";" ] ;
 for_stmt      = "for" pattern "in" expr block ;
 expr_stmt     = expr [ ";" ] ;
 
-pattern       = IDENT | "_" | "(" pattern { "," pattern } ")"
-              | path [ "(" pattern { "," pattern } ")" ] ;
+pattern       = IDENT | "_"
+              | "(" ")"                                   ; unit pattern
+              | "(" pattern ")"                           ; grouping: same as the inner pattern
+              | "(" pattern "," pattern { "," pattern } ")"   ; tuple: 2 or more (ADR-0017)
+              | path [ "(" pattern { "," pattern } ")" ] ;    ; variant payload, 1 or more
                 ; a bare IDENT starting with an uppercase letter is a variant pattern
                 ; (it must resolve to a variant, else N0001); lowercase or `_` binds
                 ; (ADR-0015, rule 3a)
@@ -259,8 +264,9 @@ TypeExpr::{Path{args}, List, Tuple, Error}
 - A string literal is `Lit::Str(parts)`: decoded text pieces and interpolated `ExprId`s, in
   order.
 - `x.f(args)` is `Method`; `x.f` alone is `Field`; `f(args)` is `Call`.
-- `()` is `Tuple([])`, the unit type or value. A tuple has 2 or more elements. `(x)` is
-  grouping and produces no node of its own: it is the inner type or expression (ADR-0016).
+- `()` is `Tuple([])`, the unit type, value or pattern. A tuple has 2 or more elements. `(x)`
+  is grouping and produces no node of its own: it is the inner type, expression or pattern
+  (ADR-0016, ADR-0017). A variant's parenthesised payload (`Committed(r)`) is not a tuple.
 - Snapshot form: `nolos_syntax::print` renders an indented S-expression, with literals as
   `kind:text` (`money:"5000 XAF"`); `print_with_spans` adds `@start..end` to every node.
 

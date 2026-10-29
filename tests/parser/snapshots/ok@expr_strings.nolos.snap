@@ -1,0 +1,14 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/expr_strings.nolos
+---
+(module
+  (fn strings
+    (params)
+    (block
+      (expr (call sms (field c msisdn) (str "Paid " (interp amt) " to " (interp (field m name)))))
+      (expr (str "nested " (interp (call f (str "inner " (interp x)))) " done"))
+      (expr (str "escapes \n {literal} café"))
+      (expr (str "math " (interp (+ a (* b int:2)))))
+      (expr (str (interp (if ok (block (tail (str "yes"))) (block (tail (str "no")))))))
+      (tail (str)))))
