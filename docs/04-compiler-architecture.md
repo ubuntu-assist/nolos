@@ -18,6 +18,8 @@
 ```
 
 Rule: each stage depends only on earlier stages' crates. Backends depend only on `nolos-ir`.
+Shared leaf crates (`nolos-span`, `nolos-diagnostics`, `nolos-currency`) may be used by any
+stage. The lexer takes a `&CurrencyTable` from the driver (ADR-0012).
 
 ## 2. Cargo workspace
 
@@ -25,12 +27,13 @@ Rule: each stage depends only on earlier stages' crates. Backends depend only on
 crates/
 ├── nolos-span          FileId, Span, SourceMap
 ├── nolos-diagnostics   Diagnostic, codes registry, rendering
+├── nolos-currency      ISO 4217 table, CurrencyTable (leaf crate, no deps; ADR-0012)
 ├── nolos-syntax        Token, TokenKind, AST definitions, pretty-printer
 ├── nolos-lexer
 ├── nolos-parser
 ├── nolos-hir           HIR definitions, DefId, LocalId
 ├── nolos-resolve
-├── nolos-types         Ty, Kind, currency table (ISO 4217), unification
+├── nolos-types         Ty, Kind, unification; re-exports nolos-currency
 ├── nolos-typeck
 ├── nolos-mir           MIR + CFG builder
 ├── nolos-check         dataflow framework + analyses (one module per guarantee)

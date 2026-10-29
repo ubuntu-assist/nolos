@@ -1,0 +1,17 @@
+// ADR-0013 rules for unit-suffixed literals. Error cases are in literal_errors.nolos.
+5000 XAF   12.50 USD   1_000_000 XOF   0.5 KWD   1_000.50 USD   7 JPY
+5000	XAF
+5000
+XAF
+5000XAF   5000 xaf   5000 XAFX   5000 XA   [5000 XAF]   amt + 100 XAF
+1% 1.5% 1_000% 100 %
+30s 120ms 5m 2h 1d 0s 1_000ms
+30sec 1.5s 10 s
+182 chars   182chars   182	chars   182 charset   1.5 chars
+182
+chars
+[+237670000000, +12345678, +123456789012345]
+[+1234567, +1234567890123456, +2376x]
+pay(+237676000000)   x+12345678   n +12345678   a + 12345678
+f(a)+12345678   l[0]+12345678   5+12345678   true +12345678   (+12345678)
+r? +12345678   { a } +12345678

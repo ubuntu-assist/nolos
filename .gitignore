@@ -1,4 +1,19 @@
-/target
-/out
+# Rust build output
+target/
+
+# cargo-fuzz: build output, generated corpus, crash artifacts, coverage
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/
+
+# Generated code (`nolos build --out out/`)
+out/
+
+# Runtime libraries (runtime/ts, generated TS tests)
+node_modules/
+
+# Editor and snapshot leftovers
 **/*.rs.bk
 *.pending-snap
+*.snap.new

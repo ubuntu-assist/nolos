@@ -4,6 +4,32 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
 
 ## Unreleased
 
+## M1 — Lexer (2026-10-29)
+- Hand-written lexer (`nolos-lexer`) for every token in `02-grammar.md` §2: whitespace,
+  nested block comments, doc comments, identifiers, keywords, all operators with longest
+  match, `INT`, `DECIMAL`, `PERCENT`, `DURATION`, `SIZE`, `MSISDN`, `MONEY` (checked against
+  the currency table), and strings with escapes, `\u{…}` and nested `{expr}` interpolation.
+  It never panics: invalid input yields an `Error` token plus a diagnostic, and lexing goes on.
+- Diagnostics N0010–N0013, plus new N0014 (unterminated block comment), N0015 (unknown or
+  invalid escape) and N0016 (unescaped `}` in string), each with a long-form doc.
+- `nolos-syntax`: `Token` (with `preceded_by_newline`), `TokenKind`, `Kw`, `P`, and
+  `newline_ends_statement` for the parser's §3.2 rule.
+- ADR-0011: tokens record preceding newlines; `////` is a plain comment; newline handling
+  for `else`, `.`, `)`, `]`, `}`.
+- ADR-0012: leaf crate `nolos-currency` owns the ISO 4217 table (`CurrencyTable`); the lexer
+  takes a `&CurrencyTable`; `nolos-types` re-exports it.
+- ADR-0013: lexing rules for unit-suffixed literals (same-line units, whole-word units,
+  N0011/N0012 as `Error` tokens, context-sensitive MSISDN).
+- ADR-0014: string literals (lexer-tokenized interpolation, multi-line strings, lone `}` is
+  N0016, `\u{…}` escapes).
+- Tests: golden token streams for 11 targeted files and all 7 examples (`tests/lexer/`); a
+  test that every example lexes without errors; no-panic unit tests over every ASCII byte and
+  every prefix of a tricky input.
+- `fuzz/`: cargo-fuzz target `lexer` that also checks token-stream invariants (ordered,
+  non-overlapping, on char boundaries, one Eof, one diagnostic per Error token). A 5-minute
+  local run did 293k executions with no failures; CI runs a 5-minute smoke on every push.
+- CI fails if any Rust source mentions `f32`/`f64` (CLAUDE.md rule 6).
+
 ## M0 — Workspace skeleton (2026-10-29)
 - Cargo workspace with all 22 crates from `docs/04-compiler-architecture.md` §2; every crate
   denies `unsafe_code`, and clippy denies `unwrap`/`expect` outside tests.

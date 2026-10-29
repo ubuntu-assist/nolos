@@ -1,0 +1,131 @@
+---
+source: crates/nolos-lexer/tests/golden.rs
+input_file: tests/lexer/errors.nolos
+---
+0..3         Keyword(Let) "let"
+4..5         Ident "a"
+6..7         Punct(Eq) "="
+8..9         Int "1"
+10..11       Error "#"
+12..19       Ident "comment"
+19..20       Punct(Minus) "-"
+20..24       Ident "like"
+25..29       Ident "hash"
+30..32       Ident "is"
+33..36       Ident "not"
+37..42       Ident "valid"
+43..46    nl Ident "caf"
+46..48       Error "é"
+49..52       Error "€"
+53..55       Error "$$"
+56..57       Error "&"
+58..59       Error "^"
+60..61       Error "~"
+62..63       Error "`"
+63..64       Ident "x"
+64..65       Error "`"
+66..67       Error "'"
+67..68       Ident "y"
+68..69       Error "'"
+70..72    nl Ident "ok"
+73..74       StringStart "\""
+74..99       StringText "strings are not lexed yet"
+99..100      StringEnd "\""
+101..149  nl Error "/* this comment is never closed /* */\nlet b = 2\n"
+149..149     Eof ""
+
+error[N0010]: unexpected character `#` (U+0023)
+  --> errors.nolos:1:11
+  |
+1 | let a = 1 # comment-like hash is not valid
+  |           ^ not valid Nolos syntax
+  |
+  = help: remove it
+
+error[N0010]: unexpected character `é` (U+00E9)
+  --> errors.nolos:2:4
+  |
+2 | café € $$ & ^ ~ `x` 'y'
+  |    ^ not valid Nolos syntax
+  |
+  = help: remove it; outside strings and comments, Nolos source is ASCII
+
+error[N0010]: unexpected character `€` (U+20AC)
+  --> errors.nolos:2:6
+  |
+2 | café € $$ & ^ ~ `x` 'y'
+  |      ^ not valid Nolos syntax
+  |
+  = help: remove it; outside strings and comments, Nolos source is ASCII
+
+error[N0010]: unexpected characters `$$`
+  --> errors.nolos:2:8
+  |
+2 | café € $$ & ^ ~ `x` 'y'
+  |        ^^ not valid Nolos syntax
+  |
+  = help: remove it
+
+error[N0010]: unexpected character `&` (U+0026)
+  --> errors.nolos:2:11
+  |
+2 | café € $$ & ^ ~ `x` 'y'
+  |           ^ not valid Nolos syntax
+  |
+  = help: use `&&` for logical and
+
+error[N0010]: unexpected character `^` (U+005E)
+  --> errors.nolos:2:13
+  |
+2 | café € $$ & ^ ~ `x` 'y'
+  |             ^ not valid Nolos syntax
+  |
+  = help: remove it
+
+error[N0010]: unexpected character `~` (U+007E)
+  --> errors.nolos:2:15
+  |
+2 | café € $$ & ^ ~ `x` 'y'
+  |               ^ not valid Nolos syntax
+  |
+  = help: remove it
+
+error[N0010]: unexpected character '`' (U+0060)
+  --> errors.nolos:2:17
+  |
+2 | café € $$ & ^ ~ `x` 'y'
+  |                 ^ not valid Nolos syntax
+  |
+  = help: remove it
+
+error[N0010]: unexpected character '`' (U+0060)
+  --> errors.nolos:2:19
+  |
+2 | café € $$ & ^ ~ `x` 'y'
+  |                   ^ not valid Nolos syntax
+  |
+  = help: remove it
+
+error[N0010]: unexpected character `'` (U+0027)
+  --> errors.nolos:2:21
+  |
+2 | café € $$ & ^ ~ `x` 'y'
+  |                     ^ not valid Nolos syntax
+  |
+  = help: remove it
+
+error[N0010]: unexpected character `'` (U+0027)
+  --> errors.nolos:2:23
+  |
+2 | café € $$ & ^ ~ `x` 'y'
+  |                       ^ not valid Nolos syntax
+  |
+  = help: remove it
+
+error[N0014]: unterminated block comment
+  --> errors.nolos:4:1
+  |
+4 | /* this comment is never closed /* */
+  | ^^ comment starts here
+  |
+  = help: close the comment with `*/`; block comments nest, so every `/*` needs its own `*/`

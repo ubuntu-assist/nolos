@@ -17,10 +17,14 @@ plus a diagnostic, and lexing continues.
 
 ```
 WS            = ( " " | "\t" | "\r" | "\n" )+          ; skipped
-LINE_COMMENT  = "//" (not "/") { any - "\n" }          ; skipped
-DOC_COMMENT   = "///" { any - "\n" }                    ; kept, attached to next item
+LINE_COMMENT  = "//" { any - "\n" }                     ; skipped, unless it is a DOC_COMMENT
+DOC_COMMENT   = "///" (not "/") { any - "\n" }          ; kept, attached to next item
 BLOCK_COMMENT = "/*" { any } "*/"                       ; nestable, skipped
 ```
+
+Four or more slashes (`////`) start an ordinary line comment, as in Rust. Whitespace and
+comments produce no tokens, but the lexer records on each token whether a line break occurred
+before it (§2.6).
 
 ### 2.2 Keywords (reserved, case-sensitive)
 
@@ -59,29 +63,59 @@ INT        = digit { digit | "_" }
 DECIMAL    = INT "." digit { digit | "_" }
 PERCENT    = ( INT | DECIMAL ) "%"
 DURATION   = INT ( "ms" | "s" | "m" | "h" | "d" )
-SIZE       = INT WS? "chars"
-MONEY      = ( INT | DECIMAL ) WS+ CURRENCY              ; e.g. 5000 XAF, 12.50 USD
+SIZE       = INT BLANK? "chars"
+MONEY      = ( INT | DECIMAL ) BLANK CURRENCY            ; e.g. 5000 XAF, 12.50 USD
+BLANK      = ( " " | "\t" )+                              ; never a line break
 MSISDN     = "+" digit{8,15}
-STRING     = '"' { char | escape | "{" expr_src "}" } '"' ; interpolation re-lexed by parser
-escape     = "\\" ( "n" | "t" | "\\" | '"' | "{" | "}" )
+STRING     = '"' { char | escape | "{" interp "}" } '"' ; char: any except " \ { }
+escape     = "\\" ( "n" | "t" | "\\" | '"' | "{" | "}" | "u{" hex{1,6} "}" )
+interp     = { token }                ; ordinary tokens, braces balanced (ADR-0014)
 ```
 
 Rules:
-- `MONEY` is recognised when a numeric literal is followed by whitespace and three ASCII
-  uppercase letters forming a currency in the ISO 4217 table. Unknown code → N0012.
-- Fractional digits beyond the currency's scale → N0011 (reported by the lexer).
-- A money literal never becomes a float at any stage.
+- Units are whole words: `ms s m h d`, `chars` and currency codes must not be followed by
+  `[A-Za-z0-9_]`. Otherwise the number is a plain `INT`/`DECIMAL` followed by an identifier
+  (`30sec`, `182 charset`, `5000 XAFX`), and the parser reports it.
+- A number followed by `BLANK` and a word of exactly three ASCII uppercase letters is a money
+  literal candidate; the currency table decides. A known code gives `Money`; an unknown one
+  gives an `Error` token spanning the literal plus N0012 (`10 ABC`). Lowercase codes are not
+  candidates.
+- Fractional digits beyond the currency's scale → N0011 and an `Error` token. Digits are
+  counted as written (`12.500 USD` is rejected); `_` separators do not count.
+- `DURATION` and `SIZE` take integers only: `1.5s` is `1.5` followed by `s`.
+- `+` followed by 8–15 digits is an `MSISDN` only when the previous token cannot end an
+  expression (an identifier, a literal, `)`, `]`, `}` or a postfix `?`):
+  `pay(+237676000000)` is an MSISDN; `x+12345678`, `r? +12345678` and `{ a } +12345678` are
+  additions.
+- A money literal never becomes a float at any stage: tokens carry no value, only a span.
+
+See ADR-0013.
+
+Strings (ADR-0014):
+- The lexer emits `StringStart`, then `StringText` for runs of text (raw source, escapes
+  undecoded), and for each interpolation `InterpStart`, the ordinary tokens inside, and the
+  `InterpEnd` that balances it; nested braces and nested strings are allowed. Then `StringEnd`.
+- Strings may span lines. An unclosed string → N0013 at its opening `"`.
+- A `}` in string text that closes no interpolation → `Error` token + N0016; write `\}`.
+- `\u{…}` must have 1 to 6 hex digits and name a Unicode scalar value (no surrogates, at most
+  U+10FFFF). Any other escape, or an invalid `\u`, → `Error` token + N0015. An invalid `\u`
+  escape extends through its `}` (or stops before `"`, `\`, `{` or a line break), so it never
+  starts an interpolation.
 
 ### 2.6 Token type (Rust)
 
 ```rust
-pub struct Token { pub kind: TokenKind, pub span: Span }
+pub struct Token { pub kind: TokenKind, pub span: Span, pub preceded_by_newline: bool }
 pub enum TokenKind {
     Ident, Keyword(Kw), Int, Decimal, Percent, Duration, Size, Money, Msisdn,
     StringStart, StringText, InterpStart, InterpEnd, StringEnd,
     Punct(P), DocComment, Eof, Error,
 }
 ```
+
+`preceded_by_newline` is true when at least one `\n` occurs in the whitespace and comments
+between the previous token and this one, including inside block comments. It is false for the
+first token in a file. The parser uses it for §3.2 (ADR-0011).
 
 ## 3. Grammar (syntax analysis) — EBNF
 
@@ -174,9 +208,11 @@ literal       = INT | DECIMAL | PERCENT | DURATION | MONEY | MSISDN | STRING
 
 ### 3.2 Statement separators
 
-Newlines terminate statements when the expression is complete; `;` is optional. The parser
-treats a newline as a terminator unless the previous token is a binary operator, `(`, `[`,
-`{`, `,`, `=`, `=>` or `->`.
+Newlines terminate statements when the expression is complete; `;` is optional. A token with
+`preceded_by_newline` (§2.6) ends the current statement unless the previous token is a binary
+operator, `(`, `[`, `{`, `,`, `=`, `=>` or `->`, or the token itself is `else`, `.`, `)`, `]`
+or `}`. So `}` followed on the next line by `else {` continues the `if`, and a method chain may
+put each `.call()` on its own line.
 
 ## 4. Error recovery
 

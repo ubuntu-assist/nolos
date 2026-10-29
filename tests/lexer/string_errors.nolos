@@ -1,0 +1,8 @@
+"bad escapes: \q \é end"
+"bad unicode: \u{zz} \u{} \u{1234567} \u{D800} \u{110000} \u41 end"
+"unclosed unicode: \u{41 then text" "and \u{41"
+"swallowed: \u{41 and more} end"
+"lone close brace } and two }} and after interp {a} } end"
+"after errors {a}"
+let s = "never closed {a} and more
+let t = 1

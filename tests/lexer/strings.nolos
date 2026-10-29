@@ -1,0 +1,15 @@
+"plain"
+""
+"Paid {amt} to {m.name}"
+"escapes: \n \t \\ \" done"
+"escaped braces: \{ not interpolated \} done"
+"nested braces: {if ok { a } else { b }} end"
+"deeper: {f({ {x} })} end"
+"nested string: {f("inner {x} \{y\}")} end"
+"{a}{b}"
+"{ "{"{z}"}" }"
+"unicode: \u{E9} \u{20AC} \u{1F600} \u{0} \u{10FFFF} \u{00000A} done"
+"money {5000 XAF} and msisdn {+237676000000} and {x+12345678}"
+"multi
+line" next
+let s = "comments are text: // not a comment /* nor this */"

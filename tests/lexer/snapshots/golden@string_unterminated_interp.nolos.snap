@@ -1,0 +1,29 @@
+---
+source: crates/nolos-lexer/tests/golden.rs
+input_file: tests/lexer/string_unterminated_interp.nolos
+---
+0..3         Keyword(Let) "let"
+4..5         Ident "s"
+6..7         Punct(Eq) "="
+8..9         StringStart "\""
+9..16        StringText "opened "
+16..17       InterpStart "{"
+17..18       Ident "f"
+18..19       Punct(LParen) "("
+19..20       Ident "b"
+21..24    nl Keyword(Let) "let"
+25..26       Ident "t"
+27..28       Punct(Eq) "="
+29..30       StringStart "\""
+30..31       StringText "x"
+31..32       StringEnd "\""
+33..33    nl Error ""
+33..33       Eof ""
+
+error[N0013]: unterminated string
+  --> string_unterminated_interp.nolos:1:9
+  |
+1 | let s = "opened {f(b
+  |         ^ string starts here
+  |
+  = help: close the string with `"`; write `\{` for a literal brace and `\"` for a quote

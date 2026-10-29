@@ -15,13 +15,13 @@ Tick boxes as you go. Each milestone should end with a short entry in `CHANGELOG
 
 **Accept:** `cargo test` green; `nolos check examples/p2p.nolos` prints "not implemented" with exit 2.
 
-## M1 — Lexer (≈2 weeks)
+## M1 — Lexer (≈2 weeks) — done 2026-10-29
 
-- [ ] All tokens from `02-grammar.md` §2 incl. money, duration, percent, size, msisdn
-- [ ] String interpolation tokens
-- [ ] ISO 4217 table in `nolos-types` (currency + default scale)
-- [ ] N0010–N0013 diagnostics
-- [ ] Lexer golden tests for every example; fuzz target
+- [x] All tokens from `02-grammar.md` §2 incl. money, duration, percent, size, msisdn
+- [x] String interpolation tokens
+- [x] ISO 4217 table (currency + default scale) in `nolos-currency`, re-exported by `nolos-types` (ADR-0012)
+- [x] N0010–N0013 diagnostics (plus N0014–N0016)
+- [x] Lexer golden tests for every example; fuzz target
 
 **Accept:** every example lexes without errors; `5000.5 XAF` → N0011; fuzz 5 min no panic.
 

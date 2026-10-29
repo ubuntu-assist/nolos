@@ -1,0 +1,75 @@
+---
+source: crates/nolos-lexer/tests/golden.rs
+input_file: tests/lexer/literal_errors.nolos
+---
+0..3         Keyword(Let) "let"
+4..5         Ident "a"
+6..7         Punct(Eq) "="
+8..18        Error "5000.5 XAF"
+19..22    nl Keyword(Let) "let"
+23..24       Ident "b"
+25..26       Punct(Eq) "="
+27..37       Error "12.500 USD"
+38..41    nl Keyword(Let) "let"
+42..43       Ident "c"
+44..45       Punct(Eq) "="
+46..56       Error "1.2345 KWD"
+57..60    nl Keyword(Let) "let"
+61..62       Ident "d"
+63..64       Punct(Eq) "="
+65..71       Error "10 ABC"
+72..75    nl Keyword(Let) "let"
+76..77       Ident "e"
+78..79       Punct(Eq) "="
+80..87       Error "1.5 ZZZ"
+88..91    nl Keyword(Let) "let"
+92..93       Ident "f"
+94..95       Punct(Eq) "="
+96..105      Money "12.50 USD"
+106..106  nl Eof ""
+
+error[N0011]: money literal has more decimals than XAF scale 0
+  --> literal_errors.nolos:1:14
+  |
+1 | let a = 5000.5 XAF
+  |              ^ --- XAF has scale 0
+  |              |  
+  |              1 decimal digit
+  |
+  = help: XAF amounts have no decimal places; remove the extra digits (Nolos never rounds implicitly)
+
+error[N0011]: money literal has more decimals than USD scale 2
+  --> literal_errors.nolos:2:12
+  |
+2 | let b = 12.500 USD
+  |            ^^^ --- USD has scale 2
+  |            |    
+  |            3 decimal digits
+  |
+  = help: USD amounts have 2 decimal places; remove the extra digits (Nolos never rounds implicitly)
+
+error[N0011]: money literal has more decimals than KWD scale 3
+  --> literal_errors.nolos:3:11
+  |
+3 | let c = 1.2345 KWD
+  |           ^^^^ --- KWD has scale 3
+  |           |     
+  |           4 decimal digits
+  |
+  = help: KWD amounts have 3 decimal places; remove the extra digits (Nolos never rounds implicitly)
+
+error[N0012]: unknown currency code `ABC`
+  --> literal_errors.nolos:4:12
+  |
+4 | let d = 10 ABC
+  |            ^^^ not an ISO 4217 currency
+  |
+  = help: use a three-letter ISO 4217 code such as `XAF`, `XOF`, `NGN` or `USD`
+
+error[N0012]: unknown currency code `ZZZ`
+  --> literal_errors.nolos:5:13
+  |
+5 | let e = 1.5 ZZZ
+  |             ^^^ not an ISO 4217 currency
+  |
+  = help: use a three-letter ISO 4217 code such as `XAF`, `XOF`, `NGN` or `USD`

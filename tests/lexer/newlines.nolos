@@ -1,0 +1,15 @@
+/// The `nl` column marks tokens preceded by a line break (ADR-0011).
+flow f() {
+  if a > b {
+    x
+  }
+  else {
+    y
+  }
+  let total = staff
+    .map(e -> e.salary)
+    .sum()
+  let c = 1 /* a block comment
+  spanning lines */ let d = 2
+  let e = 3 /* same line */ let g = 4
+}

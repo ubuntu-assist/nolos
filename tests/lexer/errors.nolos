@@ -1,0 +1,5 @@
+let a = 1 # comment-like hash is not valid
+café € $$ & ^ ~ `x` 'y'
+ok "strings are not lexed yet"
+/* this comment is never closed /* */
+let b = 2

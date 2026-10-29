@@ -1,0 +1,198 @@
+---
+source: crates/nolos-lexer/tests/golden.rs
+input_file: tests/lexer/string_errors.nolos
+---
+0..1         StringStart "\""
+1..14        StringText "bad escapes: "
+14..16       Error "\\q"
+16..17       StringText " "
+17..20       Error "\\é"
+20..24       StringText " end"
+24..25       StringEnd "\""
+26..27    nl StringStart "\""
+27..40       StringText "bad unicode: "
+40..46       Error "\\u{zz}"
+46..47       StringText " "
+47..51       Error "\\u{}"
+51..52       StringText " "
+52..63       Error "\\u{1234567}"
+63..64       StringText " "
+64..72       Error "\\u{D800}"
+72..73       StringText " "
+73..83       Error "\\u{110000}"
+83..84       StringText " "
+84..86       Error "\\u"
+86..92       StringText "41 end"
+92..93       StringEnd "\""
+94..95    nl StringStart "\""
+95..113      StringText "unclosed unicode: "
+113..128     Error "\\u{41 then text"
+128..129     StringEnd "\""
+130..131     StringStart "\""
+131..135     StringText "and "
+135..140     Error "\\u{41"
+140..141     StringEnd "\""
+142..143  nl StringStart "\""
+143..154     StringText "swallowed: "
+154..169     Error "\\u{41 and more}"
+169..173     StringText " end"
+173..174     StringEnd "\""
+175..176  nl StringStart "\""
+176..193     StringText "lone close brace "
+193..194     Error "}"
+194..203     StringText " and two "
+203..204     Error "}"
+204..205     Error "}"
+205..223     StringText " and after interp "
+223..224     InterpStart "{"
+224..225     Ident "a"
+225..226     InterpEnd "}"
+226..227     StringText " "
+227..228     Error "}"
+228..232     StringText " end"
+232..233     StringEnd "\""
+234..235  nl StringStart "\""
+235..248     StringText "after errors "
+248..249     InterpStart "{"
+249..250     Ident "a"
+250..251     InterpEnd "}"
+251..252     StringEnd "\""
+253..256  nl Keyword(Let) "let"
+257..258     Ident "s"
+259..260     Punct(Eq) "="
+261..262     StringStart "\""
+262..275     StringText "never closed "
+275..276     InterpStart "{"
+276..277     Ident "a"
+277..278     InterpEnd "}"
+278..298     StringText " and more\nlet t = 1\n"
+298..298     Error ""
+298..298     Eof ""
+
+error[N0015]: unknown escape sequence `\q`
+  --> string_errors.nolos:1:15
+  |
+1 | "bad escapes: \q \é end"
+  |               ^^ not a valid escape
+  |
+  = help: valid escapes are `\n`, `\t`, `\\`, `\"`, `\{`, `\}` and `\u{…}` with 1 to 6 hex digits
+
+error[N0015]: unknown escape sequence `\é`
+  --> string_errors.nolos:1:18
+  |
+1 | "bad escapes: \q \é end"
+  |                  ^^ not a valid escape
+  |
+  = help: valid escapes are `\n`, `\t`, `\\`, `\"`, `\{`, `\}` and `\u{…}` with 1 to 6 hex digits
+
+error[N0015]: invalid Unicode escape `\u{zz}`
+  --> string_errors.nolos:2:15
+  |
+2 | "bad unicode: \u{zz} \u{} \u{1234567} \u{D800} \u{110000} \u41 end"
+  |               ^^^^^^ expected 1 to 6 hex digits
+  |
+  = help: valid escapes are `\n`, `\t`, `\\`, `\"`, `\{`, `\}` and `\u{…}` with 1 to 6 hex digits
+
+error[N0015]: invalid Unicode escape `\u{}`
+  --> string_errors.nolos:2:22
+  |
+2 | "bad unicode: \u{zz} \u{} \u{1234567} \u{D800} \u{110000} \u41 end"
+  |                      ^^^^ expected 1 to 6 hex digits
+  |
+  = help: valid escapes are `\n`, `\t`, `\\`, `\"`, `\{`, `\}` and `\u{…}` with 1 to 6 hex digits
+
+error[N0015]: invalid Unicode escape `\u{1234567}`
+  --> string_errors.nolos:2:27
+  |
+2 | "bad unicode: \u{zz} \u{} \u{1234567} \u{D800} \u{110000} \u41 end"
+  |                           ^^^^^^^^^^^ expected 1 to 6 hex digits
+  |
+  = help: valid escapes are `\n`, `\t`, `\\`, `\"`, `\{`, `\}` and `\u{…}` with 1 to 6 hex digits
+
+error[N0015]: invalid Unicode escape `\u{D800}`
+  --> string_errors.nolos:2:39
+  |
+2 | "bad unicode: \u{zz} \u{} \u{1234567} \u{D800} \u{110000} \u41 end"
+  |                                       ^^^^^^^^ U+D800 is a surrogate, not a character
+  |
+  = help: valid escapes are `\n`, `\t`, `\\`, `\"`, `\{`, `\}` and `\u{…}` with 1 to 6 hex digits
+
+error[N0015]: invalid Unicode escape `\u{110000}`
+  --> string_errors.nolos:2:48
+  |
+2 | "bad unicode: \u{zz} \u{} \u{1234567} \u{D800} \u{110000} \u41 end"
+  |                                                ^^^^^^^^^^ U+110000 is beyond the largest code point, U+10FFFF
+  |
+  = help: valid escapes are `\n`, `\t`, `\\`, `\"`, `\{`, `\}` and `\u{…}` with 1 to 6 hex digits
+
+error[N0015]: invalid Unicode escape `\u`
+  --> string_errors.nolos:2:59
+  |
+2 | "bad unicode: \u{zz} \u{} \u{1234567} \u{D800} \u{110000} \u41 end"
+  |                                                           ^^ expected `{` after `\u`
+  |
+  = help: valid escapes are `\n`, `\t`, `\\`, `\"`, `\{`, `\}` and `\u{…}` with 1 to 6 hex digits
+
+error[N0015]: invalid Unicode escape `\u{41 then text`
+  --> string_errors.nolos:3:20
+  |
+3 | "unclosed unicode: \u{41 then text" "and \u{41"
+  |                    ^^^^^^^^^^^^^^^ missing closing `}`
+  |
+  = help: valid escapes are `\n`, `\t`, `\\`, `\"`, `\{`, `\}` and `\u{…}` with 1 to 6 hex digits
+
+error[N0015]: invalid Unicode escape `\u{41`
+  --> string_errors.nolos:3:42
+  |
+3 | "unclosed unicode: \u{41 then text" "and \u{41"
+  |                                          ^^^^^ missing closing `}`
+  |
+  = help: valid escapes are `\n`, `\t`, `\\`, `\"`, `\{`, `\}` and `\u{…}` with 1 to 6 hex digits
+
+error[N0015]: invalid Unicode escape `\u{41 and more}`
+  --> string_errors.nolos:4:13
+  |
+4 | "swallowed: \u{41 and more} end"
+  |             ^^^^^^^^^^^^^^^ expected 1 to 6 hex digits
+  |
+  = help: valid escapes are `\n`, `\t`, `\\`, `\"`, `\{`, `\}` and `\u{…}` with 1 to 6 hex digits
+
+error[N0016]: unescaped `}` in string
+  --> string_errors.nolos:5:19
+  |
+5 | "lone close brace } and two }} and after interp {a} } end"
+  |                   ^ no interpolation to close
+  |
+  = help: write \} for a literal brace
+
+error[N0016]: unescaped `}` in string
+  --> string_errors.nolos:5:29
+  |
+5 | "lone close brace } and two }} and after interp {a} } end"
+  |                             ^ no interpolation to close
+  |
+  = help: write \} for a literal brace
+
+error[N0016]: unescaped `}` in string
+  --> string_errors.nolos:5:30
+  |
+5 | "lone close brace } and two }} and after interp {a} } end"
+  |                              ^ no interpolation to close
+  |
+  = help: write \} for a literal brace
+
+error[N0016]: unescaped `}` in string
+  --> string_errors.nolos:5:53
+  |
+5 | "lone close brace } and two }} and after interp {a} } end"
+  |                                                     ^ no interpolation to close
+  |
+  = help: write \} for a literal brace
+
+error[N0013]: unterminated string
+  --> string_errors.nolos:7:9
+  |
+7 | let s = "never closed {a} and more
+  |         ^ string starts here
+  |
+  = help: close the string with `"`; write `\{` for a literal brace and `\"` for a quote

@@ -1,0 +1,18 @@
+---
+source: crates/nolos-lexer/tests/golden.rs
+input_file: tests/lexer/comments.nolos
+---
+30..56       DocComment "/// A doc comment is kept."
+121..125  nl Keyword(Flow) "flow"
+126..127     Ident "f"
+127..128     Punct(LParen) "("
+128..129     Punct(RParen) ")"
+130..131     Punct(LBrace) "{"
+131..132     Punct(RBrace) "}"
+165..166  nl Ident "a"
+208..209     Ident "b"
+247..248  nl Ident "c"
+249..250     Punct(Slash) "/"
+251..252     Ident "d"
+286..287  nl Ident "e"
+288..288  nl Eof ""

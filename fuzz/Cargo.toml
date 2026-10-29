@@ -1,0 +1,27 @@
+[package]
+name = "nolos-fuzz"
+description = "cargo-fuzz targets (docs/10-testing.md). Run with `cargo +nightly fuzz run <target>`."
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+nolos-currency = { path = "../crates/nolos-currency" }
+nolos-lexer = { path = "../crates/nolos-lexer" }
+nolos-span = { path = "../crates/nolos-span" }
+nolos-syntax = { path = "../crates/nolos-syntax" }
+
+# Not part of the main workspace: fuzzing needs nightly, the compiler does not.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "lexer"
+path = "fuzz_targets/lexer.rs"
+test = false
+doc = false
+bench = false

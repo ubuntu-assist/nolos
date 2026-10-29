@@ -45,6 +45,9 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0011 | money literal has more decimals than {cur} scale {s} | lexer |
 | N0012 | unknown currency code `{code}` | lexer |
 | N0013 | unterminated string | lexer |
+| N0014 | unterminated block comment | lexer |
+| N0015 | unknown or invalid escape sequence `{seq}` | lexer |
+| N0016 | unescaped `}` in string | lexer |
 | N0020 | expected {expected}, found {found} | parser |
 | N0021 | comparison operators cannot be chained | parser |
 | N0101 | use of moved value `{x}` | linearity |

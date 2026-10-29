@@ -29,6 +29,26 @@ use nolos_span::Span;
 
 pub use render::RenderError;
 
+/// Registered codes (`docs/09-diagnostics.md` §3), added here as each phase starts using them.
+pub mod codes {
+    use crate::Code;
+
+    /// Unexpected character.
+    pub const N0010: Code = Code::new(10);
+    /// Money literal has more decimals than its currency's scale.
+    pub const N0011: Code = Code::new(11);
+    /// Unknown currency code.
+    pub const N0012: Code = Code::new(12);
+    /// Unterminated string.
+    pub const N0013: Code = Code::new(13);
+    /// Unterminated block comment.
+    pub const N0014: Code = Code::new(14);
+    /// Unknown escape sequence in a string.
+    pub const N0015: Code = Code::new(15);
+    /// Unescaped `}` in a string.
+    pub const N0016: Code = Code::new(16);
+}
+
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and
 /// are never reused or renumbered. Valid codes are `0..=9999`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -56,6 +56,99 @@ and certified adapters. Decide before first public release.
 **Status:** Accepted
 **Decision:** Any operation that can lose precision requires `round = up|down|half_even|half_up`.
 
+## ADR-0011 — Tokens record preceding newlines; `////` is a plain comment
+**Status:** Accepted
+**Context:** `02-grammar.md` §3.2 makes newlines statement terminators, but §2.1 skips `\n` as
+whitespace and the §2.6 `Token` has no way to say a line break came before it, so the parser
+cannot apply §3.2. Separately, §2.1 defined `DOC_COMMENT = "///" …`, which makes `////…` a doc
+comment; in Rust (and most C-family languages) four or more slashes are an ordinary comment,
+often used for banner lines, and users will expect that.
+**Decision:**
+1. `Token` gains `preceded_by_newline: bool`: true when at least one `\n` occurs in the
+   whitespace and comments between the previous token and this one, including inside block
+   comments; false for the first token. Newlines are still not tokens.
+2. A doc comment is exactly three slashes not followed by a fourth: `DOC_COMMENT = "///"
+   (not "/") …`. `////…` is an ordinary, skipped line comment.
+3. Statement termination (`02-grammar.md` §3.2) uses the flag: a newline before a token ends
+   the statement unless the previous token is a binary operator, `(`, `[`, `{`, `,`, `=`,
+   `=>` or `->`, **or the next token is `else`, `.`, `)`, `]` or `}`**. This lets
+   `}` + newline + `else {` and leading-dot method chains span lines.
+
+**Guarantees affected:** none (G1–G7 are unaffected; this is lexical only).
+**Consequences:** The parser decides statement boundaries from token flags alone, without
+re-scanning source. Lexer golden snapshots show the flag. Any `////` comment that was meant as
+documentation stops being attached to the next item.
+
+## ADR-0012 — The ISO 4217 table lives in a leaf crate, `nolos-currency`
+**Status:** Accepted
+**Context:** The lexer must recognise money literals and check their decimals (N0011, N0012),
+which needs the currency table. `04-compiler-architecture.md` placed the table in
+`nolos-types`, which comes after `nolos-lexer` in the pipeline; a lexer → types dependency
+would break "each stage depends only on earlier stages" and CLAUDE.md rule 7.
+**Decision:** A new leaf crate `nolos-currency` (no dependencies) owns the ISO 4217 table and
+a `CurrencyTable` type: ISO default scales, overridable from `nolos.toml` later. `lex()` takes
+a `&CurrencyTable` parameter. `nolos-types` re-exports the crate as `nolos_types::currency`.
+**Consequences:** The lexer never sees types. Projects with scale overrides lex with the same
+table the type checker uses, because both receive it from the driver.
+
+## ADR-0013 — Lexing rules for unit-suffixed literals
+**Status:** Accepted
+**Context:** `02-grammar.md` §2.5 leaves three gaps. (1) `MONEY = number WS+ CURRENCY` and
+`SIZE = INT WS? "chars"` allow a newline before the unit, so `let n = 5` followed by a line
+starting `MTN::debit(…)` would lex as the money literal `5 MTN`. (2) Money is "recognised when
+… a currency in the ISO 4217 table", yet "unknown code → N0012" requires recognising
+non-currencies too. (3) Nothing says what happens when the unit is followed by more letters
+(`30sec`, `182 charset`, `5000 XAFX`). (4) `MSISDN = "+" digit{8,15}` makes `x+12345678`
+an MSISDN instead of an addition.
+**Decision:**
+1. The whitespace inside a `MONEY` or `SIZE` literal is spaces and tabs only, never a line
+   break.
+2. A number followed by spaces/tabs and a word of exactly three ASCII uppercase letters is a
+   money literal candidate. The currency table decides: a known code gives `Money`; an unknown
+   one gives an `Error` token spanning the whole literal plus N0012.
+3. Units are whole words: `s`, `ms`, `m`, `h`, `d`, `chars` and currency codes must not be
+   followed by `[A-Za-z0-9_]`. Otherwise the number lexes as a plain `INT`/`DECIMAL` followed by
+   an identifier, and the parser reports it.
+4. N0011 (too many decimals) also yields an `Error` token spanning the literal, so later phases
+   never see a money value the currency cannot represent. Fractional digits are counted
+   literally, so `12.500 USD` is rejected even though the last digit is zero; `_` separators
+   do not count.
+5. `+` followed by 8–15 digits is an MSISDN only when the previous token cannot end an
+   expression. Tokens that can end one are identifiers, literals (including `true`/`false`),
+   `)`, `]`, `}` (blocks are expressions) and a postfix `?`. So `x+12345678` is an addition and `pay(+237676000000)` is an MSISDN.
+
+**Guarantees affected:** none directly. This supports G1 (no ambiguous money amounts) and the
+"no floats for money" rule: literals stay as source text, and no numeric value is computed.
+**Consequences:** `5000\nXAF` is two tokens. `1.5s` and `1.5 chars` are not literals, because
+durations and sizes are integers. The lexer looks at one previous token to classify `+`;
+this is the only place it uses context.
+
+## ADR-0014 — String literals: interpolation tokens, multi-line text, lone `}`, Unicode escapes
+**Status:** Accepted
+**Context:** `02-grammar.md` §2.5 says interpolation is "re-lexed by parser", but `TokenKind`
+(§2.6) has `InterpStart`/`InterpEnd` and no token for raw expression source. §2.5 does not say
+whether strings may span lines, what a lone `}` in string text means, or how an invalid escape
+is reported.
+**Decision:**
+1. The lexer tokenizes interpolations itself: `{` in string text emits `InterpStart`, the
+   contents lex as ordinary tokens (nested braces and nested strings included), and the `}`
+   that balances it emits `InterpEnd`. The parser does not re-lex. `StringText` spans raw source;
+   the parser decodes escapes.
+2. Strings may span lines, as in Rust. An unclosed string runs to end of input → N0013 at the
+   opening `"`.
+3. A lone `}` in string text (one that does not close an interpolation) is an `Error` token
+   plus N0016 ("unescaped `}` in string"); write `\}` for a literal brace. The string continues.
+4. Valid escapes are `\n \t \\ \" \{ \}` and `\u{h…}` with 1 to 6 hex digits naming a Unicode
+   scalar value (not a surrogate, at most U+10FFFF). Anything else is an `Error` token plus
+   N0015, and the string continues. An invalid `\u` escape extends through its closing `}`, or
+   stops before the next `"`, `\`, `{` or line break, so it never starts an interpolation or
+   leaves a stray `}` (no cascade into N0016).
+
+**Guarantees affected:** none (G4 screen checks will measure decoded text).
+**Consequences:** The §2.5 comment "interpolation re-lexed by parser" is replaced by a reference
+to this ADR. `{` and `}` always need escaping in string text, so braces in a string are
+unambiguous to readers and to the screen-length check.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

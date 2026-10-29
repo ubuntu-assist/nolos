@@ -1,0 +1,10 @@
+// A line comment is skipped.
+/// A doc comment is kept.
+//// Four or more slashes make an ordinary comment, as in Rust.
+flow f() {} // trailing comment
+/* block */ a /* outer /* nested */ still a comment */ b
+/*
+ multi-line /* with nesting */
+*/
+c / d // a lone slash is division
+/**/ e

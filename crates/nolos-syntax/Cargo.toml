@@ -8,3 +8,6 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+nolos-span = { version = "0.0.0", path = "../nolos-span" }
