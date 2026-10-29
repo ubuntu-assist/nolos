@@ -545,6 +545,8 @@ where the documents disagree. Severity: critical (C), high (H), medium (M), low.
    - It delivers `Unknown` to the program, and status reports stay `Unknown`, so the program
      reaches `Timeout` and escalates the hold itself.
    - The runtime does not change the program-owned hold (ADR-0021 decision 4).
+   - For a `Collection`, `owed(K)` counts the **larger of the expected and the reported
+     amount** until a human resolves it (settled point f).
 7. **Elided result names (M2).** An elided hold name in a result type is a **fresh rigid name
    at each call**, not an existential.
 8. **Evidence is abstract (M3).**
@@ -600,7 +602,8 @@ where the documents disagree. Severity: critical (C), high (H), medium (M), low.
       receipt data are `@copy` fields of `Receipt<ι>`.
     - N0603 also covers `expect` and `hold_funds` inside reconcile.
 
-**Settled points** ((a), (c), (d), (e) as proposed; (b) changed at acceptance):
+**Settled points** ((a), (c), (d), (e) as proposed; (b) changed at acceptance; the second
+bullet of (b), and (f), approved after acceptance):
 - **(a) Explicit `fn` hold-name parameters (ADR-0022).** Their only use was relating a hold to
   its outcome, which C1 now forbids across a call. *Proposed:* withdraw them: remove
   `generics` from `fn_decl` and `Fn` in `02`.
@@ -610,6 +613,8 @@ where the documents disagree. Severity: critical (C), high (H), medium (M), low.
   - `?` on a plain `Outcome` maps `Aborted(why)` to `Err(why)`; on `Unknown` it is still N0203;
   - `?` on a `Result<_, E>` whose `E` is not `Reason` (e.g. `Insufficient`) propagates
     `Err(e.reason)`. This replaces ADR-0021 point (c)'s "becomes `Aborted(e.reason)`".
+    *Approved after acceptance:* without it, `remit`'s `reserve(…)?` would not type-check
+    under (b).
 
   `remit` becomes `-> Result<(), Reason>` and ends in `Ok(())`.
 - **(c) N0308 for the other-rail call,** instead of reusing N0903.
@@ -617,6 +622,11 @@ where the documents disagree. Severity: critical (C), high (H), medium (M), low.
   `STRING`) and the examples stay unchanged.
 - **(e) Hold-bound outcomes become `Outcome<ι>`** (adapters write `-> Outcome<h>`), rather than
   `Committed(Receipt<T, ι>)`.
+- **(f) `owed(K)` and amount mismatches.** *Approved after acceptance.* When a rail reports a
+  commit for `n′ ≠ n` (M1), `owed(K)` counts `max(n, n′)` for that collection until a human
+  resolves it. If it counted only `n`, settlement could sweep part of an oversized deposit
+  before resolution. The runtime knows `n′` because the rail reported it, so this needs no
+  oracle (`formal/lambda-nolos.md` §3.1, Lemma 4; `07`, `08`).
 
 **Guarantees affected:** none weakened.
 - **G1:** H4 closes the host boundary; C1 and H1 close function, list and early-exit gaps.
