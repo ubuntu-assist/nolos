@@ -15,7 +15,7 @@
 use nolos_diagnostics::{codes, Diagnostic, Label};
 use nolos_syntax::{TokenKind, P};
 
-use crate::{quote, Lexer, Mode};
+use crate::{quote, Delim, Lexer, Mode};
 
 const VALID_ESCAPES: &str =
     "valid escapes are `\\n`, `\\t`, `\\\\`, `\\\"`, `\\{`, `\\}` and `\\u{…}` with 1 to 6 hex digits";
@@ -41,7 +41,9 @@ impl Lexer<'_> {
                     let brace = self.pos;
                     self.pos += 1;
                     self.push(TokenKind::InterpStart, brace);
-                    self.modes.push(Mode::Interp { depth: 0 });
+                    let delims = self.delims.len();
+                    self.delims.push(Delim::Interp);
+                    self.modes.push(Mode::Interp { depth: 0, delims });
                     return;
                 }
                 (Some(b'}'), _) => {
@@ -83,21 +85,26 @@ impl Lexer<'_> {
     /// `{` and `}` inside an interpolation: nested braces are ordinary punctuation; the `}`
     /// that balances the interpolation's own `{` is `InterpEnd` and resumes the string.
     pub(crate) fn interp_brace(&mut self, brace: u8, start: usize) {
-        let Some(Mode::Interp { depth }) = self.modes.last_mut() else {
+        let Some(Mode::Interp { depth, delims }) = self.modes.last_mut() else {
             return;
         };
+        let base = *delims;
         self.pos += 1;
         match (brace, *depth) {
             (b'{', _) => {
                 *depth += 1;
+                self.delims.push(Delim::Brace);
                 self.push(TokenKind::Punct(P::LBrace), start);
             }
             (_, 0) => {
+                // Closing the interpolation also drops anything left open inside it.
                 self.modes.pop();
+                self.delims.truncate(base);
                 self.push(TokenKind::InterpEnd, start);
             }
             (_, _) => {
                 *depth -= 1;
+                self.delims.pop();
                 self.push(TokenKind::Punct(P::RBrace), start);
             }
         }

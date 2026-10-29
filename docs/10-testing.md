@@ -15,6 +15,7 @@
 | Simulation | `tests/sim/` | `nolos test --simulate` | Fault scenarios per example |
 | Differential | `tests/diff/` | sim vs generated code | Identical ledger traces |
 | Soundness (property) | `tests/soundness/` | `proptest` | Random well-typed programs × random faults → invariants hold |
+| Lexer/parser agreement (property) | `crates/nolos-parser/tests/newline_agreement.rs` | `proptest` | Random nested programs: the lexer's MSISDN rule and §3.2 agree on every line break (ADR-0020); `PROPTEST_CASES` scales the run |
 | Fuzz | `fuzz/` | `cargo-fuzz` | Lexer, parser, IR parser, verifier: no panics |
 | Bug corpus | `tests/corpus/` | `nolos check` | Real incident patterns must be rejected |
 

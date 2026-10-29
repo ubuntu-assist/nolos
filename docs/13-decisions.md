@@ -232,7 +232,7 @@ payload.
 represents the unit pattern as `Tuple([])`; grouping produces no node.
 
 ## ADR-0018 — An MSISDN may start a line (amends ADR-0013 rule 5)
-**Status:** Accepted
+**Status:** Accepted; refined by ADR-0019
 **Context:** ADR-0013 rule 5 makes `+` an addition after any token that can end an expression,
 even across a line break. Under §3.2 that line break has already ended the statement, so a
 line starting with a phone number after a complete expression (`5000 XAF`, then
@@ -248,6 +248,50 @@ applies there: `(fee` followed by a line starting `+12345678)` is an addition.
 **Consequences:** The lexer and the parser agree on where a line break ends a statement.
 Inside a `{ }` block nested in brackets (`f({` … newline … `+237…`), the `+` is still an
 addition, because bracket depth counts only `(` and `[`.
+
+## ADR-0019 — The MSISDN line-start rule follows the innermost delimiter (refines ADR-0018)
+**Status:** Accepted; interpolation mismatch fixed by ADR-0020
+**Context:** ADR-0018 counted only `(` and `[`. A block inside brackets, such as `f({` followed
+by a line starting `+237670000000`, was treated as "inside brackets". The `+` lexed as an
+addition, although the parser treats newlines in that block as significant.
+**Decision:** The lexer keeps a stack of open delimiters `(`, `[` and `{`. A line-start `+`
+followed by 8–15 digits is an MSISDN when the innermost open delimiter is `{`, or nothing is
+open. Inside `(` or `[` it stays an addition (ADR-0013 rule 5). Interpolation braces do not
+push. Block braces inside an interpolation do, and an interpolation's closing `}` restores the
+stack to its height at the opening `{`, so delimiters left unclosed inside a broken
+interpolation cannot affect later lines.
+**Guarantees affected:** none.
+**Consequences:** The lexer's view matches the parser's: newlines are significant in blocks
+and at top level, and insignificant in `( )` and `[ ]`. One mismatch remains: the parser also
+treats newlines inside a string interpolation as insignificant, but an interpolation does not
+push. So in `{ "{a` followed by a line starting `+237670000000}" }`, the `+` lexes as an
+MSISDN, and the parser then reports a syntax error inside the interpolation.
+
+## ADR-0020 — Interpolations count as brackets for the MSISDN rule; lexer and parser must agree
+**Status:** Accepted
+**Context:** ADR-0019 left one mismatch. The parser treats newlines inside a string
+interpolation as insignificant, but interpolations did not push onto the lexer's delimiter
+stack. So inside a block, `"{a` followed by a line starting `+12345678}"` lexed as an MSISDN,
+and the parser then rejected it.
+**Decision:**
+1. An interpolation pushes an `interp` marker onto the delimiter stack. For the MSISDN
+   line-start rule it behaves like `(`: a line-start `+` inside it stays an addition. The
+   interpolation's closing `}` pops back to the height below the marker (ADR-0019).
+2. **Principle:** the lexer's MSISDN rule must treat newlines exactly as the parser's §3.2
+   rule does. Wherever the parser treats a line break as ending a statement (top level,
+   blocks, arm lists), a line-start `+` + 8–15 digits is an MSISDN. Wherever line breaks are
+   insignificant to the parser (`( )`, `[ ]`, call arguments, interpolations), it is an
+   addition. Any future mismatch between the two is a bug to fix, not a reason for a new
+   ADR.
+3. A property test (`crates/nolos-parser/tests/newline_agreement.rs`) enforces the principle.
+   It generates random programs that nest blocks, brackets, calls and interpolations, places a
+   line-start `+…` in each, and requires them to parse with no diagnostics. A wrong choice
+   either way makes the parser report an error.
+
+**Guarantees affected:** none.
+**Consequences:** The lexer's delimiter stack now mirrors exactly where the parser treats
+newlines as significant. If the parser gains another newline-insensitive context, the lexer
+must push for it, and the property test must generate it.
 
 ## Open questions
 

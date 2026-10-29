@@ -27,6 +27,13 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
   `tests/parser/snapshots/example@*.snap`).
 - ADR-0018: `+` + 8–15 digits at the start of a line is an MSISDN outside `(`/`[` (the lexer
   tracks bracket depth); inside brackets ADR-0013 rule 5 still makes it an addition.
+- ADR-0019: the lexer tracks a stack of open `(`, `[`, `{` instead of a bracket count; a
+  line-start `+` + 8–15 digits is an MSISDN when the innermost delimiter is `{` or none.
+  Interpolations restore the stack when they close.
+- ADR-0020: an interpolation pushes an `interp` marker that acts like `(` for the MSISDN
+  rule. Principle: the lexer's MSISDN rule must treat newlines exactly as the parser's §3.2
+  does; mismatches are bugs. Enforced by the `newline_agreement` property test (512 cases
+  in CI; it found the interpolation case before the fix; 200k cases pass).
 - ADR-0017: the same rule for patterns: `()` is the unit pattern, `(p)` is grouping, tuple
   patterns have 2+ elements; variant payloads (`Committed(r)`) are not tuples.
 

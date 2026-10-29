@@ -86,8 +86,11 @@ Rules:
 - `DURATION` and `SIZE` take integers only: `1.5s` is `1.5` followed by `s`.
 - `+` followed by 8–15 digits is an `MSISDN` when the previous token cannot end an
   expression (an identifier, a literal, `)`, `]`, `}` or a postfix `?`), or when a line
-  break precedes it outside any `(` or `[` (ADR-0018):
-  `pay(+237676000000)` and a line starting `+237676000000` are MSISDNs; `x+12345678`,
+  break precedes it and the innermost open delimiter is a block `{` or there is none
+  (ADR-0018–ADR-0020). A string interpolation counts like `(`. This rule must treat
+  newlines exactly as §3.2 does; a property test checks that they agree:
+  `pay(+237676000000)`, a line starting `+237676000000`, and the same line inside `f({ … })`
+  are MSISDNs; inside an interpolation such a line is an addition; `x+12345678`,
   `r? +12345678`, `{ a } +12345678`, and `(fee` followed by a line starting `+12345678)`, are
   additions.
 - A money literal never becomes a float at any stage: tokens carry no value, only a span.

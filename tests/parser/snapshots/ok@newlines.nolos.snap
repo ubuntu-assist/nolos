@@ -18,4 +18,5 @@ input_file: tests/parser/ok/newlines.nolos
       (expr money:"5000 XAF")
       (expr msisdn:+237670000000)
       (let e (+ fee int:12345678))
+      (expr (call f (block (tail msisdn:+237670000000))))
       (tail (if a (block (tail b)) (block (tail c)))))))

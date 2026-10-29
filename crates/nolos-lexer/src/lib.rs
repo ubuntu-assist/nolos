@@ -42,7 +42,7 @@ pub fn lex(file: FileId, src: &str, currencies: &CurrencyTable) -> Lexed {
         currencies,
         pos: 0,
         newline: false,
-        bracket_depth: 0,
+        delims: Vec::new(),
         error_start: None,
         modes: Vec::new(),
         out: Lexed::default(),
@@ -58,9 +58,8 @@ struct Lexer<'s> {
     pos: usize,
     /// Whether a `\n` was skipped since the last token.
     newline: bool,
-    /// Unclosed `(` and `[` (braces, including interpolation braces, do not count). Inside
-    /// brackets a line break does not end an expression, so ADR-0018 does not apply there.
-    bracket_depth: u32,
+    /// Open delimiters, innermost last (ADR-0019, ADR-0020).
+    delims: Vec<Delim>,
     /// Start of the current run of invalid characters, if any.
     error_start: Option<usize>,
     /// Open strings and interpolations, innermost last. Empty at the top level.
@@ -68,13 +67,27 @@ struct Lexer<'s> {
     out: Lexed,
 }
 
+/// An open delimiter, for the MSISDN line-start rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Delim {
+    /// `(` or `[`: newlines are insignificant, as in the parser.
+    Bracket,
+    /// `{` of a block: newlines end statements.
+    Brace,
+    /// An `{expr}` interpolation: the parser treats its newlines as insignificant, so it acts
+    /// like `(` for this rule (ADR-0020).
+    Interp,
+}
+
 /// What the lexer is inside of.
 #[derive(Clone, Copy, Debug)]
 enum Mode {
     /// String text; `open` is the byte offset of the opening `"`.
     Str { open: usize },
-    /// An `{expr}` interpolation; `depth` counts unclosed `{` within it.
-    Interp { depth: u32 },
+    /// An `{expr}` interpolation; `depth` counts unclosed `{` within it, and `delims` is the
+    /// height of the delimiter stack below its `Delim::Interp` marker, restored at its
+    /// closing `}`.
+    Interp { depth: u32, delims: usize },
 }
 
 impl Lexer<'_> {
@@ -128,9 +141,10 @@ impl Lexer<'_> {
                         self.pos += len;
                         self.push(TokenKind::Punct(p), start);
                         match p {
-                            P::LParen | P::LBracket => self.bracket_depth += 1,
-                            P::RParen | P::RBracket => {
-                                self.bracket_depth = self.bracket_depth.saturating_sub(1);
+                            P::LParen | P::LBracket => self.delims.push(Delim::Bracket),
+                            P::LBrace => self.delims.push(Delim::Brace),
+                            P::RParen | P::RBracket | P::RBrace => {
+                                self.delims.pop();
                             }
                             _ => {}
                         }
@@ -313,10 +327,13 @@ impl Lexer<'_> {
 
     /// Whether the `+` at the cursor starts an MSISDN: `+` and 8 to 15 digits, where either
     /// the previous token cannot end an expression (ADR-0013), or a line break precedes the
-    /// `+` outside any `(` or `[` (ADR-0018). In the second case §3.2 has already ended the
-    /// previous statement, so `+` cannot be an addition.
+    /// `+` and the innermost open delimiter is a block `{` or there is none (ADR-0019,
+    /// ADR-0020). In the second case §3.2 has already ended the previous statement, so `+`
+    /// cannot be an addition. This must treat newlines exactly as the parser does; the
+    /// `newline_agreement` property test checks it.
     fn starts_msisdn(&self) -> bool {
-        let new_statement = self.newline && self.bracket_depth == 0;
+        let in_block = matches!(self.delims.last(), None | Some(Delim::Brace));
+        let new_statement = self.newline && in_block;
         (new_statement || !self.prev_ends_expression()) && self.msisdn_len().is_some()
     }
 
