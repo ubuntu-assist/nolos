@@ -4,6 +4,11 @@
 
 #![deny(unsafe_code)]
 
+pub mod ast;
+mod print;
+mod symbol;
 mod token;
 
+pub use print::{print, print_with_spans};
+pub use symbol::{Interner, Symbol};
 pub use token::{newline_ends_statement, Kw, Token, TokenKind, P};

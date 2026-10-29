@@ -224,18 +224,29 @@ put each `.call()` on its own line.
 
 ## 5. AST (shape)
 
-Arena-allocated, ID-indexed. Every node has a `Span`. Key nodes:
+Arena-allocated, ID-indexed (`crates/nolos-syntax/src/ast.rs`). A `Module` owns one arena per
+node kind; nodes refer to each other by typed IDs (`ItemId`, `ExprId`, `StmtId`, `PatId`,
+`TypeId`, `BlockId`). Every node has a `Span`. Key nodes:
 
 ```
 Module { items }
-Item::{Import, Type, Rail, Session, Flow, Fn, Tariff}
+Item::{Import, Type, Rail, Session, Flow, Fn, Tariff, Error}
 Flow { name, params, ret, within, body }
-Stmt::{Let, Defer, For, Return, Expr}
+Stmt::{Let, Defer, For, Return, Expr, Error}
 Expr::{Lit, Path, Call, Method, Field, Binary, Unary, Try, Tuple, List, Block, If, Match,
        Lambda, Escalate, Error}
-Pattern::{Bind, Wild, Tuple, Variant}
-TypeExpr::{Path{args}, List, Tuple}
+Pattern::{Bind, Wild, Tuple, Variant, Error}
+TypeExpr::{Path{args}, List, Tuple, Error}
 ```
+
+- Every node family has an `Error` variant, so the parser can always return a full `Module`.
+- Names and literal text are interned symbols. Literals keep their exact source text
+  (`5000 XAF`) and are never converted to numbers in the AST.
+- A string literal is `Lit::Str(parts)`: decoded text pieces and interpolated `ExprId`s, in
+  order.
+- `x.f(args)` is `Method`; `x.f` alone is `Field`; `f(args)` is `Call`.
+- Snapshot form: `nolos_syntax::print` renders an indented S-expression, with literals as
+  `kind:text` (`money:"5000 XAF"`); `print_with_spans` adds `@start..end` to every node.
 
 ## 6. Conformance tests
 

@@ -3,6 +3,9 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M2 (started): AST in `nolos-syntax` (arena-allocated, typed IDs, a span on every node, an
+  `Error` variant in every node family), a symbol interner, and an S-expression printer for
+  parser snapshots (`docs/02-grammar.md` §5 updated).
 
 ## M1 — Lexer (2026-10-29)
 - Hand-written lexer (`nolos-lexer`) for every token in `02-grammar.md` §2: whitespace,

@@ -1,0 +1,44 @@
+---
+source: crates/nolos-syntax/tests/print.rs
+expression: print(&b.m)
+---
+(module
+  (import fx::rates (as rates))
+  (type Employee
+    (generics T)
+    (record
+      (field (@copy) id String)
+      (field (@max_len int:20) tags (list T))
+      (field pair (tuple Int Bool))))
+  (type Status (enum (variant Pending) (variant Done Receipt)))
+  (rail MTN GsmaMM_v1_2 (opt async callback poll) (opt timeout duration:3s))
+  (session ussd Pay duration:180s size:"182 chars"
+    (step ask duration:20s (-> Pin))
+    (step go duration:4s (block (tail (call pay)))))
+  (tariff fee
+    (Amount XAF int:0)
+    (Amount XAF int:0)
+    (row money:"0 XAF" ..= money:"5000 XAF" money:"100 XAF")
+    (row money:"5001 XAF" .. (pct:1.5% round up)))
+  (flow run
+    (@audit off (str "batch job"))
+    (params (param xs (list Int)))
+    (-> (Outcome (tuple)))
+    (within duration:4s)
+    (block
+      (let (tuple a _) (: (tuple Int Int)) (tuple (+ int:1 (* int:2 int:3)) (- x)))
+      (let q (? (call fx::quote USD)))
+      (for e
+        (method xs map (lambda e (field e salary)))
+        (block (tail (call sms msisdn:+237670000000 (str "Paid " (interp amt) " {ok}")))))
+      (expr
+        (if
+          (&& (! done) (>= n int:0))
+          (block (tail (list)))
+          (if bool:true (block (tail (escalate h))) (block (return)))))
+      (expr (match s (arm (variant Status::Done r) r) (arm _ (error))))
+      (error)
+      (let (error) (: (error)) money:"5000 XAF")
+      (return (tuple))))
+  (fn helper (params) (-> Bool) (block (tail bool:false)))
+  (error))
