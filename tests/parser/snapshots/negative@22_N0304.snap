@@ -1,0 +1,5 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn negative() {\nlet (fee, rest) = split(funds, [10%])\n}\n"
+---
+(module (fn negative (params) (block (let (tuple fee rest) (call split funds (list pct:10%))))))

@@ -1,0 +1,5 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn negative() {\nlet _ = c.post(r)\n\n}\n"
+---
+(module (fn negative (params) (block (let _ (method c post r)))))

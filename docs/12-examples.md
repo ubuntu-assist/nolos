@@ -62,7 +62,7 @@ flow payroll(company: Wallet, staff: [Employee], batch: IdemKey) -> Result<(), I
   let pool  = company.reserve(total, expires = 2h)?
   let parts = pool.split_by(staff, e -> e.salary)   // Σ parts == total, checked
   for (e, part) in parts {
-    pay_one(e, part, batch.derive(e.id))
+    pay_one(e, part, batch.derive(part.id))
   }
   Ok(())
 }
@@ -320,6 +320,19 @@ let parts = pool.split_by(staff, e -> current_salary(e))
 // N0102: leaving a loop over holds early drops the parts not yet visited
 for (e, part) in parts {
   if e.blocked { return Ok(()) }
-  pay_one(e, part, batch.derive(e.id))
+  pay_one(e, part, batch.derive(part.id))
 }
+
+// N0102: a linear value bound to `_` is dropped, not used
+let _ = c.post(r)
+
+// N0207: a probe from MTN_MoMo asked through another rail binding
+match MTN_MoMo::credit(hold, to, key) {
+  Committed(r) => hold.post(r)
+  Aborted(why) => hold.void(why)
+  Unknown(p)   => escalate(hold, Orange_Money::status(p))
+}
+
+// N0304: a percentage part needs a rounding mode
+let (fee, rest) = split(funds, [10%])
 ```

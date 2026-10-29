@@ -3,6 +3,32 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- ADR-0024 (third review, model vs. reality):
+  - **Keys:** each idempotency key binds one operation; a different operation under the same
+    key gets `Aborted(DuplicateKey)`, and retries return the original result. `split_by`
+    parts have an `@copy` `id` (`payroll.nolos` uses `batch.derive(part.id)`).
+  - **Durability:** flows and `defer` arms are durable segmented state machines (`01` §16),
+    with atomic segment transactions, a checkpoint before each rail request, and resume
+    after a crash. Expiry applies only to never-sent holds and aborts the owning flow.
+  - **Probes** carry their rail binding: `p.status()`, and a mismatch is new N0207.
+  - **Unattributed deposits** go to `U(K)`, which is owed and not settleable. Escalated
+    money goes to a suspense account.
+  - **Human resolution** of escalations requires final-outcome evidence, with an optional
+    maker-checker threshold in `nolos.toml`.
+  - **Removed:** `InternalLedger`, plus `allowance.spend` and `debit` until M8.
+  - **`convert`** runs against the FX desk and returns
+    `Result<(Money, Money), (Insufficient, Money)>`.
+  - **Discarding** a linear value via `_` or an expression statement is N0102. A `Percent`
+    split part needs `round` (N0304).
+  - **λ-Nolos:**
+    - key table, R-Send/R-Deliver/R-Dup, atomic segments, R-Crash, and the **crash
+      equivalence** theorem;
+    - R-Expire-Abort, `U` with R-Excess-Deposit, suspense `Z`, FX desk with T-Convert;
+    - human rules with `ok` (evidence + approvals);
+    - assumption A3 (finite environment) for termination, and Agreement extended to keys
+      and human resolution;
+    - §10 records the review.
+  - New negative examples 20–22. `03` §10 lists every theorem.
 - ADR-0022 (independent review):
   - **Custody types:** `Hold` (outbound, `capture`, `post` → `()`) is now separate from
     `Collection` (`Rail::expect`, no `capture`, `post` → `Money`).

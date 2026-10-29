@@ -8,7 +8,7 @@ flow payroll(company: Wallet, staff: [Employee], batch: IdemKey) -> Result<(), I
   let pool  = company.reserve(total, expires = 2h)?
   let parts = pool.split_by(staff, e -> e.salary)   // Σ parts == total, checked
   for (e, part) in parts {
-    pay_one(e, part, batch.derive(e.id))
+    pay_one(e, part, batch.derive(part.id))
   }
   Ok(())
 }

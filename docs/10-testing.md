@@ -39,6 +39,11 @@ expected code. Seed list:
 
 The corpus doubles as the evidence table for pitches.
 
+**Crash equivalence (ADR-0024).** For every simulation scenario, the same run is repeated with
+`crash_after(n)` for each `n` up to the number of effects. Each crashed run must end in the
+same ledger state, with the same rail requests (per key), as the uncrashed run. The faults
+`excess_deposit` and `reuse_key` exercise the unattributed bucket `U(K)` and key binding.
+
 ## 3. Soundness generator
 
 `proptest` strategy generates small flows from a grammar of well-typed constructs

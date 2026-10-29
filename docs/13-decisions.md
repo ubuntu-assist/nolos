@@ -644,6 +644,138 @@ bullet of (b), and (f), approved after acceptance):
 - ADR-0022's explicit hold-name parameters are withdrawn (point a). The parser rejects
   `fn f<h>(…)` with N0020, as it already did for flows.
 
+## ADR-0024 — Model vs. reality: keys, durability, probes, suspense, human resolution
+**Status:** Accepted
+**Context:** A third review compared λ-Nolos and the spec, as amended by ADR-0023, with how
+money actually moves.
+The calculus assumed things the spec does not guarantee:
+- a flow never crashes between a rail request and its response;
+- an idempotency key is used for only one operation;
+- every deposit on a collection account matches an expectation;
+- escalations end somewhere defined.
+
+It also found leftovers that contradict the current model (`InternalLedger`,
+`allowance.spend`, `debit`, the `Money` split rule in `01`).
+
+**Decision:**
+1. **C-1, keys bind operations.**
+   - The runtime binds each `IdemKey`, on first use, to one operation:
+     `(rail, op, hold name, amount, counterparty)`.
+   - The same key with a *different* operation is never sent to the rail: it returns
+     `Aborted(DuplicateKey)` for the new hold. This is a true abort, because the rail did
+     nothing for that hold, so voiding it is safe.
+   - The same key with the *same* operation (a host or resume retry) returns the original
+     result, or the current status if the original was `Unknown` (open point b).
+   - The calculus models keys (a key table `D`), and **A1 is restated per key**: all the
+     rail's reports for a key agree with one fate.
+   - Each `split_by` part gets a unique `@copy` `id`, and the docs and examples derive keys
+     from it: `batch.derive(part.id)`.
+2. **H-1, durable flows.**
+   - Every flow is a durable state machine split into **segments** at rail calls.
+   - A segment's ledger effects form **one atomic ledger transaction**.
+   - A **checkpoint** (continuation, linear state, key, hold) is written in that transaction
+     *before* each rail request.
+   - After a crash the flow **resumes** from its last checkpoint. A pending request is resumed
+     by status or lookup, as in ADR-0023 decision 12. Only if the rail has no record of the
+     key does the runtime send the request, with the same key; C-1 makes that safe.
+   - **Auto-expiry** applies only to `Reserved` holds that were never sent to a rail, and
+     what it does to the owning flow is open point (a).
+   - The calculus splits the rail call into R-Send (checkpoint, key binding, fate decided)
+     and R-Deliver (the report). R-Crash loses an undelivered report, and R-Resume
+     re-delivers one from the key table.
+   - New theorem: **crash equivalence**. Every execution with crashes ends in the same ledger
+     state as one without.
+   - The simulator's `crash_after(n)` must restore an equivalent state, which the
+     differential tests check.
+3. **H-2, probes know their rail.** A probe carries its rail binding. The status call is
+   `p.status()`. `R::status(p)` with a probe from another binding is the new error **N0207**
+   (N0205 and N0206 belong to ADR-0023).
+4. **H-3, unattributed deposits.**
+   - A deposit on a collection account `K_R` that matches no `Pending` collection, or
+     exceeds it, goes to that binding's **unattributed** suspense bucket `U(K_R)`.
+   - `U` is owed and **not settleable**: `free(K_R) = W(K_R) − owed(K_R) − U(K_R)`.
+   - Only a human, using rail statements, attributes it (decision 6).
+5. **M-2, escalated money.** Escalated `Money` (`X` in the calculus) goes to a durable
+   **suspense account**, in the same ledger transaction as the escalation. Like `K`, it is
+   not a wallet.
+6. **M-1, M-4, human resolution.** An escalation is closed only by a human recording a
+   **final rail outcome** with evidence (open point d):
+   - an outbound hold with a final **commit** is resolved *delivered* (counted as posted);
+   - an outbound hold with a final **abort** is resolved *refunded* (funds back to the
+     source wallet);
+   - an escalated collection is closed as in ADR-0023: received (its deposit moves from
+     `K_R` to a designated account) or not received;
+   - escalated money is credited from suspense to a designated account;
+   - **attribution** moves `U` to a designated account.
+   - Above a configurable amount, closing needs a second approver (maker-checker, settled
+     point d).
+
+   A deposit that arrives after a collection was closed goes to `U` (M-4). The calculus gains
+   human rules `R-Human-*`, each requiring the final fate. Conservation and Agreement extend
+   to them.
+7. **M-3, failed split.** 01 is aligned with the calculus: a failed split (of a hold or of
+   `Money`) stops the flow and escalates **everything it owns**. Inside a `defer` arm, it
+   stops that arm and escalates everything the arm owns (Low).
+8. **M-5, no silent discard.** Binding a linear value to `_` (`let _ = m`, a `_` pattern), or
+   leaving a linear value as the value of an expression statement (e.g. `c.post(r)` on a
+   `Collection`, which returns `Money`), is **N0102**.
+9. **M-6:** the `InternalLedger` adapter is removed. Internal transfers are `capture` +
+   `credit`.
+10. **M-7:** `allowance.spend` and `debit` are removed from `01` until M8. `convert` becomes a
+    ledger operation against an **FX desk account** (not a wallet) with an explicit quote:
+    `convert(m, quote, round = R) -> Result<(Money<C2,S2>, Money<C1,S1>), (Insufficient, Money<C1,S1>)>`.
+    `Err` hands the input `Money` back, so the money stays explicit (settled point c). It
+    gets a calculus rule: two currencies and the desk's balance per currency. This replaces
+    ADR-0023's per-currency exchange buckets: the desk *is* the exchange bucket, as an
+    account.
+11. **M-8:** `defer` arms are segmented and checkpointed like flows, and resume after a crash.
+12. **Low-severity fixes:**
+    - no lists of `Collection` for now (`[Hold<C>]` and `[(T, Hold<C>)]` only);
+    - `spend` (ADR-0023's placeholder row) leaves the calculus until M8;
+    - a plain `Probe` (from an outcome without a hold) is documented as carrying no money;
+    - a `Percent` part in `split` requires `round = R` (N0304);
+    - T-Read also reads `Money.amount`;
+    - `Account` maps to `Wallet` in the calculus (`credit`, `hold_funds`);
+    - every cross-reference is checked;
+    - `03` §10 lists every theorem.
+
+**Settled points** ((a), (b), (d) as proposed, (d) extended; (c) changed at acceptance):
+- **(a) Expiry of a never-sent hold owned by a suspended flow.** Expiry is atomic with
+  **aborting that flow**. The hold returns to its wallet (safe: no rail was ever asked),
+  everything else the flow owns is escalated, and the flow is not resumed. Values owned by a
+  scheduled `defer` are not the flow's (ADR-0023) and are untouched.
+- **(b) Retry of a key whose original result was `Unknown`.** The retry returns the rail's
+  current status for that key: `Committed` or `Aborted` if final by then, else `Unknown` with
+  the same probe binding.
+- **(c) FX desk liquidity.** `convert` returns
+  `Result<(Money<C2,S2>, Money<C1,S1>), (Insufficient, Money<C1,S1>)>`. On `Err` the input
+  `Money` comes back explicitly, next to the reason, and must be used (linear), so nothing is
+  lost or hidden.
+- **(d) Evidence for closing an escalation.** A final rail status for the key (fetched by the
+  runtime), or a rail statement line referencing the key, stored in the escalation record with
+  the human's identity. A close without either is refused.
+  - **Maker-checker (added at acceptance).** Optionally, above a configured amount per
+    currency (`nolos.toml`: `[escalation] second_approver_above = { XAF = "1000000 XAF" }`),
+    closing an escalation needs a **second approver** different from the first. Both
+    identities are stored. Below the amount, or when the setting is absent, one approver
+    suffices.
+
+**Guarantees affected:** none weakened.
+- Conservation gains the buckets `U` (unattributed) and suspense (replacing `X`), plus human
+  rules that move between buckets.
+- Agreement extends to human resolutions.
+- Crash equivalence lifts every theorem to executions with crashes.
+- G5 (idempotency) gets a runtime meaning and a calculus model.
+
+**Consequences:**
+- `payroll.nolos` changes to `part.id`.
+- The roadmap's M3 adapter list drops `InternalLedger`.
+- `offline.nolos` stays an M8 example (as in ADR-0023), while `01` drops allowances until
+  then.
+- One new code, N0207.
+- The calculus changes substantially: keys, send/deliver, crash/resume, human rules, `U`,
+  suspense, `convert`.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

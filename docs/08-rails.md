@@ -101,10 +101,20 @@ collection_account = "collections:orange"
 
 A program sees `R::collection` as a `CollectionAccount` with no money operations (N0307).
 The runtime may **settle** a collection account outside flows, e.g. sweep it to a bank
-account. Settlement withdraws at most `W(K) − owed(K)`, where `owed(K)` is every collection
+account. Settlement withdraws at most `W(K) − owed(K) − U(K)`, where `owed(K)` is every collection
 of that binding in `Pending` or `Escalated` and not yet resolved by a human, **whatever the
 rail's outcome** (ADR-0022). So every `post` on an internal-custody hold can always be paid,
 and the runtime never needs to know an outcome the rail has not reported.
+
+**Unattributed deposits (ADR-0024).** A deposit that matches no open collection, the part of a
+deposit above its collection's amount, and a deposit for a collection a human already closed
+go to the binding's **unattributed** bucket `U(K)`. `U(K)` is never settled automatically: a
+human attributes it, from rail statements, to a designated account.
+
+**Probes and keys (ADR-0024).** A probe records the rail binding that issued it, so
+`p.status()` always asks the right rail (`R::status(p)` across bindings is N0207). Each
+idempotency key is bound to one operation (`01` §7): a different operation under the same key
+is never sent.
 
 The compiler reads adapters for **types, latency, idempotency and custody**; the codegen reads
 them to emit HTTP clients. Any field the compiler cannot statically validate (paths,
@@ -115,7 +125,9 @@ headers) is checked against an optional OpenAPI file.
 1. `GsmaMM_v1_2` (MTN MoMo / Orange Money style)
 2. `Mojaloop_FSPIOP_v1_1`
 3. `Aggregator_Generic` (Paystack/PawaPay-style: create → webhook → status)
-4. `InternalLedger` (same-ledger transfers; always `Committed` or `Aborted`, never `Unknown`)
+
+Internal transfers within our ledger use no adapter: `capture` then `credit` (`InternalLedger`
+was removed, ADR-0024).
 
 ## 3. Simulator (`nolos-sim`)
 
@@ -134,7 +146,9 @@ Fault vocabulary (CLI `--simulate` and `simulate()` in tests):
 | `lost_callback` | callback never arrives; only polling works |
 | `stuck_pending` | status stays pending forever (exercises Timeout arm) |
 | `http_5xx_but_done` | 5xx returned but rail committed (GSMA lookup case) |
-| `crash_after(n)` | process crashes after n effects; restart and resume defers |
+| `crash_after(n)` | process crashes after n effects; restart and resume flows and defers from their checkpoints. The run must end in the same ledger state, with the same rail effects, as without the crash (ADR-0024) |
+| `excess_deposit(n)` | the rail deposits `n` more than the collection expected, or deposits for no open collection: the excess goes to `U(K)` and is not settled (ADR-0024) |
+| `reuse_key` | the program (or host) reuses a key for a different operation: never sent, `Aborted(DuplicateKey)` (ADR-0024) |
 | `late_success_after_abort(after=D)` | the rail reports a failure, then commits after D. With `aborts_final = false` and D within `abort_final_after`, the program reconciles and settles correctly. Otherwise (`aborts_final = true`, or D past `abort_final_after`), A1 or A1′ is broken: the runtime must journal and escalate the contradiction (ADR-0022, ADR-0023) |
 | `commit_amount(n)` | the rail commits, but for amount n instead of the hold's: delivered as `Unknown`, journaled, reconciliation exception (ADR-0023) |
 
@@ -143,8 +157,9 @@ scenario, and fails loudly on violation:
 - conservation per currency, including inbound deposits on collection accounts;
 - agreement with the rail: a posted hold's rail committed it, for its amount, and a hold
   voided after a call was aborted;
-- settlement within `W(K) − owed(K)` for every rail binding;
-- no orphan holds, also after a failed runtime assertion;
+- settlement within `W(K) − owed(K) − U(K)` for every rail binding, and never of `U(K)`;
+- no orphan holds, also after a failed runtime assertion or an expiry abort;
+- crash equivalence for `crash_after(n)` against the same run without the crash;
 - totality.
 
 Also exposed as an HTTP server (`nolos sim serve`) so generated TS/Kotlin/Go code can be tested

@@ -60,6 +60,8 @@ pub mod codes {
     /// Element access on a list of holds (ADR-0022).
     pub const N0109: Code = Code::new(109);
     /// A money operation on a rail's collection account (ADR-0021 follow-up).
+    /// A probe asked through another rail binding's `status` (ADR-0024).
+    pub const N0207: Code = Code::new(207);
     pub const N0307: Code = Code::new(307);
     /// `assert` outside a `@test` function.
     pub const N0702: Code = Code::new(702);

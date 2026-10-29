@@ -49,7 +49,7 @@ sensible diagnostics and a full module.
 - [ ] TypeScript backend for flows, match, rail calls, defers
 - [ ] `@nolos/runtime` (TS): Money, in-memory ledger, Postgres ledger, scheduler, journal;
       write-ahead before rail requests; per-binding collection accounts (ADR-0023)
-- [ ] Adapters: `InternalLedger`, `GsmaMM_v1_2`
+- [ ] Adapters: `GsmaMM_v1_2` (`InternalLedger` removed by ADR-0024: internal transfers are `capture` + `credit`)
 
 **Accept:** `nolos build examples/p2p.nolos --target ts` produces code passing `tsc --strict`;
 bug-corpus items 1, 3, 5, 6, 9 rejected with the right codes.
@@ -61,7 +61,11 @@ bug-corpus items 1, 3, 5, 6, 9 rejected with the right codes.
 - [ ] Adapters: `Mojaloop_FSPIOP_v1_1`, `Aggregator_Generic`; loader checks N0902–N0904
 - [ ] `nolos-sim` IR interpreter with the full fault vocabulary (`08-rails.md` §3), incl.
       `commit_amount` and `late_success_after_abort(after)`
-- [ ] `EscalationQueue` resolve API for collections (shrinks `owed(K)`, ADR-0023)
+- [ ] `EscalationQueue` resolve API for collections (shrinks `owed(K)`, ADR-0023), outbound
+      holds, suspense money and `U(K)`, with required evidence and optional maker-checker
+      (ADR-0024)
+- [ ] Durable segmented flows and defer arms: atomic segment transactions, checkpoints,
+      resume; key binding (`DuplicateKey`); `crash_after(n)` equivalence tests (ADR-0024)
 - [ ] `nolos test --simulate`; soundness property suite (10k cases)
 - [ ] Differential testing sim vs generated TS
 
@@ -95,7 +99,8 @@ if Nolos does not reduce incidents, fall back to a TS linter + SDK (see ADR-0001
 
 ## M8 — Offline allowances + WASM (≈8 weeks)
 
-- [ ] `Allowance<C>` typestate + escrow sum invariant (G6)
+- [ ] `Allowance<C>` typestate + escrow sum invariant (G6); allowances return to `01` with
+      their own ADR (removed until M8 by ADR-0024)
 - [ ] WASM target for the offline subset
 - [ ] Secure-element attestation hooks in runtime
 

@@ -65,7 +65,7 @@ Unknown(Probe)`, for outcomes not tied to a hold. A rail operation that takes a 
 ADR-0022, review R7).
 
 **Evidence is abstract (ADR-0023).** `Receipt<ι>`, `Abort<ι>`, `Probe<ι>` and `Outcome<ι>`
-have no constructors in programs; only rail operations and `rail::status` produce them.
+have no constructors in programs; only rail operations and `p.status()` produce them.
 `Probe<ι>` never unifies with or coerces to plain `Probe`, so `escalate(p)` cannot bypass
 N0108. Writing `Committed(x)` at type `Outcome<ι>`, or any conversion, is **N0310**.
 
@@ -94,8 +94,10 @@ N0108. Writing `Committed(x)` at type `Outcome<ι>`, or any conversion, is **N03
   hold in state `Reserved`. A `Pending` hold, and hold-bound evidence (`Receipt<ι>`, `Abort<ι>`,
   `Probe<ι>`, `Outcome<ι>`), never appears in a written type and never crosses a call or a
   `return` (**N0111**, see §4).
-- **Packed lists** (ADR-0022). `[Hold<C>]`, `[Collection<R,C>]` and lists of tuples containing
-  them have elements of type `∃ι.Hold<C,ι>` (etc.). `split_by` returns `[(T, Hold<C>)]`.
+- **Packed lists** (ADR-0022). `[Hold<C>]` and lists of tuples containing holds have elements
+  of type `∃ι.Hold<C,ι>`. There are no lists of `Collection` for now (ADR-0024).
+  `split_by` returns `[(T, Hold<C>)]`, and each part has a unique `@copy` field `id`
+  (ADR-0024).
   `for pat in list { … }` unpacks each element with a fresh rigid `ι` scoped to that
   iteration. Any other element access (`get`, `first`, `last`, …) is **N0109**, because it
   could alias or drop holds. The non-hold components of an element must be Copy, and a list
@@ -148,6 +150,9 @@ Rules:
 - Inside `for` over a list containing linear values, `return` and `?` → **N0102**, because
   the elements not yet visited would be dropped. The help says to settle the current element
   (void or escalate it) and to move any `?` before the loop (ADR-0023, H1).
+- **No silent discard (ADR-0024, M-5).** A linear value bound to `_` (in `let _ = e` or any
+  `_` sub-pattern) is never `Move`d, and neither is a linear value left as the value of an
+  expression statement. Both are dropped at that point → **N0102**.
 
 Implementation: standard forward may-analysis, worklist algorithm, bitsets per block.
 
@@ -205,6 +210,8 @@ linearity lattice (`Unmoved(state)`).
   (ADR-0023).
 - `defer reconcile` must have exactly the arms `Committed`, `Aborted`, `Timeout` → N0204, and
   a finite `until` → else **N0206** (ADR-0023).
+- A probe carries its rail binding: `p.status()` asks that binding. `R::status(p)` with a probe
+  of another binding → **N0207** (ADR-0024).
 - Missing arm → **N0201** with the missing variant listed.
 
 ## 7. Effect and budget analysis (G4)
@@ -261,19 +268,27 @@ programs run on the simulator:
   | held | `Reserved` and `Pending` outbound `Hold`s (a `Collection` sets nothing aside) |
   | live money | `Money` in program custody, including money captured by pending `defer`s |
   | delivered | posted outbound `Hold`s |
-  | escalated | escalated outbound `Hold`s, **plus** escalated `Money` (`X`, from a flow stopped by a failed split assertion) |
+  | escalated | escalated outbound `Hold`s not yet resolved |
+  | suspense | escalated `Money`, held in the durable suspense account (ADR-0024; was `X`) |
+  | unattributed | per collection account, deposits that match no open collection, `U(K)` (ADR-0024) |
   | settled | swept out of collection accounts by the runtime (`S`) |
-  | exchanged out | per currency, `Money` handed to the FX counterparty by `convert` |
-  | escrowed | allowance limits granted and not yet spent (M8) |
+  | FX desk | per currency, the FX desk account's balance; `convert` moves money between the program and the desk (ADR-0024; replaces ADR-0023's exchange buckets) |
 
-  Their sum equals Σ initial balances + Σ inbound (funds the rails deposited for
-  internal-custody operations) + Σ exchanged in (per currency, `Money` received from the FX
-  counterparty by `convert`). The check runs per currency (ADR-0023, M5).
-- **Agreement with the rail** (§5.6), under assumptions **A1** and **A1′** (rail honesty and
-  time-based finality, `01` §4): every posted hold's rail committed it, for the hold's amount
-  (ADR-0023, M1), and every hold voided after a rail call was aborted by its rail. A hold whose fate the program never learned (`Unknown`, then `Timeout`) ends
-  **settled correctly after reconciliation, or `Escalated`** (review R2).
-- **Settlement** never takes more than `W(K) − owed(K)`, per rail binding. `owed(K)` is every
+  Their sum equals Σ initial balances (wallets and the FX desk) + Σ inbound (all funds the
+  rails deposited on collection accounts, attributed or not). The check runs per currency.
+  Human resolutions only move amounts between buckets: delivered, refunded to a balance,
+  received, or attributed (ADR-0024). Allowances (escrow) return with M8.
+- **Agreement with the rail** (§5.6), under assumptions **A1 per key** and **A1′** (rail
+  honesty and time-based finality, `01` §4, §7):
+  - every posted hold's rail committed it, for the hold's amount (ADR-0023, M1);
+  - every hold voided after a rail call was aborted by its rail;
+  - a key reused for a different operation never reaches the rail (`Aborted(DuplicateKey)`);
+  - a hold whose fate the program never learned ends **settled correctly after
+    reconciliation, or `Escalated`** (review R2);
+  - an escalation is closed only with a final rail outcome as evidence, and its resolution
+    (delivered, refunded, received, not received) agrees with that outcome (ADR-0024).
+- **Settlement** never takes more than `W(K) − owed(K) − U(K)`, per rail binding, and always a
+  positive amount. `owed(K)` is every
   `Collection` of that binding in `Pending` or `Escalated` and not yet resolved by a human,
   whatever the rail's outcome (ADR-0022, ADR-0023), so the runtime computes it without knowing
   the rail's answers.
@@ -281,8 +296,12 @@ programs run on the simulator:
   defers, terminates under assumption **A2** (fairness: the runtime eventually processes every
   deferred entry, by resolving or timing out by its finite `until`, N0206).
 - **No orphan:** when a flow and its defers have finished, no hold is `Reserved` or
-  `Pending`. This includes flows stopped by a failed runtime assertion, because the runtime
-  escalates everything the flow owns (ADR-0021).
+  `Pending`. This includes flows stopped by a failed runtime assertion or by expiry of a
+  never-sent hold, because the runtime escalates everything the flow owns (ADR-0021,
+  ADR-0024).
+- **Crash equivalence** (ADR-0024): an execution with crashes (simulator `crash_after(n)`)
+  ends in the same ledger state, with the same rail effects, as one without. Flows and defer
+  arms are durable segmented state machines (`01` §16).
 - **Totality:** the runtime never encounters an unhandled outcome variant.
 
 A violation found by the suite is a P0 bug.
@@ -290,11 +309,23 @@ A violation found by the suite is a P0 bug.
 ## 10. Formal core (M2)
 
 `docs/formal/lambda-nolos.md` defines **λ-Nolos**, a small calculus with linear money,
-`Outcome`, `Hold` typestate and `defer`, with typing rules, small-step semantics, and proof
-sketches of progress, preservation, conservation and agreement with the rail. Its §7 lists
+`Outcome`, `Hold` and `Collection` typestate, idempotency keys, durable segments, the FX desk,
+suspense and human resolution, and `defer`. It has typing rules, a small-step semantics, and
+proof sketches of these theorems:
+- **Preservation**: typing is kept by every step;
+- **Progress**: a well-typed configuration is final or can step;
+- **Erasure**: the runtime needs no oracle for the rail's fate;
+- **Termination**: every execution is finite;
+- **Liveness**: under A2, every real execution ends;
+- **Crash equivalence**: crashes do not change the outcome;
+- **Conservation**: the bucket identity of §9;
+- **Agreement**: the ledger agrees with the rail, under A1 per key and A1′;
+- **No orphaned holds**.
+
+Its §7 lists
 rules in this document that the calculus shows to be unsound (F1–F3: no `Pending` state, and
 receipts and outcomes not tied to their hold) or ambiguous (F4–F10). **ADR-0021 resolves all
 ten**; §2, §4, §5 and §9 above include its rules (hold names, `Pending`, linear evidence,
-borrowing rail calls). Its §8 and §9 record the two independent reviews and their resolution
-(ADR-0022, ADR-0023), whose rules are also included above. Mechanisation in Lean 4 is
+borrowing rail calls). Its §8, §9 and §10 record the three independent reviews and their
+resolution (ADR-0022, ADR-0023, ADR-0024), whose rules are also included above. Mechanisation in Lean 4 is
 optional.

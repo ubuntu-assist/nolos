@@ -52,7 +52,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0021 | comparison operators cannot be chained | parser |
 | N0022 | {construct} arm has no body | parser |
 | N0101 | use of moved value `{x}` | linearity |
-| N0102 | linear value `{x}` dropped / hold not resolved on some path | linearity / typestate |
+| N0102 | linear value `{x}` dropped / hold not resolved on some path (including binding it to `_` or discarding it as an expression statement, ADR-0024) | linearity / typestate |
 | N0103 | `{method}` not allowed: `{x}` is in state {state} (e.g. a voluntary `void` of a `Pending` hold) | typestate |
 | N0104 | `{x}` was moved into a defer block | linearity |
 | N0105 | shadowing live linear binding `{x}` | resolve |
@@ -69,10 +69,11 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0204 | reconcile block must have arms Committed, Aborted, Timeout | exhaustiveness |
 | N0205 | `?` cannot be used on the outcome of a rail operation on hold `{x}`; match it | exhaustiveness |
 | N0206 | reconcile block needs a finite `until` | exhaustiveness |
+| N0207 | probe from rail `{a}` used with `{b}::status`; write `{p}.status()` | exhaustiveness |
 | N0301 | currency mismatch: {a} vs {b} | typeck |
 | N0302 | scale mismatch: {a} vs {b} | typeck |
 | N0303 | a bare number is not money; write `{n} {cur}` | typeck |
-| N0304 | rounding mode required | typeck |
+| N0304 | rounding mode required (including a `Percent` part in `split`, ADR-0024) | typeck |
 | N0305 | subtraction may underflow; use `checked_sub` | typeck |
 | N0306 | money × money is not defined | typeck |
 | N0307 | `{op}` is not available on collection account `{rail}::collection` | typeck |
