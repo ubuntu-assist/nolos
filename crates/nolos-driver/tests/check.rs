@@ -215,7 +215,7 @@ fn roadmap_section(m: &str) -> String {
         .find(&format!("## {m} "))
         .unwrap_or_else(|| panic!("no {m} in the roadmap"));
     let rest = &roadmap[start + 3..];
-    let end = rest.find("\n## ").map_or(rest.len(), |e| e);
+    let end = rest.find("\n## ").unwrap_or(rest.len());
     rest[..end].to_owned()
 }
 
