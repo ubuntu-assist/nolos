@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0315]: the type of this empty list cannot be inferred
+  --> fail/N0315_cannot_infer.nolos:4:12
+  |
+4 |   let xs = []
+  |            ^^ type needed here
+  |
+  = help: annotate it, e.g. `let parts: [Amount<XAF, 0>] = []`, or use it where its type is known
+
+
+error[N0315]: the type of this lambda cannot be inferred
+  --> fail/N0315_cannot_infer.nolos:5:11
+  |
+5 |   let f = x -> x
+  |           ^^^^^^ type needed here
+  |
+  = help: annotate it, e.g. `let parts: [Amount<XAF, 0>] = []`, or use it where its type is known

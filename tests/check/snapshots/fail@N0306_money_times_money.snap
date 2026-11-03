@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0306]: money × money is not defined
+  --> fail/N0306_money_times_money.nolos:3:16
+  |
+3 |   let square = a * b
+  |                ^^^^^ multiplies two amounts
+  |
+  = help: multiply an amount by an `Int`, or use `a.percent(p, round = …)`
+
+
+error[N0306]: money × money is not defined
+  --> fail/N0306_money_times_money.nolos:4:15
+  |
+4 |   let funds = m * n
+  |               ^^^^^ multiplies two amounts
+  |
+  = help: multiply an amount by an `Int`, or use `a.percent(p, round = …)`

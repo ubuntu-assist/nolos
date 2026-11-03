@@ -1,0 +1,15 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0002]: `fees` is defined more than once
+  --> fail/N0002_account_twice/b.nolos:2:9
+  |
+2 | account fees: Account<XAF>
+  |         ^^^^ defined again here
+  |
+  --> fail/N0002_account_twice/a.nolos:1:9
+  |
+1 | account fees: Account<XAF>
+  |         ---- first defined here
+  |
+  = help: rename one of the two, or remove one: each name may be bound once here

@@ -1,0 +1,64 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0001]: unknown name `rails::gsmx`
+  --> fail/N0001_imports_and_adapters.nolos:2:8
+  |
+2 | import rails::gsmx
+  |        ^^^^^^^^^^^ no module or item with this path
+  |
+  = help: import a module of this package (its file path, with `::` for `/`), an item of one (`import cash_out::settle`), or a built-in package: `fx`, `rails::gsma`, `rails::mojaloop`, `rails::aggregator`
+
+
+error[N0001]: unknown name `GsmaMM_v1_2`
+  --> fail/N0001_imports_and_adapters.nolos:4:10
+  |
+4 | rail A : GsmaMM_v1_2 { idempotency = reject }
+  |          ^^^^^^^^^^^ no rail adapter with this name
+  |
+  = help: import the rail package that defines it, e.g. `import rails::gsma` for `GsmaMM_v1_2`
+
+
+error[N0001]: unknown name `fx::Nope`
+  --> fail/N0001_imports_and_adapters.nolos:5:10
+  |
+5 | rail B : fx::Nope { idempotency = reject }
+  |          ^^^^^^^^ no rail adapter with this name
+  |
+  = help: import the rail package that defines it, e.g. `import rails::gsma` for `GsmaMM_v1_2`
+
+
+error[N0001]: unknown rounding mode `sideways`
+  --> fail/N0001_imports_and_adapters.nolos:8:24
+  |
+8 |   0 XAF .. => 1% round sideways
+  |                        ^^^^^^^^ not a rounding mode
+  |
+  = help: use one of `up`, `down`, `half_up`, `half_even`
+
+
+error[N0001]: unknown rounding mode `upward`
+   --> fail/N0001_imports_and_adapters.nolos:12:27
+   |
+12 |   amt.percent(1%, round = upward)
+   |                           ^^^^^^ not a rounding mode
+   |
+   = help: use one of `up`, `down`, `half_up`, `half_even`
+
+
+error[N0001]: unknown name `fx`
+   --> fail/N0001_imports_and_adapters.nolos:13:11
+   |
+13 |   let m = fx
+   |           ^^ a module, not a value
+   |
+   = help: name an item of it, e.g. `fx::…`
+
+
+error[N0001]: unknown name `fx::nothing`
+   --> fail/N0001_imports_and_adapters.nolos:14:7
+   |
+14 |   fx::nothing(amt)
+   |       ^^^^^^^ not an item of `fx`
+   |
+   = help: check the spelling, or the module that defines it

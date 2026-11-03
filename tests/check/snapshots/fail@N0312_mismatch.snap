@@ -1,0 +1,64 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0312]: mismatched types: expected `String`, found `Int`
+  --> fail/N0312_mismatch.nolos:3:19
+  |
+3 |   let s: String = 5
+  |                   ^ this has the wrong type
+  |
+  = help: this needs a value of type `String`
+
+
+error[N0312]: mismatched types: expected `Bool`, found `Amount<XAF, 0>`
+  --> fail/N0312_mismatch.nolos:4:17
+  |
+4 |   let flag = if a { 1 } else { 2 }
+  |                 ^ this has the wrong type
+  |
+  = help: this needs a value of type `Bool`
+
+
+error[N0312]: `Money` cannot be compared
+  --> fail/N0312_mismatch.nolos:5:14
+  |
+5 |   let same = m == n
+  |              ^^^^^^ compares funds
+  |
+  = help: compare quantities instead: `m.amount` is a `@copy` read (ADR-0027)
+
+
+error[N0312]: `+` is not defined for `Int` and `String`
+  --> fail/N0312_mismatch.nolos:6:14
+  |
+6 |   let both = 1 + "one"
+  |              ^^^^^^^^^ no such operation
+  |
+  = help: see the operations on amounts and money in `01` §3.2–§3.3
+
+
+error[N0312]: mismatched types: expected `Money or Remainder`, found `Amount<XAF, 0>`
+  --> fail/N0312_mismatch.nolos:7:12
+  |
+7 |   w.credit(a)
+  |            ^ this has the wrong type
+  |
+  = help: this needs a value of type `Money or Remainder`
+
+
+error[N0312]: mismatched types: expected `Int`, found `String`
+  --> fail/N0312_mismatch.nolos:8:3
+  |
+8 |   "not an int"
+  |   ^^^^^^^^^^^^ this has the wrong type
+  |
+  = help: this needs a value of type `Int`
+
+
+error[N0312]: `?` needs the function to return a `Result`, but it returns `()`
+   --> fail/N0312_mismatch.nolos:12:14
+   |
+12 |   let hold = w.reserve(a, expires = 1m)?
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `?` used here
+   |
+   = help: declare `-> Result<T, Reason>`, or handle the error with `match`

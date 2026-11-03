@@ -1,0 +1,14 @@
+// N0308 (pending until the type checker item is complete, ADR-0023): a collection expected
+// on one rail binding cannot be debited through another. Reported as N0312 meanwhile.
+import rails::gsma
+rail Orange_Money : GsmaMM_v1_2 { idempotency = reject }
+rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
+
+flow collect(c: Customer, amt: Amount<XAF, 0>, key: IdemKey) {
+  let hold = Orange_Money::expect(amt, expires = 90s)
+  match MTN_MoMo::debit(hold, c.msisdn, key) {
+    Committed(r) => escalate(hold, r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => escalate(hold, p)
+  }
+}

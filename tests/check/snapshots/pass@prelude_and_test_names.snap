@@ -1,0 +1,34 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module prelude_and_test_names
+  (import fx mod:fx)
+  (fn fees
+    (params (param amt#0 (prelude:Amount cur:XAF int:0)))
+    (ret (prelude:Amount cur:XAF int:0))
+    (block
+      (let quote#1
+        (call fx::quote cur:USD cur:XAF (= valid duration:60s) (= max money:"10.00 USD")))
+      (tail (method amt#0 percent pct:1% (= round round:up)))))
+  (fn simulated @test
+    (params)
+    (block
+      (let sim#0
+        (call prelude:simulate prelude:test_wallet
+          (list prelude:timeout (call prelude:late_success (= after duration:75s)))))
+      (tail (call prelude:assert (method prelude:ledger balanced))))))
+
+(module prelude_and_test_names
+  (fn fees
+    (fn(Amount<XAF, 0>) -> Amount<XAF, 0>)
+    (amt#0 Amount<XAF, 0>)
+    (quote#1 Outcome<Quote<USD, XAF>>))
+  (fn simulated (fn() -> ()) (sim#0 {unchecked})))
+
+note[N0006]: the test prelude in `simulated` is not type-checked until M4
+   --> pass/prelude_and_test_names.nolos:10:4
+   |
+10 | fn simulated() {
+   |    ^^^^^^^^^ uses `simulate`, `ledger` or fixtures
+   |
+   = help: expressions typed through the test prelude are not checked until the simulator milestone M4 (ADR-0027); until then, type errors in them are not reported

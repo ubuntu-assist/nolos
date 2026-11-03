@@ -1,0 +1,8 @@
+// N0301: currencies never mix (`01` §3.2).
+account fees: Account<XAF>
+
+fn currencies(a: Amount<XAF, 0>, u: Amount<USD, 2>, m: Money<USD, 2>) {
+  let total = 5000 XAF + 10.00 USD
+  let compare = a == u
+  fees.credit(m)
+}

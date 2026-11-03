@@ -1,0 +1,17 @@
+// Scopes, innermost first (ADR-0026 decision 2), and recorded shadowing (decision 10).
+fn scopes(amt: Amount<XAF, 0>, key: IdemKey) -> Amount<XAF, 0> {
+  let x = amt
+  let x = x + amt                    // the initialiser sees the old `x`; the new one shadows it
+  let total = {
+    let inner = x
+    inner + amt
+  }
+  for (i, part) in [(1, 2)] { let amt = i }   // `amt` in the loop hides the parameter
+  let y = if true { let z = x
+    z } else { total }
+  match key.derive("step") {
+    k => k
+  }
+  let list = [1, 2].map(n -> n + 1)
+  total
+}

@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0107]: evidence for another hold: `Receipt<ι0>` does not belong to `Receipt<ι1>`
+  --> fail/N0107_other_hold.nolos:9:29
+  |
+9 |     Committed(r) => h2.post(r)
+  |                             ^ belongs to another hold
+  |
+  = help: rail evidence settles only the hold it came from; use the receipt or abort of this hold (ADR-0021)
+
+
+error[N0107]: evidence for another hold: `Probe<ι0>` does not belong to `Hold<XAF, ι1>`
+   --> fail/N0107_other_hold.nolos:11:32
+   |
+11 |     Unknown(p) => escalate(h2, p)
+   |                                ^ belongs to another hold
+   |
+   = help: rail evidence settles only the hold it came from; use the receipt or abort of this hold (ADR-0021)

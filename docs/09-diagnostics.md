@@ -44,6 +44,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0003 | `{name}` is private to module `{m}` | resolve |
 | N0004 | the body of session step `{s}` is not checked until M5 (note, ADR-0026) | resolve (note) |
 | N0005 | `{name}` is a currency code and cannot be used as a name (ADR-0026) | resolve |
+| N0006 | the test prelude in `{f}` is not type-checked until M4 (note, ADR-0027) | typeck (note) |
 | N0010 | unexpected character | lexer |
 | N0011 | money literal has more decimals than {cur} scale {s} | lexer |
 | N0012 | unknown currency code `{code}` | lexer |
@@ -84,6 +85,10 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0309 | flow `{f}` cannot take or return linear type `{ty}`; flows return `Result<T, Reason>` | typeck |
 | N0310 | `{ty}` is rail evidence and cannot be constructed or converted | typeck |
 | N0311 | `Pin` is secret: it cannot be {interpolated, compared, stored in a record, journaled} (ADR-0026) | typeck |
+| N0312 | mismatched types: expected `{a}`, found `{b}` (ADR-0027) | typeck |
+| N0313 | no method, field or operation `{x}` on `{ty}` (ADR-0027) | typeck |
+| N0314 | wrong arguments to `{f}`: count, missing, unknown or duplicate named (ADR-0027) | typeck |
+| N0315 | the type of `{e}` cannot be inferred; annotate it (ADR-0027) | typeck |
 | N0401 | `IdemKey::new()` is only allowed in tests | idempotency |
 | N0402 | idempotency key `{k}` used for two rail calls on one path | idempotency |
 | N0403 | rail call requires an idempotency key | idempotency |

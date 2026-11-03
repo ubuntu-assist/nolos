@@ -1,0 +1,28 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0302]: scale mismatch: 0 vs 2
+  --> fail/N0302_scale.nolos:3:19
+  |
+3 |   let total = a + b
+  |                   ^ different scale here
+  |
+  = help: expected `Amount<XAF, 0>`, found `Amount<XAF, 2>`; holds and collections use the currency's default scale (ADR-0027)
+
+
+error[N0302]: scale mismatch: 0 vs 2
+  --> fail/N0302_scale.nolos:4:24
+  |
+4 |   let hold = w.reserve(b, expires = 1m)?
+  |                        ^ different scale here
+  |
+  = help: expected `Amount<XAF, 0>`, found `Amount<XAF, 2>`; holds and collections use the currency's default scale (ADR-0027)
+
+
+error[N0302]: scale `9` is out of range
+  --> fail/N0302_scale.nolos:5:25
+  |
+5 |   let wide: Amount<XAF, 9> = a
+  |                         ^ not a scale
+  |
+  = help: a scale is the number of minor-unit digits, 0 to 6 (`01` §3)

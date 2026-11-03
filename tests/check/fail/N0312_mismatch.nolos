@@ -1,0 +1,13 @@
+// N0312: mismatched types, a non-Bool condition, comparing Money, `?` without a Result.
+fn mismatch(a: Amount<XAF, 0>, m: Money<XAF, 0>, n: Money<XAF, 0>, w: Wallet) -> Int {
+  let s: String = 5
+  let flag = if a { 1 } else { 2 }
+  let same = m == n
+  let both = 1 + "one"
+  w.credit(a)
+  "not an int"
+}
+
+fn no_result(w: Wallet, a: Amount<XAF, 0>) {
+  let hold = w.reserve(a, expires = 1m)?
+}

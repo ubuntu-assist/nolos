@@ -1,0 +1,7 @@
+// N0305: subtraction must be provably non-negative; only literals are proven (ADR-0027 (a)).
+fn subtract(a: Amount<XAF, 0>, b: Amount<XAF, 0>) {
+  let diff = a - b
+  let backwards = 100 XAF - 5000 XAF
+  let mixed = a - 100 XAF
+  let negative = -a
+}

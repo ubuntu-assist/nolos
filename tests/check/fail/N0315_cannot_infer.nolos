@@ -1,0 +1,6 @@
+// N0315: a type that cannot be inferred: an empty list or a lambda with nothing to check
+// against.
+fn infer() {
+  let xs = []
+  let f = x -> x
+}

@@ -43,6 +43,8 @@ pub mod codes {
     pub const N0004: Code = Code::new(4);
     /// A currency code bound as a name (ADR-0026).
     pub const N0005: Code = Code::new(5);
+    /// The test prelude is not type-checked until M4 (note, ADR-0027).
+    pub const N0006: Code = Code::new(6);
     /// Unexpected character.
     pub const N0010: Code = Code::new(10);
     /// Money literal has more decimals than its currency's scale.
@@ -71,10 +73,30 @@ pub mod codes {
     pub const N0109: Code = Code::new(109);
     /// A probe asked through another rail binding's `status` (ADR-0024).
     pub const N0207: Code = Code::new(207);
+    /// Currency mismatch.
+    pub const N0301: Code = Code::new(301);
+    /// Scale mismatch.
+    pub const N0302: Code = Code::new(302);
+    /// A bare number where money is expected.
+    pub const N0303: Code = Code::new(303);
+    /// Rounding mode required.
+    pub const N0304: Code = Code::new(304);
+    /// Subtraction may underflow.
+    pub const N0305: Code = Code::new(305);
+    /// Money × money is not defined.
+    pub const N0306: Code = Code::new(306);
     /// A money operation on a rail's collection account (ADR-0021 follow-up).
     pub const N0307: Code = Code::new(307);
     /// A secret `Pin` interpolated, compared, stored or journaled (ADR-0026).
     pub const N0311: Code = Code::new(311);
+    /// Mismatched types (ADR-0027).
+    pub const N0312: Code = Code::new(312);
+    /// No such method, field or rail operation (ADR-0027).
+    pub const N0313: Code = Code::new(313);
+    /// Wrong arguments: count, missing, unknown or duplicate named (ADR-0027).
+    pub const N0314: Code = Code::new(314);
+    /// A type that cannot be inferred (ADR-0027).
+    pub const N0315: Code = Code::new(315);
     /// `assert` outside a `@test` function.
     pub const N0702: Code = Code::new(702);
     /// Adapter hold operation returning a plain `Outcome` (ADR-0022).

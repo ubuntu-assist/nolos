@@ -39,6 +39,7 @@ names! {
         Bool => "Bool",
         String => "String",
         Duration => "Duration",
+        Instant => "Instant",
         Percent => "Percent",
         Msisdn => "Msisdn",
         Currency => "Currency",

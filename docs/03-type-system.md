@@ -52,12 +52,13 @@ Passes 4–8 run on the **MIR CFG**, not on the tree, because they are path-sens
 ```
 τ ::= Int | Decimal | Bool | String | Duration | Percent | Msisdn | Reason | Insufficient
     | Currency | MerchantCode | Pin                     (ADR-0026)
+    | Instant | Account<C>                             (ADR-0027)
     | Amount<C,S> | Money<C,S> | Hold<C,ι> | Collection<R,C,ι> | Remainder<C> | Allowance<C>
     | IdemKey | Quote<C,C> | ∃ι.τ                                  (∃ only as list elements, ADR-0022)
     | Receipt<ι> | Abort<ι> | Probe<ι> | Probe
     | Outcome<ι> | Outcome<τ> | Result<τ,τ> | Option<τ> | [τ] | (τ, …) | ()
     | Record(DefId, [τ]) | Enum(DefId, [τ])
-    | Handle(Wallet|Account|Customer|Merchant|Agent|Device|Sender|CollectionAccount)
+    | Handle(Wallet|Customer|Merchant|Agent|Device|Sender|CollectionAccount)
     | Fn([τ] → τ, effects)
     | Param(i) | α | Error                            (internal: generic parameter, inference
                                                        variable, error type, `04` §3)
@@ -67,7 +68,9 @@ R ::= rail binding                                    (ADR-0023)
 ι ::= hold name (rigid) | hold-name variable          (ADR-0021; never written by users)
 ```
 
-Implemented in `nolos-types` (`Ty`, interned in a `TyCtxt`). Currency and scale are
+Implemented in `nolos-types` (`Ty`, interned in a `TyCtxt`). `Account<C>` carries its currency,
+so `credit` checks it (N0301). `Wallet` is multi-currency (ADR-0027). The type checker
+(`nolos-typeck`) uses the standard signatures of `01` §3.6. Currency and scale are
 type-level constants, so `Amount<XAF, 0>`, `Amount<XAF, 2>` and `Amount<USD, 2>` are three
 types. `Param(i)` is the `i`-th generic parameter of a record or enum definition, replaced
 by the arguments of each use.
@@ -96,6 +99,11 @@ N0108. Writing `Committed(x)` at type `Outcome<ι>`, or any conversion, is **N03
 
 - **Bidirectional** type checking: check mode for annotated `let`s, params, returns and
   arguments; synthesis mode elsewhere.
+- **Never type (ADR-0027).** A block whose last statement is `return` and which has no tail
+  expression never produces a value. Its type is the never type, which fits any expected
+  type, so a `match` arm such as `Err((why, back)) => { …; return Err(why.reason) }` unifies
+  with the other arms. The checker implements it as a fresh type variable that nothing
+  constrains.
 - Local inference only: function and flow signatures are always fully annotated.
 - Currency and scale are **type-level constants**, unified like types. A mismatch is N0301
   (currency) or N0302 (scale).

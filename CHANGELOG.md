@@ -3,6 +3,18 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, type checker (ADR-0027): `nolos-typeck` checks bidirectionally:
+  - literals, paths, calls, methods, fields (`@copy` reads, moves of non-Copy records),
+    tuples, lists, lambdas, `if`, `match`, `defer`, `escalate` and `?`;
+  - currency, scale and hold-name unification (N0301, N0302, N0107);
+  - the money arithmetic of `01` §3 (N0303–N0306; subtraction provable only for
+    literals);
+  - the standard signatures of `01` §3.6 and the built-in adapter table;
+  - general errors N0312–N0315; the note N0006 for the test prelude, unchecked until M4,
+    with a tripwire.
+
+  New prelude type `Instant`; `Account<C>`; `times`/`divided_by`. `remittance.nolos` now
+  matches on `convert`'s `Result`. `tests/check/{ok,err}` are renamed `pass` and `fail`.
 - M3, types: `nolos-types` has `Ty` for every type of `03` §2.1, with currency and scale as
   type-level constants (`Cur`, `Scale` up to 6) and hold names. Types are interned in a
   `TyCtxt`, record and enum definitions use `Param(i)` substitution, and `kind(ty)` returns

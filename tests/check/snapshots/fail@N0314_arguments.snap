@@ -1,0 +1,46 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0314]: too many arguments to `one`
+  --> fail/N0314_arguments.nolos:7:10
+  |
+7 |   one(1, 2)
+  |          ^ unexpected argument
+  |
+  = help: `one` takes (x)
+
+
+error[N0314]: missing argument `x` to `one`
+  --> fail/N0314_arguments.nolos:8:3
+  |
+8 |   one()
+  |   ^^^^^ argument missing
+  |
+  = help: `one` takes (x)
+
+
+error[N0314]: `reserve` has no argument `until`, or it is given twice
+  --> fail/N0314_arguments.nolos:9:35
+  |
+9 |   let hold = w.reserve(a, until = 1m)?
+  |                                   ^^ unexpected argument
+  |
+  = help: `reserve` takes (amount, expires = …)
+
+
+error[N0314]: missing argument `expires` to `reserve`
+  --> fail/N0314_arguments.nolos:9:14
+  |
+9 |   let hold = w.reserve(a, until = 1m)?
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^ argument missing
+  |
+  = help: `reserve` takes (amount, expires = …)
+
+
+error[N0314]: variant `High` has 1 field(s), the pattern has 0
+   --> fail/N0314_arguments.nolos:12:5
+   |
+12 |     High => ()
+   |     ^^^^ wrong number of fields
+   |
+   = help: bind each field, or use `_` for one you do not need

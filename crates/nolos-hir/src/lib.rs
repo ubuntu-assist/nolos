@@ -154,8 +154,8 @@ pub enum DefKind {
         input: TyId,
         /// Output type.
         output: TyId,
-        /// The rounding mode of each percentage row, if resolved.
-        roundings: Vec<Option<Rounding>>,
+        /// Rows in source order.
+        rows: Vec<TariffRow>,
     },
     /// `session channel Name(…) { steps }`.
     Session {
@@ -227,6 +227,26 @@ pub struct Signature {
     pub ret: Option<TyId>,
     /// The body.
     pub body: BodyId,
+}
+
+/// One tariff row: `lo ..= hi => value`.
+#[derive(Clone, Debug)]
+pub struct TariffRow {
+    /// Lower bound (a money literal).
+    pub lo: ScalarLit,
+    /// Upper bound; `None` for an open range.
+    pub hi: Option<ScalarLit>,
+    /// The fee.
+    pub value: TariffValue,
+}
+
+/// A tariff fee.
+#[derive(Clone, Debug)]
+pub enum TariffValue {
+    /// A fixed amount (a money literal).
+    Money(ScalarLit),
+    /// A percentage and its rounding mode (`None` if it did not resolve).
+    Percent(ScalarLit, Option<Rounding>),
 }
 
 /// A record field.

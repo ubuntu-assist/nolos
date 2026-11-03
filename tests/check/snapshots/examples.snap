@@ -5,7 +5,12 @@ source: crates/nolos-driver/tests/check.rs
   (import gsma mod:rails::gsma)
   (rail Orange_Money rails::gsma::GsmaMM_v1_2)
   (account revenue (prelude:Account cur:XAF))
-  (tariff cash_out_fee (prelude:Amount cur:XAF int:0) (prelude:Amount cur:XAF int:0) round:up)
+  (tariff cash_out_fee
+    (prelude:Amount cur:XAF int:0)
+    (prelude:Amount cur:XAF int:0)
+    (row money:"0 XAF" money:"5000 XAF" money:"100 XAF")
+    (row money:"5001 XAF" money:"50000 XAF" pct:1.5% round:up)
+    (row money:"50001 XAF" money:"750 XAF"))
   (flow cash_out @audit
     (params
       (param c#0 prelude:Customer)
@@ -175,21 +180,30 @@ source: crates/nolos-driver/tests/check.rs
       (let quote#4 (? (call fx::quote cur:USD cur:XAF (= valid duration:60s) (= max usd#2))))
       (let src#5 (? (method (field s#0 wallet) reserve usd#2 (= expires duration:5m))))
       (let funds#6 (method src#5 capture))
-      (let (tuple xaf#7 dust#8) (call prelude:convert funds#6 quote#4 (= round round:down)))
-      (method remittance::fx_dust credit dust#8)
-      (let out#9 (method remittance::payout_pool hold_funds xaf#7 (= expires duration:10m)))
+      (let
+        (tuple xaf#10 dust#11)
+        (match
+          (call prelude:convert funds#6 quote#4 (= round round:down))
+          (arm (variant prelude:Ok converted#7) converted#7)
+          (arm
+            (variant prelude:Err (tuple why#8 back#9))
+            (block
+              (method (field s#0 wallet) credit back#9)
+              (return (call prelude:Err (field why#8 reason)))))))
+      (method remittance::fx_dust credit dust#11)
+      (let out#12 (method remittance::payout_pool hold_funds xaf#10 (= expires duration:10m)))
       (match
-        (call (path remittance::MTN_MoMo credit) out#9 r#1 key#3)
-        (arm (variant prelude:Committed rc#10) (method out#9 post rc#10))
-        (arm (variant prelude:Aborted why#11) (method out#9 void why#11))
+        (call (path remittance::MTN_MoMo credit) out#12 r#1 key#3)
+        (arm (variant prelude:Committed rc#13) (method out#12 post rc#13))
+        (arm (variant prelude:Aborted why#14) (method out#12 void why#14))
         (arm
-          (variant prelude:Unknown p#12)
-          (defer p#12
+          (variant prelude:Unknown p#15)
+          (defer p#15
             (= every duration:30s)
-            (= until (field out#9 expiry))
-            (arm (variant prelude:Committed rc#13) (method out#9 post rc#13))
-            (arm (variant prelude:Aborted rc#14) (method out#9 void rc#14))
-            (arm (variant prelude:Timeout) (escalate out#9)))))
+            (= until (field out#12 expiry))
+            (arm (variant prelude:Committed rc#16) (method out#12 post rc#16))
+            (arm (variant prelude:Aborted rc#17) (method out#12 void rc#17))
+            (arm (variant prelude:Timeout) (escalate out#12)))))
       (tail (call prelude:Ok ())))))
 (module tests
   (import cash_out cash_out::cash_out)
@@ -208,6 +222,108 @@ source: crates/nolos-driver/tests/check.rs
         (== (+ (method sim#0 balance prelude:test_customer) money:"5100 XAF") before#1))
       (tail (call prelude:assert (method prelude:ledger balanced))))))
 
+(module cash_out
+  (flow cash_out
+    (fn(Customer, Agent, Amount<XAF, 0>, IdemKey) -> ())
+    (c#0 Customer)
+    (a#1 Agent)
+    (amt#2 Amount<XAF, 0>)
+    (key#3 IdemKey)
+    (fee#4 Amount<XAF, 0>)
+    (hold#5 Collection<Orange_Money, XAF, ι1>)
+    (r#6 Receipt<ι1>)
+    (why#7 Abort<ι1>)
+    (p#8 Probe<ι1>)
+    (r#9 Receipt<ι1>)
+    (r#10 Abort<ι1>))
+  (fn settle
+    (fn(Money<XAF, 0>, Agent, Amount<XAF, 0>) -> ())
+    (funds#0 Money<XAF, 0>)
+    (a#1 Agent)
+    (amt#2 Amount<XAF, 0>)
+    (to_agent#3 Money<XAF, 0>)
+    (commission#4 Remainder<XAF>)))
+(module merchant_pay
+  (flow pay
+    (fn(Customer, Merchant, Amount<XAF, 0>, IdemKey) -> ())
+    (c#0 Customer)
+    (m#1 Merchant)
+    (amt#2 Amount<XAF, 0>)
+    (key#3 IdemKey)
+    (fee#4 Amount<XAF, 0>)
+    (hold#5 Collection<MTN_MoMo, XAF, ι2>)
+    (r#6 Receipt<ι2>)
+    (why#7 Abort<ι2>)
+    (p#8 Probe<ι2>)
+    (r#9 Receipt<ι2>)
+    (r#10 Abort<ι2>))
+  (fn pay_out
+    (fn(Money<XAF, 0>, Merchant, Amount<XAF, 0>) -> ())
+    (funds#0 Money<XAF, 0>)
+    (m#1 Merchant)
+    (amt#2 Amount<XAF, 0>)
+    (to_m#3 Money<XAF, 0>)
+    (fee#4 Remainder<XAF>)))
+(module p2p
+  (flow p2p
+    (fn(Wallet, Msisdn, Amount<XAF, 0>, IdemKey) -> Result<(), Insufficient>)
+    (from#0 Wallet)
+    (to#1 Msisdn)
+    (amt#2 Amount<XAF, 0>)
+    (key#3 IdemKey)
+    (hold#4 Hold<XAF, ι3>)
+    (r#5 Receipt<ι3>)
+    (why#6 Abort<ι3>)
+    (p#7 Probe<ι3>)
+    (r#8 Receipt<ι3>)
+    (r#9 Abort<ι3>)))
+(module payroll
+  (flow payroll
+    (fn(Wallet, [Employee], IdemKey) -> Result<(), Insufficient>)
+    (company#0 Wallet)
+    (staff#1 [Employee])
+    (batch#2 IdemKey)
+    (e#3 Employee)
+    (total#4 Amount<XAF, 0>)
+    (pool#5 Hold<XAF, ι4>)
+    (e#6 Employee)
+    (parts#7 [∃ι*.(Employee, Hold<XAF, ι*>)])
+    (e#8 Employee)
+    (part#9 Hold<XAF, ι5>))
+  (fn pay_one
+    (fn(Employee, Hold<XAF, ι0>, IdemKey) -> ())
+    (e#0 Employee)
+    (part#1 Hold<XAF, ι0>)
+    (key#2 IdemKey)
+    (r#3 Receipt<ι0>)
+    (why#4 Abort<ι0>)
+    (p#5 Probe<ι0>)
+    (r#6 Receipt<ι0>)
+    (r#7 Abort<ι0>)))
+(module remittance
+  (flow remit
+    (fn(Sender, Msisdn, Amount<USD, 2>, IdemKey) -> Result<(), Reason>)
+    (s#0 Sender)
+    (r#1 Msisdn)
+    (usd#2 Amount<USD, 2>)
+    (key#3 IdemKey)
+    (quote#4 Quote<USD, XAF>)
+    (src#5 Hold<USD, ι6>)
+    (funds#6 Money<USD, 2>)
+    (converted#7 (Money<XAF, 0>, Money<USD, 2>))
+    (why#8 Insufficient)
+    (back#9 Money<USD, 2>)
+    (xaf#10 Money<XAF, 0>)
+    (dust#11 Money<USD, 2>)
+    (out#12 Hold<XAF, ι7>)
+    (rc#13 Receipt<ι7>)
+    (why#14 Abort<ι7>)
+    (p#15 Probe<ι7>)
+    (rc#16 Receipt<ι7>)
+    (rc#17 Abort<ι7>)))
+(module tests
+  (fn cash_out_survives_late_success (fn() -> ()) (sim#0 {unchecked}) (before#1 {unchecked})))
+
 note[N0004]: the body of session step `execute` is not checked until M5
   --> merchant_pay.nolos:9:29
   |
@@ -215,3 +331,12 @@ note[N0004]: the body of session step `execute` is not checked until M5
   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ names in this body are not resolved
   |
   = help: session step bodies are resolved and type-checked from milestone M5 (ADR-0026); until then, errors in them are not reported
+
+
+note[N0006]: the test prelude in `cash_out_survives_late_success` is not type-checked until M4
+  --> tests.nolos:5:4
+  |
+5 | fn cash_out_survives_late_success() {
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses `simulate`, `ledger` or fixtures
+  |
+  = help: expressions typed through the test prelude are not checked until the simulator milestone M4 (ADR-0027); until then, type errors in them are not reported

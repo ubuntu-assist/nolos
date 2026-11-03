@@ -1,0 +1,56 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module typeck_money_ops
+  (import fx mod:fx)
+  (account fees (prelude:Account cur:XAF))
+  (account desk (prelude:Account cur:USD))
+  (fn money
+    (params
+      (param m1#0 (prelude:Money cur:XAF int:0))
+      (param m2#1 (prelude:Money cur:XAF int:0))
+      (param usd#2 (prelude:Money cur:USD int:2))
+      (param q#3 (prelude:Quote cur:USD cur:XAF)))
+    (ret (prelude:Result () prelude:Reason))
+    (block
+      (let merged#4 (+ m1#0 m2#1))
+      (let (tuple part#5 rest#6) (call prelude:split merged#4 (list money:"100 XAF")))
+      (let
+        (tuple a#7 b#8 c#9)
+        (call prelude:split part#5 (list pct:10% pct:20%) (= round round:down)))
+      (method typeck_money_ops::fees credit rest#6)
+      (method typeck_money_ops::fees credit a#7)
+      (method typeck_money_ops::fees credit (+ b#8 (method c#9 into_money)))
+      (let amount#10 (field usd#2 amount))
+      (match
+        (call prelude:convert usd#2 q#3 (= round round:down))
+        (arm
+          (variant prelude:Ok (tuple xaf#11 dust#12))
+          (block
+            (method typeck_money_ops::fees credit xaf#11)
+            (tail (method typeck_money_ops::desk credit dust#12))))
+        (arm
+          (variant prelude:Err (tuple why#13 back#14))
+          (block
+            (method typeck_money_ops::desk credit back#14)
+            (return (call prelude:Err (field why#13 reason))))))
+      (tail (call prelude:Ok ())))))
+
+(module typeck_money_ops
+  (fn money
+    (fn(Money<XAF, 0>, Money<XAF, 0>, Money<USD, 2>, Quote<USD, XAF>) -> Result<(), Reason>)
+    (m1#0 Money<XAF, 0>)
+    (m2#1 Money<XAF, 0>)
+    (usd#2 Money<USD, 2>)
+    (q#3 Quote<USD, XAF>)
+    (merged#4 Money<XAF, 0>)
+    (part#5 Money<XAF, 0>)
+    (rest#6 Remainder<XAF>)
+    (a#7 Money<XAF, 0>)
+    (b#8 Money<XAF, 0>)
+    (c#9 Remainder<XAF>)
+    (amount#10 Amount<USD, 2>)
+    (xaf#11 Money<XAF, 0>)
+    (dust#12 Money<USD, 2>)
+    (why#13 Insufficient)
+    (back#14 Money<USD, 2>)))

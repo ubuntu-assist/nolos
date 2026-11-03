@@ -1,0 +1,5 @@
+// N0306: money × money is not defined (`01` §3.2).
+fn multiply(a: Amount<XAF, 0>, b: Amount<XAF, 0>, m: Money<XAF, 0>, n: Money<XAF, 0>) {
+  let square = a * b
+  let funds = m * n
+}

@@ -95,7 +95,13 @@ flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Result<(),
 
   let src   = s.wallet.reserve(usd, expires = 5m)?       // Insufficient → Err(reason)
   let funds = src.capture()                            // Money<USD,2>, linear
-  let (xaf, dust) = convert(funds, quote, round = down)
+  let (xaf, dust) = match convert(funds, quote, round = down) {
+    Ok(converted) => converted
+    Err((why, back)) => {                              // the desk cannot convert: refund
+      s.wallet.credit(back)
+      return Err(why.reason)
+    }
+  }
   fx_dust.credit(dust)                                 // leftover cents must go somewhere
 
   let out = payout_pool.hold_funds(xaf, expires = 10m) // Hold<XAF>

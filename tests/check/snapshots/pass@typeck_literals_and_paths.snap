@@ -1,0 +1,53 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module typeck_literals_and_paths
+  (account fees (prelude:Account cur:XAF))
+  (enum Status (variant Pending) (variant Done (prelude:Amount cur:XAF int:0)))
+  (tariff fee
+    (prelude:Amount cur:XAF int:0)
+    (prelude:Amount cur:XAF int:0)
+    (row money:"0 XAF" money:"100 XAF"))
+  (fn literals
+    (params)
+    (ret prelude:Duration)
+    (block
+      (let i#0 int:42)
+      (let d#1 dec:1.5)
+      (let p#2 pct:1.5%)
+      (let phone#3 msisdn:+237670000000)
+      (let flag#4 bool:true)
+      (let text#5 (str "paid " (interp i#0) " at " (interp p#2)))
+      (let xaf#6 money:"5000 XAF")
+      (let usd#7 money:"12.50 USD")
+      (let kwd#8 money:"1.250 KWD")
+      (tail duration:30s)))
+  (fn paths
+    (params (param a#0 (prelude:Amount cur:XAF int:0)))
+    (ret typeck_literals_and_paths::Status)
+    (block
+      (let acct#1 typeck_literals_and_paths::fees)
+      (let charge#2 (call typeck_literals_and_paths::fee a#0))
+      (let pending#3 typeck_literals_and_paths::Status::Pending)
+      (let currency#4 cur:USD)
+      (tail (call typeck_literals_and_paths::Status::Done charge#2)))))
+
+(module typeck_literals_and_paths
+  (fn literals
+    (fn() -> Duration)
+    (i#0 Int)
+    (d#1 Decimal)
+    (p#2 Percent)
+    (phone#3 Msisdn)
+    (flag#4 Bool)
+    (text#5 String)
+    (xaf#6 Amount<XAF, 0>)
+    (usd#7 Amount<USD, 2>)
+    (kwd#8 Amount<KWD, 3>))
+  (fn paths
+    (fn(Amount<XAF, 0>) -> Status)
+    (a#0 Amount<XAF, 0>)
+    (acct#1 Account<XAF>)
+    (charge#2 Amount<XAF, 0>)
+    (pending#3 Status)
+    (currency#4 Currency)))

@@ -1,0 +1,28 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0313]: no method, field or operation `wallet` on `Customer`
+  --> fail/N0313_unknown_member.nolos:6:13
+  |
+6 |   let x = c.wallet
+  |             ^^^^^^ unknown here
+  |
+  = help: see the standard signatures in `01` §3.6
+
+
+error[N0313]: no method, field or operation `round` on `Amount<XAF, 0>`
+  --> fail/N0313_unknown_member.nolos:7:5
+  |
+7 |   a.round()
+  |     ^^^^^ unknown here
+  |
+  = help: see the standard signatures in `01` §3.6
+
+
+error[N0313]: no method, field or operation `refund` on rail `Momo` (GsmaMM_v1_2)
+  --> fail/N0313_unknown_member.nolos:8:9
+  |
+8 |   Momo::refund(a, c.msisdn, key)
+  |         ^^^^^^ unknown here
+  |
+  = help: see the standard signatures in `01` §3.6

@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module typeck_amount_ops
+  (fn amounts
+    (params
+      (param a#0 (prelude:Amount cur:XAF int:0))
+      (param b#1 (prelude:Amount cur:XAF int:0))
+      (param n#2 prelude:Int))
+    (ret prelude:Bool)
+    (block
+      (let both#3 (+ a#0 b#1))
+      (let scaled#4 (* a#0 n#2))
+      (let again#5 (* int:3 a#0))
+      (let literal#6 (- money:"5000 XAF" money:"100 XAF"))
+      (let sums#7 (- (+ money:"5000 XAF" money:"100 XAF") money:"200 XAF"))
+      (let total#8 (call prelude:sum (list a#0 b#1)))
+      (let ints#9 (- (+ (* n#2 int:2) (/ n#2 int:2)) int:1))
+      (let decs#10 (* dec:1.5 dec:2.0))
+      (let neg#11 (- n#2))
+      (tail (&& (> a#0 b#1) (|| (== a#0 b#1) (! (<= a#0 b#1))))))))
+
+(module typeck_amount_ops
+  (fn amounts
+    (fn(Amount<XAF, 0>, Amount<XAF, 0>, Int) -> Bool)
+    (a#0 Amount<XAF, 0>)
+    (b#1 Amount<XAF, 0>)
+    (n#2 Int)
+    (both#3 Amount<XAF, 0>)
+    (scaled#4 Amount<XAF, 0>)
+    (again#5 Amount<XAF, 0>)
+    (literal#6 Amount<XAF, 0>)
+    (sums#7 Amount<XAF, 0>)
+    (total#8 Amount<XAF, 0>)
+    (ints#9 Int)
+    (decs#10 Decimal)
+    (neg#11 Int)))

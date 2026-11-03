@@ -69,13 +69,17 @@ pub enum HoldName {
     Var(u32),
 }
 
+impl HoldName {
+    /// The name bound by [`Ty::Exists`]: inside a packed list element, every hold has this
+    /// name, and unpacking replaces it with a fresh rigid one (ADR-0022).
+    pub const BOUND: HoldName = HoldName::Rigid(u32::MAX);
+}
+
 /// The host handles (§2.1): opaque, Copy, effect-gated (`01` §2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Handle {
-    /// `Wallet`.
+    /// `Wallet`: multi-currency (ADR-0027).
     Wallet,
-    /// `Account`.
-    Account,
     /// `Customer`.
     Customer,
     /// `Merchant`.
@@ -122,6 +126,8 @@ pub enum Ty {
     String,
     /// `Duration`.
     Duration,
+    /// `Instant`: a point in time, e.g. `hold.expiry` (ADR-0027).
+    Instant,
     /// `Percent`.
     Percent,
     /// `Msisdn`.
@@ -150,9 +156,12 @@ pub enum Ty {
     Allowance(Cur),
     /// `IdemKey`.
     IdemKey,
+    /// `Account<C>`: a house account in currency `C` (ADR-0026, ADR-0027).
+    Account(Cur),
     /// `Quote<C1, C2>`: an FX quote, Affine (ADR-0025).
     Quote(Cur, Cur),
-    /// `∃ι.τ`: a packed element of a list of holds (ADR-0022); `ι` is bound in the body.
+    /// `∃ι.τ`: a packed element of a list of holds (ADR-0022); `ι` is [`HoldName::BOUND`]
+    /// in the body.
     Exists(TyId),
     /// `Receipt<ι>`: evidence that the rail committed.
     Receipt(HoldName),

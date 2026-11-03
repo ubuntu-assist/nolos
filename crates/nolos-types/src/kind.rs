@@ -35,6 +35,7 @@ impl TyCtxt {
             | Ty::Bool
             | Ty::String
             | Ty::Duration
+            | Ty::Instant
             | Ty::Percent
             | Ty::Msisdn
             | Ty::Currency
@@ -43,6 +44,7 @@ impl TyCtxt {
             | Ty::MerchantCode
             | Ty::Amount(..)
             | Ty::IdemKey
+            | Ty::Account(_)
             | Ty::Handle(_)
             // No closure captures a linear value, so a function is Copy (ADR-0026 (h)).
             | Ty::Fn { .. }

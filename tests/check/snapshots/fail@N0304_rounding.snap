@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0304]: rounding mode required: `percent` can lose precision
+  --> fail/N0304_rounding.nolos:3:13
+  |
+3 |   let fee = a.percent(1%)
+  |             ^^^^^^^^^^^^^ no `round = …`
+  |
+  = help: add `round = up`, `down`, `half_up` or `half_even`: there is no implicit rounding (`01` §3.5)
+
+
+error[N0304]: rounding mode required: multiplying an amount by a decimal can lose precision
+  --> fail/N0304_rounding.nolos:4:16
+  |
+4 |   let scaled = a * 1.5
+  |                ^^^^^^^ no rounding mode
+  |
+  = help: use `a.times(d, round = …)` (ADR-0027)
+
+
+error[N0304]: rounding mode required: dividing an amount can lose precision
+  --> fail/N0304_rounding.nolos:5:14
+  |
+5 |   let half = a / 2
+  |              ^^^^^ no rounding mode
+  |
+  = help: use `a.divided_by(n, round = …)` (ADR-0027)
+
+
+error[N0304]: rounding mode required: a percentage part can lose precision
+  --> fail/N0304_rounding.nolos:6:31
+  |
+6 |   let (part, rest) = split(m, [10%])
+  |                               ^^^^^ a `Percent` part
+  |
+  = help: add `round = up`, `down`, `half_up` or `half_even` (`01` §3.3, ADR-0024)

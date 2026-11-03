@@ -1,0 +1,15 @@
+// N0314: wrong arguments: too many, missing, unknown named, wrong variant fields.
+type Tier = Low | High(Int)
+
+fn one(x: Int) { }
+
+fn arguments(w: Wallet, a: Amount<XAF, 0>, t: Tier) -> Result<(), Insufficient> {
+  one(1, 2)
+  one()
+  let hold = w.reserve(a, until = 1m)?
+  match t {
+    Low => ()
+    High => ()
+  }
+  Ok(())
+}

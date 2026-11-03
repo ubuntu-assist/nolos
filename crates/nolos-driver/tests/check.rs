@@ -1,8 +1,8 @@
-//! `tests/check/`: name resolution end to end (ADR-0026).
+//! `tests/check/`: name resolution and type checking end to end (ADR-0026, ADR-0027).
 //!
-//! - `ok/`: each `.nolos` file, or directory (a package, maybe with a `nolos.toml`), resolves
-//!   without errors. The snapshot is its HIR plus any notes.
-//! - `err/`: each case reports at least one error, including every `N####` code in its name.
+//! - `pass/`: each `.nolos` file, or directory (a package, maybe with a `nolos.toml`), checks
+//!   without errors. The snapshot is its HIR, the type of every local, and any notes.
+//! - `fail/`: each case reports at least one error, including every `N####` code in its name.
 //!   The snapshot is the rendered diagnostics.
 //! - `pending/`: negative tests whose code belongs to a later phase. They must start failing
 //!   as soon as that phase is ticked on the roadmap.
@@ -33,6 +33,7 @@ fn root() -> PathBuf {
 
 struct Run {
     hir: String,
+    types: String,
     diagnostics: Vec<Diagnostic>,
     rendered: String,
 }
@@ -89,6 +90,7 @@ fn run(case: &Path, base: &Path, skip: &[&str]) -> Run {
         .join("\n");
     Run {
         hir: nolos_hir::print(&checked.package),
+        types: nolos_typeck::print(&checked.package, &checked.types, &checked.tcx),
         diagnostics: checked.diagnostics,
         rendered,
     }
@@ -138,9 +140,9 @@ fn snapshot(name: &str, content: &str) {
 }
 
 #[test]
-fn ok_cases_resolve_without_errors() {
+fn pass_cases_check_without_errors() {
     let base = root().join("tests/check");
-    for case in cases(&base.join("ok")) {
+    for case in cases(&base.join("pass")) {
         let run = run(&case, &base, &[]);
         assert!(
             errors(&run).is_empty(),
@@ -149,18 +151,20 @@ fn ok_cases_resolve_without_errors() {
             run.rendered
         );
         let mut content = run.hir;
+        content.push('\n');
+        content.push_str(&run.types);
         if !run.rendered.is_empty() {
             content.push('\n');
             content.push_str(&run.rendered);
         }
-        snapshot(&format!("ok@{}", case_name(&case)), &content);
+        snapshot(&format!("pass@{}", case_name(&case)), &content);
     }
 }
 
 #[test]
-fn err_cases_report_their_codes() {
+fn fail_cases_report_their_codes() {
     let base = root().join("tests/check");
-    for case in cases(&base.join("err")) {
+    for case in cases(&base.join("fail")) {
         let name = case_name(&case);
         let run = run(&case, &base, &[]);
         assert!(!errors(&run).is_empty(), "{name}: no error reported");
@@ -171,7 +175,7 @@ fn err_cases_report_their_codes() {
                 run.rendered
             );
         }
-        snapshot(&format!("err@{name}"), &run.rendered);
+        snapshot(&format!("fail@{name}"), &run.rendered);
     }
 }
 
@@ -182,6 +186,8 @@ fn examples_resolve_without_errors() {
     let run = run(&base, &base, &skip);
     assert!(errors(&run).is_empty(), "{}", run.rendered);
     let mut content = run.hir;
+    content.push('\n');
+    content.push_str(&run.types);
     content.push('\n');
     content.push_str(&run.rendered);
     snapshot("examples", &content);
@@ -251,6 +257,25 @@ fn phase_of(code: &str) -> &'static str {
     }
 }
 
+/// ADR-0027 settled point (d): the test prelude is unchecked until M4, and this test fails as
+/// soon as any M4 item is ticked while it still is.
+#[test]
+fn test_prelude_is_checked_once_m4_starts() {
+    let base = root().join("examples");
+    let run = run(&base, &base, &["offline.nolos"]);
+    let unchecked = run
+        .diagnostics
+        .iter()
+        .any(|d| d.code.to_string() == "N0006");
+    let m4_started = roadmap_section("M4").contains("- [x]");
+    assert!(
+        !(m4_started && unchecked),
+        "M4 has started, but the test prelude is still not type-checked (N0006): give \
+         `simulate`, `ledger` and the fixtures their types, then remove N0006 (ADR-0027)"
+    );
+    assert!(m4_started || unchecked, "N0006 is missing for tests.nolos");
+}
+
 /// ADR-0026 decision 9 and settled point (g): the pending negative tests become real as soon
 /// as the roadmap item of their code is ticked.
 #[test]
@@ -269,11 +294,16 @@ fn pending_cases_fail_once_their_phase_exists() {
                 assert!(
                     reported,
                     "{name}: `{phase}` is ticked on the roadmap, but {code} is not reported; \
-                     implement it and move this case to tests/check/err/"
+                     implement it and move this case to tests/check/fail/"
                 );
             } else {
-                // Until then the case must at least resolve, so it is ready to run.
-                assert!(errors(&run).is_empty(), "{name}:\n{}", run.rendered);
+                // Until then the case may already be rejected by an interim error (e.g. N0312
+                // before N0308), but it must resolve, so it is a well-formed program.
+                let resolve_errors: Vec<_> = errors(&run)
+                    .into_iter()
+                    .filter(|d| d.code.number() < 100)
+                    .collect();
+                assert!(resolve_errors.is_empty(), "{name}:\n{}", run.rendered);
             }
         }
     }

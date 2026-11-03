@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0909]: `accounts.revenue` in nolos.toml must be a string
+  --> fail/N0909_accounts_not_strings/nolos.toml:2:11
+  |
+2 | revenue = 42
+  |           ^^ here
+  |
+  = help: map each account to its ledger id, e.g. `revenue = "acct:revenue"`

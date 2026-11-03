@@ -100,6 +100,8 @@ fn scalars_and_handles_are_copy_money_and_evidence_linear_quotes_affine() {
         Ty::Insufficient,
         Ty::MerchantCode,
         Ty::IdemKey,
+        Ty::Instant,
+        Ty::Account(xaf()),
         Ty::Handle(Handle::Wallet),
         Ty::Handle(Handle::CollectionAccount),
         Ty::Error,

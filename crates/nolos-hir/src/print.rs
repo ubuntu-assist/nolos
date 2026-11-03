@@ -78,12 +78,23 @@ impl Printer<'_> {
             DefKind::Tariff {
                 input,
                 output,
-                roundings,
+                rows,
             } => {
                 let mut c = vec![self.ty(*input), self.ty(*output)];
-                c.extend(roundings.iter().map(|r| match r {
-                    Some(r) => atom(format!("round:{}", r.as_str())),
-                    None => atom("<err>"),
+                c.extend(rows.iter().map(|row| {
+                    let mut rc = vec![self.scalar(&row.lo)];
+                    rc.extend(row.hi.as_ref().map(|hi| self.scalar(hi)));
+                    match &row.value {
+                        TariffValue::Money(lit) => rc.push(self.scalar(lit)),
+                        TariffValue::Percent(lit, round) => {
+                            rc.push(self.scalar(lit));
+                            rc.push(match round {
+                                Some(r) => atom(format!("round:{}", r.as_str())),
+                                None => atom("<err>"),
+                            });
+                        }
+                    }
+                    list("row", rc)
                 }));
                 ("tariff", c)
             }

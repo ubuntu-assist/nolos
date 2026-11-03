@@ -1,0 +1,27 @@
+// Literals (ADR-0027 decision 2) and paths: locals, items, accounts, variants, currencies.
+account fees: Account<XAF>
+type Status = Pending | Done(Amount<XAF, 0>)
+tariff fee: Amount<XAF, 0> -> Amount<XAF, 0> {
+  0 XAF .. => 100 XAF
+}
+
+fn literals() -> Duration {
+  let i = 42
+  let d = 1.5
+  let p = 1.5%
+  let phone = +237670000000
+  let flag = true
+  let text = "paid {i} at {p}"
+  let xaf = 5000 XAF
+  let usd = 12.50 USD
+  let kwd = 1.250 KWD
+  30s
+}
+
+fn paths(a: Amount<XAF, 0>) -> Status {
+  let acct = fees
+  let charge = fee(a)
+  let pending = Pending
+  let currency = USD
+  Done(charge)
+}

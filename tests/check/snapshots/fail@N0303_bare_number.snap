@@ -1,0 +1,28 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0303]: a bare number is not money
+  --> fail/N0303_bare_number.nolos:3:18
+  |
+3 |   let more = a + 100
+  |                  ^^^ a number, not an amount
+  |
+  = help: write the currency: `… XAF` (`01` §3.1)
+
+
+error[N0303]: a bare number is not money
+  --> fail/N0303_bare_number.nolos:4:14
+  |
+4 |   let less = 5 < a
+  |              ^ a number, not an amount
+  |
+  = help: write the currency: `… XAF` (`01` §3.1)
+
+
+error[N0303]: a bare number is not money
+  --> fail/N0303_bare_number.nolos:5:24
+  |
+5 |   let hold = w.reserve(500, expires = 1m)?
+  |                        ^^^ a number, not an amount
+  |
+  = help: write the currency: `… ?` (`01` §3.1)

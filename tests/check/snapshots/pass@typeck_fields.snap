@@ -1,0 +1,56 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module typeck_fields
+  (record Employee
+    (field id prelude:String)
+    (field msisdn prelude:Msisdn)
+    (field salary (prelude:Amount cur:XAF int:0)))
+  (record Payout (field to @copy prelude:Msisdn) (field funds (prelude:Money cur:XAF int:0)))
+  (fn fields
+    (params
+      (param m#0 prelude:Merchant)
+      (param a#1 prelude:Agent)
+      (param s#2 prelude:Sender)
+      (param e#3 typeck_fields::Employee)
+      (param p#4 typeck_fields::Payout)
+      (param w#5 prelude:Wallet)
+      (param amt#6 (prelude:Amount cur:XAF int:0)))
+    (ret (prelude:Result () prelude:Insufficient))
+    (block
+      (let wallet#7 (field m#0 wallet))
+      (let name#8 (field m#0 name))
+      (let float#9 (field a#1 float))
+      (let phone#10 (field s#2 msisdn))
+      (let salary#11 (field e#3 salary))
+      (let to#12 (field p#4 to))
+      (let funds#13 (field p#4 funds))
+      (let held#14 (field funds#13 amount))
+      (let hold#15 (? (method w#5 reserve amt#6 (= expires duration:1m))))
+      (let expiry#16 (field hold#15 expiry))
+      (let reserved#17 (field hold#15 amount))
+      (method w#5 credit funds#13)
+      (method hold#15 void (str "done"))
+      (tail (call prelude:Ok ())))))
+
+(module typeck_fields
+  (fn fields
+    (fn(Merchant, Agent, Sender, Employee, Payout, Wallet, Amount<XAF, 0>) -> Result<(), Insufficient>)
+    (m#0 Merchant)
+    (a#1 Agent)
+    (s#2 Sender)
+    (e#3 Employee)
+    (p#4 Payout)
+    (w#5 Wallet)
+    (amt#6 Amount<XAF, 0>)
+    (wallet#7 Wallet)
+    (name#8 String)
+    (float#9 Wallet)
+    (phone#10 Msisdn)
+    (salary#11 Amount<XAF, 0>)
+    (to#12 Msisdn)
+    (funds#13 Money<XAF, 0>)
+    (held#14 Amount<XAF, 0>)
+    (hold#15 Hold<XAF, ι0>)
+    (expiry#16 Instant)
+    (reserved#17 Amount<XAF, 0>)))

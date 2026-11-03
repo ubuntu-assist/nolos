@@ -1,0 +1,7 @@
+// N0304: a rounding mode is mandatory wherever precision can be lost (`01` §3.5).
+fn rounding(a: Amount<XAF, 0>, m: Money<XAF, 0>) {
+  let fee = a.percent(1%)
+  let scaled = a * 1.5
+  let half = a / 2
+  let (part, rest) = split(m, [10%])
+}

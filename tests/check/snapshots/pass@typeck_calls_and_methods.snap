@@ -1,0 +1,61 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module typeck_calls_and_methods
+  (import gsma mod:rails::gsma)
+  (rail Momo rails::gsma::GsmaMM_v1_2)
+  (account fees (prelude:Account cur:XAF))
+  (fn helper
+    (params (param a#0 (prelude:Amount cur:XAF int:0)) (param k#1 prelude:IdemKey))
+    (ret prelude:IdemKey)
+    (block (tail (method k#1 derive a#0))))
+  (flow calls
+    (params
+      (param w#0 prelude:Wallet)
+      (param c#1 prelude:Customer)
+      (param a#2 (prelude:Amount cur:XAF int:0))
+      (param key#3 prelude:IdemKey))
+    (ret (prelude:Result () prelude:Insufficient))
+    (block
+      (let k#4
+        (call typeck_calls_and_methods::helper a#2
+          (call (path prelude:IdemKey from) (str "order-1"))))
+      (let fee#5 (method a#2 percent pct:2% (= round round:up)))
+      (let maybe#6 (method a#2 checked_sub fee#5))
+      (let scaled#7 (method a#2 times dec:1.5 (= round round:half_even)))
+      (let share#8 (method a#2 divided_by int:3 (= round round:down)))
+      (let hold#9 (? (method w#0 reserve a#2 (= expires duration:120s))))
+      (let col#10
+        (call (path typeck_calls_and_methods::Momo expect) fee#5 (= expires duration:60s)))
+      (let acct#11 (path typeck_calls_and_methods::Momo collection))
+      (call prelude:sms (field c#1 msisdn) (str "reserved " (interp a#2)))
+      (let out#12 (call (path typeck_calls_and_methods::Momo debit) col#10 (field c#1 msisdn) k#4))
+      (match out#12
+        (arm
+          (variant prelude:Committed r#13)
+          (method typeck_calls_and_methods::fees credit (method col#10 post r#13)))
+        (arm (variant prelude:Aborted why#14) (method col#10 void why#14))
+        (arm (variant prelude:Unknown p#15) (escalate col#10 p#15)))
+      (method hold#9 void (str "customer cancelled"))
+      (tail (call prelude:Ok ())))))
+
+(module typeck_calls_and_methods
+  (fn helper (fn(Amount<XAF, 0>, IdemKey) -> IdemKey) (a#0 Amount<XAF, 0>) (k#1 IdemKey))
+  (flow calls
+    (fn(Wallet, Customer, Amount<XAF, 0>, IdemKey) -> Result<(), Insufficient>)
+    (w#0 Wallet)
+    (c#1 Customer)
+    (a#2 Amount<XAF, 0>)
+    (key#3 IdemKey)
+    (k#4 IdemKey)
+    (fee#5 Amount<XAF, 0>)
+    (maybe#6 Option<Amount<XAF, 0>>)
+    (scaled#7 Amount<XAF, 0>)
+    (share#8 Amount<XAF, 0>)
+    (hold#9 Hold<XAF, ι0>)
+    (col#10 Collection<Momo, XAF, ι1>)
+    (acct#11 CollectionAccount)
+    (out#12 Outcome<ι1>)
+    (r#13 Receipt<ι1>)
+    (why#14 Abort<ι1>)
+    (p#15 Probe<ι1>)))

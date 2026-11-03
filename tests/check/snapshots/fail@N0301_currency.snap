@@ -1,0 +1,28 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0301]: currency mismatch: XAF vs USD
+  --> fail/N0301_currency.nolos:5:26
+  |
+5 |   let total = 5000 XAF + 10.00 USD
+  |                          ^^^^^^^^^ different currency here
+  |
+  = help: expected `Amount<XAF, 0>`, found `Amount<USD, 2>`; amounts of different currencies never mix: convert with `convert(m, quote, round = …)`
+
+
+error[N0301]: currency mismatch: XAF vs USD
+  --> fail/N0301_currency.nolos:6:22
+  |
+6 |   let compare = a == u
+  |                      ^ different currency here
+  |
+  = help: expected `Amount<XAF, 0>`, found `Amount<USD, 2>`; amounts of different currencies never mix: convert with `convert(m, quote, round = …)`
+
+
+error[N0301]: currency mismatch: XAF vs USD
+  --> fail/N0301_currency.nolos:7:15
+  |
+7 |   fees.credit(m)
+  |               ^ different currency here
+  |
+  = help: expected `Money<XAF, 2>`, found `Money<USD, 2>`; amounts of different currencies never mix: convert with `convert(m, quote, round = …)`

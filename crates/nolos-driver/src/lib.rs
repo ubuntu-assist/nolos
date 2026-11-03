@@ -1,8 +1,8 @@
 //! Orchestrates the compiler pipeline (`docs/04-compiler-architecture.md` §1, §4).
 //!
 //! Until milestone M5 the driver is a plain function pipeline. [`discover`] finds a package
-//! on disk; [`check`] lexes, parses and resolves every module of it and checks the house
-//! accounts against `nolos.toml` (ADR-0026).
+//! on disk; [`check`] lexes, parses, resolves and type-checks every module of it, and checks
+//! the house accounts against `nolos.toml` (ADR-0026).
 
 #![deny(unsafe_code)]
 
@@ -14,6 +14,8 @@ use nolos_diagnostics::Diagnostic;
 use nolos_hir::Package;
 use nolos_resolve::ModuleInput;
 use nolos_span::{FileId, SourceMap};
+use nolos_typeck::Typeck;
+use nolos_types::TyCtxt;
 
 pub use config::{check_accounts, AccountEntry, Config};
 pub use package::{discover, module_path, PackageFiles, CONFIG_FILE};
@@ -32,11 +34,15 @@ pub struct SourceModule {
 pub struct Checked {
     /// The resolved package.
     pub package: Package,
+    /// Every type of the package.
+    pub tcx: TyCtxt,
+    /// The type checker's results.
+    pub types: Typeck,
     /// Every diagnostic of every phase, in phase order, then source order.
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Lexes, parses and resolves `modules`, then checks the house accounts against `config`
+/// Lexes, parses, resolves and type-checks `modules`, then checks the house accounts against `config`
 /// (when the package has a `nolos.toml`).
 pub fn check(
     sources: &SourceMap,
@@ -65,6 +71,9 @@ pub fn check(
         .collect();
     let resolved = nolos_resolve::resolve(&inputs, currencies);
     diagnostics.extend(resolved.diagnostics);
+    let mut tcx = TyCtxt::new();
+    let mut types = nolos_typeck::typeck(&resolved.package, &mut tcx, currencies);
+    diagnostics.append(&mut types.diagnostics);
     if let Some(config) = config {
         diagnostics.extend(check_accounts(
             &resolved.package,
@@ -74,6 +83,8 @@ pub fn check(
     }
     Checked {
         package: resolved.package,
+        tcx,
+        types,
         diagnostics,
     }
 }

@@ -1,0 +1,55 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module typeck_if_match_defer
+  (import mojaloop mod:rails::mojaloop)
+  (rail Switch rails::mojaloop::Mojaloop_FSPIOP_v1_1)
+  (enum Tier (variant Low) (variant High prelude:Int))
+  (fn tier
+    (params (param t#0 typeck_if_match_defer::Tier) (param flag#1 prelude:Bool))
+    (ret prelude:Int)
+    (block
+      (let base#2 (if flag#1 (block (tail int:1)) (block (tail int:2))))
+      (let bonus#4
+        (match t#0
+          (arm (variant typeck_if_match_defer::Tier::Low) int:0)
+          (arm (variant typeck_if_match_defer::Tier::High n#3) n#3)))
+      (if flag#1 (block (tail (call prelude:sms msisdn:+237670000000 (str "high tier")))))
+      (tail (+ base#2 bonus#4))))
+  (flow pay
+    (params
+      (param from#0 prelude:Wallet)
+      (param to#1 prelude:Msisdn)
+      (param amt#2 (prelude:Amount cur:XAF int:0))
+      (param key#3 prelude:IdemKey))
+    (ret (prelude:Result () prelude:Insufficient))
+    (block
+      (let hold#4 (? (method from#0 reserve amt#2 (= expires duration:120s))))
+      (match
+        (call (path typeck_if_match_defer::Switch transfer) hold#4 to#1 key#3)
+        (arm (variant prelude:Committed r#5) (method hold#4 post r#5))
+        (arm (variant prelude:Aborted why#6) (method hold#4 void why#6))
+        (arm
+          (variant prelude:Unknown p#7)
+          (defer p#7
+            (= every duration:30s)
+            (= until (field hold#4 expiry))
+            (arm (variant prelude:Committed r#8) (method hold#4 post r#8))
+            (arm (variant prelude:Aborted a#9) (method hold#4 void a#9))
+            (arm (variant prelude:Timeout) (escalate hold#4)))))
+      (tail (call prelude:Ok ())))))
+
+(module typeck_if_match_defer
+  (fn tier (fn(Tier, Bool) -> Int) (t#0 Tier) (flag#1 Bool) (base#2 Int) (n#3 Int) (bonus#4 Int))
+  (flow pay
+    (fn(Wallet, Msisdn, Amount<XAF, 0>, IdemKey) -> Result<(), Insufficient>)
+    (from#0 Wallet)
+    (to#1 Msisdn)
+    (amt#2 Amount<XAF, 0>)
+    (key#3 IdemKey)
+    (hold#4 Hold<XAF, ι0>)
+    (r#5 Receipt<ι0>)
+    (why#6 Abort<ι0>)
+    (p#7 Probe<ι0>)
+    (r#8 Receipt<ι0>)
+    (a#9 Abort<ι0>)))

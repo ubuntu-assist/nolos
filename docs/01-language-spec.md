@@ -97,8 +97,8 @@ is also N0309. Helper `fn`s may take and return linear values.
 
 Every module sees these names without importing them, below its own items:
 - **Types:**
-  - `Int`, `Decimal`, `Bool`, `String`, `Duration`, `Percent`, `Msisdn`, `Currency`,
-    `Reason`, `Insufficient`;
+  - `Int`, `Decimal`, `Bool`, `String`, `Duration`, `Instant` (ADR-0027), `Percent`,
+    `Msisdn`, `Currency`, `Reason`, `Insufficient`;
   - `Amount`, `Money`, `Remainder`, `Hold`, `Collection`, `IdemKey`, `Quote`;
   - `Receipt`, `Abort`, `Probe`, `Outcome`, `Result`, `Option`;
   - the handles `Wallet`, `Account`, `Customer`, `Merchant`, `Agent`, `Device`,
@@ -157,12 +157,18 @@ table, overridable in `nolos.toml`. There is no way to write a `Money` literal.
 | Expression | Result | Notes |
 |---|---|---|
 | `a + b` | `Amount<C,S>` | Same `C` and `S` (N0301/N0302) |
-| `a - b` | `Amount<C,S>` | Only when provably `a >= b` (else N0305; use `a.checked_sub(b)` → `Option`) |
-| `a * n` | `Amount<C,S>` | `n: Int`; `n: Decimal` requires `round = R` (N0304) |
+| `a - b` | `Amount<C,S>` | Only when provably `a >= b`: both sides are literals, or sums of literals, and the left is not smaller (ADR-0027). Else N0305; use `a.checked_sub(b)` → `Option` |
+| `a * n` | `Amount<C,S>` | `n: Int`. `a * d` with `d: Decimal`, and any `a / x`, is N0304 (an operator cannot take `round`) |
+| `a.times(d, round = R)` | `Amount<C,S>` | `d: Decimal`; rounding mandatory (ADR-0027) |
+| `a.divided_by(n, round = R)` | `Amount<C,S>` | `n: Int`; rounding mandatory (ADR-0027) |
 | `a.percent(p, round = R)` | `Amount<C,S>` | Rounding mandatory |
 | `quote.apply(a, round = R)` | `Amount<C2,S2>` | FX on quantities |
 | `sum(list)` | `Amount<C,S>` | |
-| `==`, `<`, … | `Bool` | |
+| `==`, `<`, … | `Bool` | Same `C` and `S`. A bare number next to an amount is N0303 |
+| `a * b`, `m * n` | | N0306: money × money is not defined |
+
+`Money` supports only `m1 + m2` (a merge). Other arithmetic on `Money`, and comparing it, is
+an error: compare `m.amount`, which is a `@copy` read (ADR-0027).
 
 ### 3.3 Money operations (consume their linear operands)
 
@@ -187,6 +193,66 @@ part (`part + rem.into_money()`), or explicitly absorbed with `rem.absorb_into(a
 
 Rounding modes `R` ∈ `{ up, down, half_even, half_up }` and are **mandatory** wherever
 precision can be lost. There is no implicit rounding.
+
+### 3.6 Standard signatures (ADR-0027)
+
+`C` and `S` are inferred. `D` is `default_scale(C)`: holds and collections always use their
+currency's default scale, so `reserve`, `hold_funds` and `R::expect` take an
+`Amount<C, D>` (N0302 otherwise).
+
+| Receiver or function | Member | Type |
+|---|---|---|
+| `Wallet` (multi-currency) | `reserve(a: Amount<C,D>, expires = Duration)` | `Result<Hold<C>, Insufficient>` |
+| `Wallet`, `Account<C>` | `credit(m: Money<C,S> \| Remainder<C>)` | `()` |
+| `Account<C>` | `hold_funds(m: Money<C,D>, expires = Duration)` | `Hold<C>` |
+| `Hold<C,ι>` | `post(r: Receipt<ι>)` | `()` |
+| `Collection<R,C,ι>` | `post(r: Receipt<ι>)` | `Money<C,D>` |
+| both | `void(why: Abort<ι>)`, `void(reason: Reason)` (a string literal is a `Reason`) | `()` |
+| `Hold<C,ι>` | `capture()` | `Money<C,D>` |
+| `Hold<C,ι>` | `split_by(xs: [T], f: T -> Amount<C,D>)`, `T` Copy | `[(T, Hold<C>)]` |
+| both | `.amount: Amount<C,D>`, `.expiry: Instant` (`@copy`); a `split_by` part also has `.id: Int` | |
+| `Money<C,S>` | `.amount: Amount<C,S>` (`@copy`) | |
+| `Remainder<C>` | `into_money()` | `Money<C,D>` |
+| `Remainder<C>` | `absorb_into(acct: Account<C>)` | `()` |
+| `Amount<C,S>` | `percent(p: Percent, round = R)` | `Amount<C,S>` |
+| `Amount<C,S>` | `checked_sub(b: Amount<C,S>)` | `Option<Amount<C,S>>` |
+| `Amount<C,S>` | `times(d: Decimal, round = R)`, `divided_by(n: Int, round = R)` | `Amount<C,S>` |
+| `Quote<C1,C2>` | `apply(a: Amount<C1,S>, round = R)` | `Amount<C2, default_scale(C2)>` |
+| `Quote<C1,C2>` | `.expiry: Instant`, `.max: Amount<C1, default_scale(C1)>` (`@copy`) | |
+| `IdemKey` | `IdemKey::from(x)`, `IdemKey::new()`, `k.derive(x)`; `x` Copy | `IdemKey` |
+| `Probe<ι>` / `Probe` | `status()` | `Outcome<ι>` / `Outcome<T>` |
+| `[T]` | `map(f: T -> U)` | `[U]` |
+| `[T]` | `len()` | `Int` |
+| | `split(m: Money<C,S>, [parts], round = R)`; parts are `Amount<C,S>` or `Percent`, written as a list | `(Money<C,S>, …, Remainder<C>)`, one `Money` per part |
+| | `convert(m, q: Quote<C1,C2>, round = R)` | as §3.3 |
+| | `sum(xs: [Amount<C,S>])` | `Amount<C,S>` |
+| | `sms(to: Msisdn, text: String)` | `()` |
+| `fx` | `quote(FROM, TO, valid = Duration, max = Amount<FROM,S>)`; `FROM`, `TO` currency codes | `Outcome<Quote<FROM,TO>>` |
+| `R` (rail binding) | `R::expect(a: Amount<C,D>, expires = Duration)` | `Collection<R,C>` |
+| `R` | `R::collection` | `CollectionAccount` |
+| `R` | `R::op(hold, counterparty: Msisdn, key: IdemKey)` from the adapter | `Outcome<ι>` |
+
+- **Handle fields** (`@copy`):
+  - `Customer { msisdn }`;
+  - `Merchant { msisdn, wallet: Wallet, name: String }`;
+  - `Agent { msisdn, float: Wallet }`;
+  - `Sender { msisdn, wallet: Wallet }`.
+- **Evidence fields** (`@copy`): `Receipt<ι>` has `.reference: String` and `.amount`.
+  `Abort<ι>` has `.reason: Reason`. `Insufficient` has `.reason`, `.requested` and
+  `.available`.
+- **Built-in adapters** (until the M4 loader):
+  - `GsmaMM_v1_2`: `debit` (a `Collection`) and `credit` (a `Hold`);
+  - `Mojaloop_FSPIOP_v1_1`: `transfer` (a `Hold`);
+  - `Aggregator_Generic`: no operations yet.
+- **Records.** Reading a field of a Copy record, or an `@copy` field, is a read. Any other
+  field of a non-Copy record moves the whole record: there are no partial moves.
+- **The test prelude** (`simulate`, `ledger`, fixtures) is not type-checked until M4. Each
+  `@test` fn that uses it gets the note N0006.
+- **General type errors:**
+  - N0312 mismatched types;
+  - N0313 no such method, field or rail operation;
+  - N0314 wrong arguments;
+  - N0315 a type that cannot be inferred.
 
 ## 4. Outcomes
 

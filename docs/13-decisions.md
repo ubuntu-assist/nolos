@@ -1150,6 +1150,169 @@ strings, journals, comparisons or records.
     and a negative example for N0311.
 - New codes: N0004 (note), N0005, N0311, N0907, N0908, N0909.
 
+## ADR-0027 — Type checker: built-in signatures, operator rules and general type errors
+**Status:** Accepted
+**Context:** M3's type checker (`03-type-system.md` §2) needs a signature for every method,
+field and built-in that programs use. The spec gives most only in prose (`01` §3, §5) or not
+at all:
+- **Handle fields** (`c.msisdn`, `m.wallet`, `m.name`, `a.float`, `s.wallet`) and the
+  methods of `Wallet`, `Account`, `IdemKey`, lists and `Probe` are not specified.
+- **`Hold<C,ι>` has no scale**, yet `capture()` returns `Money<C,S>`.
+- **`hold.expiry`** is passed as `until =`, which takes "a Duration or an instant", but there
+  is no instant type.
+- **`Account<XAF>`** (ADR-0026) has a currency, while `Handle(Account)` in §2.1 does not.
+- **`a * n` with `n: Decimal`** "requires `round = R`", which a binary operator cannot take.
+- **`a - b`** must be "provably `a >= b`", and the spec does not say what counts as a proof.
+- **There are no codes for ordinary type errors:** a mismatch, an unknown method, a wrong
+  argument count, or a type that cannot be inferred. N0301–N0306 cover only money rules.
+- **The test prelude** (`simulate`, `sim.balance`) has no types. `tests.nolos` is an M4
+  example.
+- **Rail operations** need adapter signatures, and the adapter loader arrives at M4.
+
+**Decision:**
+1. **Output.** `nolos-typeck` produces, per body:
+   - the type of every expression, pattern and local;
+   - for each field or method access, whether it is a **read** (`@copy`, or a Copy value) or a
+     **move**, for the MIR builder.
+
+   It consumes only HIR and `nolos-types`, never the AST (rule 7).
+2. **Literals.**
+   - `42` is `Int`, `1.5` is `Decimal`, `1.5%` is `Percent`, `30s` is `Duration`,
+     `+237…` is `Msisdn`, `true` is `Bool`, and a string is `String`.
+   - `5000 XAF` is `Amount<XAF, default_scale(XAF)>`.
+   - A `Size` literal (`182 chars`) is valid only in a session header.
+   - A string literal also checks against `Reason`, so `void("failed")` works.
+   - Interpolation needs `Display`, which every Copy type except `Pin` has (N0311).
+3. **New general codes** (N03xx, typeck):
+   - **N0312** mismatched types: expected `{a}`, found `{b}`. It also covers "not callable" and
+     a non-`Bool` condition.
+   - **N0313** no method, field or rail operation `{x}` on `{ty}`.
+   - **N0314** wrong arguments to `{f}`: a count, or a missing, unknown or duplicate named
+     argument.
+   - **N0315** the type of `{e}` cannot be inferred; annotate it. This covers `[]` with no
+     expected type, and a lambda outside check mode.
+4. **Scales of holds.** A hold or collection always has its currency's **default scale**.
+   `reserve`, `hold_funds` and `R::expect` take an `Amount<C, default_scale(C)>` (N0302
+   otherwise), so `capture()` and a collection's `post` return `Money<C, default_scale(C)>`.
+   `Hold<C>` stays one-argument in source.
+5. **A new prelude type `Instant`** (Copy) for points in time. `hold.expiry: Instant`.
+   `until =` takes `Duration` or `Instant`; `expires =`, `every =` and `valid =` take
+   `Duration`.
+6. **`Account<C>` has a currency**, so `credit` checks it (N0301). `Wallet` is
+   multi-currency: `reserve` on a currency the wallet does not hold is a runtime
+   `Insufficient`. In `03` §2.1, `Handle(Account)` becomes `Account<C>`.
+7. **Amount operators** (`01` §3.2), by operand types:
+   - `Amount + Amount`: the same `C` (N0301) and `S` (N0302).
+   - `Amount - Amount`: **N0305 unless both operands are literals, or sums of literals, and
+     the left one is not smaller**. Otherwise use `a.checked_sub(b) -> Option<Amount>`.
+   - `Amount * Int`.
+   - `Amount * Decimal`, and any `Amount / x`: always **N0304**. The help points to
+     `a.times(d, round = R)` and `a.divided_by(n, round = R)`, two new methods.
+   - `Amount * Amount`, `Money * Money` and `Money * Amount`: **N0306**.
+   - An `Amount` combined with a bare `Int` or `Decimal` in `+`, `-`, comparison or a call
+     argument expecting an `Amount`: **N0303**.
+   - Comparisons need the same `C` and `S`.
+   - `Int` and `Decimal` arithmetic is as usual, with no implicit conversion between them.
+     `Decimal / Decimal` is allowed (it is not money).
+   - Anything else is N0312.
+8. **Money operators** (`01` §3.3):
+   - `Money + Money` is a merge (same `C`, `S`).
+   - Every other arithmetic on `Money` is N0306 (`*`), or N0312.
+   - Comparison of `Money` is N0312: compare `.amount`, which is a read.
+9. **The built-in signatures** are listed in `01`'s new §3.6, "Standard signatures" (`C`, `S`
+   inferred; `D` = `default_scale(C)`):
+
+   | Receiver or function | Member | Type |
+   |---|---|---|
+   | `Wallet` | `reserve(a: Amount<C,D>, expires: Duration)` | `Result<Hold<C>, Insufficient>` |
+   | `Wallet`, `Account<C>` | `credit(m: Money<C,S> \| Remainder<C>)` | `()` |
+   | `Account<C>` | `hold_funds(m: Money<C,D>, expires: Duration)` | `Hold<C>` |
+   | `Hold<C,ι>` | `post(r: Receipt<ι>)` | `()` |
+   | `Collection<R,C,ι>` | `post(r: Receipt<ι>)` | `Money<C,D>` |
+   | both | `void(why: Abort<ι>)`, `void(reason: Reason)` | `()` |
+   | `Hold<C,ι>` | `capture()` | `Money<C,D>` |
+   | `Hold<C,ι>` | `split_by(xs: [T], f: T -> Amount<C,D>)`, `T` Copy | `[(T, Hold<C>)]` |
+   | both | `.amount: Amount<C,D>`, `.expiry: Instant` (`@copy`); `Hold` from `split_by` also `.id: Int` (`@copy`) | |
+   | `Money<C,S>` | `.amount: Amount<C,S>` (`@copy`) | |
+   | `Remainder<C>` | `into_money()` | `Money<C,D>` |
+   | `Remainder<C>` | `absorb_into(acct: Account<C>)` | `()` |
+   | `Amount<C,S>` | `percent(p: Percent, round)` | `Amount<C,S>` |
+   | `Amount<C,S>` | `checked_sub(b)` | `Option<Amount<C,S>>` |
+   | `Amount<C,S>` | `times(d: Decimal, round)`, `divided_by(n: Int, round)` | `Amount<C,S>` |
+   | `Quote<C1,C2>` | `apply(a: Amount<C1,S1>, round)` | `Amount<C2, default_scale(C2)>` |
+   | `Quote<C1,C2>` | `.expiry: Instant`, `.max: Amount<C1,·>` (`@copy`) | |
+   | `IdemKey` | `IdemKey::from(x)`, `IdemKey::new()`, `k.derive(x)`, `x` Copy | `IdemKey` |
+   | `Probe<ι>` / `Probe` | `status()` | `Outcome<ι>` / `Outcome<T>` |
+   | `[T]` | `map(f: T -> U)` | `[U]` |
+   | `[T]` | `len()` | `Int` |
+   | | `split(m: Money<C,S>, parts: [Amount<C,S> \| Percent], round?)` | `(Money<C,S>, …, Remainder<C>)`, one `Money` per part |
+   | | `convert(m, q: Quote<C1,C2>, round)` | as `01` §3.3 |
+   | | `sum(xs: [Amount<C,S>])` | `Amount<C,S>` |
+   | | `sms(to: Msisdn, text: String)` | `()` |
+   | `fx` | `quote(from, to, valid: Duration, max: Amount<C1,S>)`, `from` and `to` currency codes | `Outcome<Quote<C1,C2>>` |
+   | `R` (rail binding) | `R::expect(a: Amount<C,D>, expires: Duration)` | `Collection<R,C>` |
+   | `R` | `R::collection` | `CollectionAccount` |
+   | `R` | `R::op(…)`, from the adapter table below | `Outcome<ι>` |
+
+   - **Handle fields** (`@copy`):
+     - `Customer { msisdn: Msisdn }`;
+     - `Merchant { msisdn: Msisdn, wallet: Wallet, name: String }`;
+     - `Agent { msisdn: Msisdn, float: Wallet }`;
+     - `Sender { msisdn: Msisdn, wallet: Wallet }`.
+
+     `Device` and `CollectionAccount` have none.
+   - **`Receipt<ι>`** has `@copy` fields `.reference: String` and `.amount: Amount<C,D>`.
+     **`Abort<ι>`** has `.reason: Reason`. **`Insufficient`** has `.reason`, `.requested` and
+     `.available`.
+   - **The adapter table** is built in until the M4 loader replaces it. It mirrors `08` §1:
+     - `GsmaMM_v1_2`: `debit(c: Collection, payer: Msisdn, key: IdemKey)` and
+       `credit(h: Hold, to: Msisdn, key: IdemKey)`;
+     - `Mojaloop_FSPIOP_v1_1`: `transfer(h: Hold, payee: Msisdn, key: IdemKey)`;
+     - `Aggregator_Generic` has no operations until M4: using one is N0313.
+   - A **tariff** is a function from its input to its output type. Its rows' money literals
+     must match its currency (N0301) and scale (N0302).
+10. **Fields of user records.** Reading a field of a Copy record, or an `@copy` field, is a
+    read. Reading any other field of a non-Copy record moves the whole record: there are no
+    partial moves.
+11. **`?`, `match`, `if`, `defer`, `escalate`** follow `01` §4–§6:
+    - `if` needs a `Bool` (N0312); without `else` it is `()`.
+    - Arms unify with the first arm's type, or with the expected type.
+    - `defer`: `probe` is a `Probe<ι>` or `Probe`. The arms bind `Receipt<ι>` and `Abort<ι>`.
+      The defer has type `()`.
+    - `escalate(v [, e])` has type `()`, and `e` must belong to `v`'s hold.
+    - Hold names unify as `03` §2.2 says, and a mismatch is N0107. This is reported here,
+      because a skipped check would silently accept the mismatch.
+12. **The test prelude is not type-checked until M4**, like session bodies until M5. An
+    expression typed through a test-prelude value has an unchecked type. Each `@test` fn
+    using one gets the note **N0006**, and a test fails once an M4 box is ticked while N0006
+    remains.
+13. **Scope.** This ADR covers N0301–N0306, N0107 and the new N0312–N0315. N0307–N0311 are the
+    rest of the roadmap item, and the item is ticked only when they are done too. Ticking it
+    turns the pending N0311 test into a failure.
+14. **Test layout.** `tests/check/ok` and `err` are renamed `pass` and `fail`, the names in
+    the request and in `10-testing.md`'s original plan. The snapshots are renamed with them.
+
+**Settled points** (all as recommended):
+- **(a)** Subtraction is provable only for literals, or sums of literals, with the left side
+  not smaller. Anything else is N0305 (use `checked_sub`).
+- **(b)** `times(d, round = R)` and `divided_by(n, round = R)` are methods, and `round` is
+  mandatory.
+- **(c)** The new prelude type `Instant` is the type of `.expiry`.
+- **(d)** The test prelude stays unchecked until M4, with the N0006 note and a tripwire.
+
+**Guarantees affected:** none weakened. N0303–N0306 enforce the money arithmetic of `01` §3.
+Rejecting every unproven subtraction is conservative.
+
+**Consequences:**
+- Changes to `01` (new §3.6, §3.2 `times`/`divided_by`, `Instant` in §2.1), `03` §2.1
+  (`Account<C>`, `Instant`), `09` (N0006, N0312–N0315), `10` and `11`.
+- New codes: N0006 (note) and N0312–N0315.
+- `tests/check/{ok,err}` are renamed `pass` and `fail`.
+- *Found while implementing:* `remittance.nolos` destructured `convert`'s `Result` as a pair
+  (`let (xaf, dust) = convert(…)`), which ADR-0024 (c) made ill-typed. It now matches on the
+  result, and on `Err` it refunds the sender and returns `Err(why.reason)`. A block that ends
+  in `return` has a type that fits any arm.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

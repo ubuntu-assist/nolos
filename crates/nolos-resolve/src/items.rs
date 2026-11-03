@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use nolos_diagnostics::{codes, Diagnostic, Label};
 use nolos_hir::{
     builtin_package, Def, DefId, DefKind, Field, ModRef, ModuleId, Namespace, PreludeType, Res,
-    Rounding, ScalarLit, Step, Ty, TyArg, TyId, TyKind, Visibility,
+    Rounding, ScalarLit, Step, TariffRow, TariffValue, Ty, TyArg, TyId, TyKind, Visibility,
 };
 use nolos_syntax::ast::{self, ItemKind, TariffVal, TypeBody, TypeExprKind};
 use nolos_syntax::Symbol;
@@ -45,11 +45,19 @@ impl Resolver<'_> {
                 } => DefKind::Tariff {
                     input: self.ty(m, &Generics::new(), *input),
                     output: self.ty(m, &Generics::new(), *output),
-                    roundings: rows
+                    rows: rows
                         .iter()
-                        .filter_map(|row| match &row.value {
-                            TariffVal::Percent { round, .. } => Some(self.rounding(m, *round)),
-                            TariffVal::Money(_) => None,
+                        .map(|row| {
+                            let lo = self.scalar(m, &row.lo);
+                            let hi = row.hi.as_ref().map(|hi| self.scalar(m, hi));
+                            let value = match &row.value {
+                                TariffVal::Money(lit) => TariffValue::Money(self.scalar(m, lit)),
+                                TariffVal::Percent { pct, round } => {
+                                    let pct = self.scalar(m, pct);
+                                    TariffValue::Percent(pct, self.rounding(m, *round))
+                                }
+                            };
+                            TariffRow { lo, hi, value }
                         })
                         .collect(),
                 },
@@ -168,6 +176,15 @@ impl Resolver<'_> {
             });
         }
         out
+    }
+
+    /// A literal in the package interner.
+    pub(crate) fn scalar(&mut self, m: ModuleId, lit: &ast::ScalarLit) -> ScalarLit {
+        ScalarLit {
+            kind: lit.kind,
+            text: self.sym(m, lit.text),
+            span: lit.span,
+        }
     }
 
     /// `round up` in a tariff, or `round = up` in a call: a rounding mode only (ADR-0026).

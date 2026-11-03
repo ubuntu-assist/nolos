@@ -37,13 +37,13 @@ fn check_reports_unchecked_session_bodies_as_a_note() {
 /// A directory is a package; its modules import each other.
 #[test]
 fn check_accepts_a_directory() {
-    let out = nolos(&["check", "tests/check/ok/package"]);
+    let out = nolos(&["check", "tests/check/pass/package"]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
 }
 
 #[test]
 fn check_reports_resolution_errors_with_exit_1() {
-    let out = nolos(&["check", "tests/check/err/N0001_unknown_names.nolos"]);
+    let out = nolos(&["check", "tests/check/fail/N0001_unknown_names.nolos"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("error[N0001]: unknown name `amont`"));
     assert!(stderr(&out).contains("did you mean `amount`?"));
@@ -52,7 +52,7 @@ fn check_reports_resolution_errors_with_exit_1() {
 /// N0907 and N0908 come from the package's nolos.toml.
 #[test]
 fn check_compares_accounts_with_nolos_toml() {
-    let out = nolos(&["check", "tests/check/err/N0907_N0908_accounts"]);
+    let out = nolos(&["check", "tests/check/fail/N0907_N0908_accounts"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("error[N0907]"));
     assert!(stderr(&out).contains("error[N0908]"));
@@ -61,7 +61,7 @@ fn check_compares_accounts_with_nolos_toml() {
 /// A malformed nolos.toml is a diagnostic (N0909), not a crash or a plain message.
 #[test]
 fn check_reports_a_malformed_nolos_toml() {
-    let out = nolos(&["check", "tests/check/err/N0909_malformed_toml"]);
+    let out = nolos(&["check", "tests/check/fail/N0909_malformed_toml"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("error[N0909]: nolos.toml is not valid TOML"));
 }

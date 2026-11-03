@@ -1,0 +1,21 @@
+// Field access: handle fields, `@copy` reads of holds, money and evidence, record fields
+// (read for Copy records and `@copy` fields, move otherwise: ADR-0027 decision 10).
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF, 0> }
+type Payout = { @copy to: Msisdn, funds: Money<XAF, 0> }
+
+fn fields(m: Merchant, a: Agent, s: Sender, e: Employee, p: Payout, w: Wallet, amt: Amount<XAF, 0>) -> Result<(), Insufficient> {
+  let wallet = m.wallet
+  let name = m.name
+  let float = a.float
+  let phone = s.msisdn
+  let salary = e.salary
+  let to = p.to                    // @copy: a read
+  let funds = p.funds              // not @copy, record not Copy: moves `p`
+  let held = funds.amount
+  let hold = w.reserve(amt, expires = 1m)?
+  let expiry = hold.expiry
+  let reserved = hold.amount
+  w.credit(funds)
+  hold.void("done")
+  Ok(())
+}

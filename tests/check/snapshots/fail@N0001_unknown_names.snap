@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0001]: unknown name `Amout`
+  --> fail/N0001_unknown_names.nolos:2:33
+  |
+2 | fn f(amount: Amount<XAF, 0>) -> Amout<XAF, 0> {
+  |                                 ^^^^^ no type with this name
+  |
+  = help: did you mean `Amount`?
+
+
+error[N0001]: unknown name `amont`
+  --> fail/N0001_unknown_names.nolos:3:15
+  |
+3 |   let total = amont + 1
+  |               ^^^^^ not found in this scope
+  |
+  = help: did you mean `amount`?
+
+
+error[N0001]: unknown name `undefined_helper`
+  --> fail/N0001_unknown_names.nolos:4:3
+  |
+4 |   undefined_helper(total)
+  |   ^^^^^^^^^^^^^^^^ not found in this scope
+  |
+  = help: declare it, import it, or check the spelling
+
+
+error[N0001]: unknown name `Employee`
+  --> fail/N0001_unknown_names.nolos:5:3
+  |
+5 |   Employee                         // a type, not a value
+  |   ^^^^^^^^ not found in this scope
+  |
+  = help: `Employee` is a type, not a value

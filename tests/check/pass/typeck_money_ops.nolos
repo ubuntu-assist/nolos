@@ -1,0 +1,25 @@
+// Money operations (`01` §3.3, ADR-0027 decision 8): merge, split, convert, credit.
+import fx
+account fees: Account<XAF>
+account desk: Account<USD>
+
+fn money(m1: Money<XAF, 0>, m2: Money<XAF, 0>, usd: Money<USD, 2>, q: Quote<USD, XAF>) -> Result<(), Reason> {
+  let merged = m1 + m2
+  let (part, rest) = split(merged, [100 XAF])
+  let (a, b, c) = split(part, [10%, 20%], round = down)
+  fees.credit(rest)
+  fees.credit(a)
+  fees.credit(b + c.into_money())
+  let amount = usd.amount
+  match convert(usd, q, round = down) {
+    Ok((xaf, dust)) => {
+      fees.credit(xaf)
+      desk.credit(dust)
+    }
+    Err((why, back)) => {
+      desk.credit(back)
+      return Err(why.reason)
+    }
+  }
+  Ok(())
+}

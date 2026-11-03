@@ -1,0 +1,41 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module typeck_tuples_lists_lambdas
+  (record Employee (field id prelude:String) (field salary (prelude:Amount cur:XAF int:0)))
+  (fn shapes
+    (params
+      (param staff#0 (list typeck_tuples_lists_lambdas::Employee))
+      (param pool#1 (prelude:Hold cur:XAF)))
+    (ret (tuple prelude:Int (list (prelude:Amount cur:XAF int:0))))
+    (block
+      (let pair#2 (tuple int:1 (str "one")))
+      (let (tuple n#3 word#4) pair#2)
+      (let unit#5 ())
+      (let empty#6 (list prelude:Int) (list))
+      (let salaries#8 (method staff#0 map (lambda e#7 (field e#7 salary))))
+      (let count#9 (method staff#0 len))
+      (let parts#11 (method pool#1 split_by staff#0 (lambda e#10 (field e#10 salary))))
+      (for
+        (tuple e#12 part#13)
+        parts#11
+        (block (tail (method part#13 void (str "not paid this month")))))
+      (tail (tuple count#9 salaries#8)))))
+
+(module typeck_tuples_lists_lambdas
+  (fn shapes
+    (fn([Employee], Hold<XAF, ι0>) -> (Int, [Amount<XAF, 0>]))
+    (staff#0 [Employee])
+    (pool#1 Hold<XAF, ι0>)
+    (pair#2 (Int, String))
+    (n#3 Int)
+    (word#4 String)
+    (unit#5 ())
+    (empty#6 [Int])
+    (e#7 Employee)
+    (salaries#8 [Amount<XAF, 0>])
+    (count#9 Int)
+    (e#10 Employee)
+    (parts#11 [∃ι*.(Employee, Hold<XAF, ι*>)])
+    (e#12 Employee)
+    (part#13 Hold<XAF, ι1>)))

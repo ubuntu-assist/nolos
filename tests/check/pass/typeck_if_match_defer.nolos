@@ -1,0 +1,28 @@
+// `if`, `match` (arms unify), `defer reconcile` (arms bind the hold's evidence), `escalate`.
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+type Tier = Low | High(Int)
+
+fn tier(t: Tier, flag: Bool) -> Int {
+  let base = if flag { 1 } else { 2 }
+  let bonus = match t {
+    Low => 0
+    High(n) => n
+  }
+  if flag { sms(+237670000000, "high tier") }
+  base + bonus
+}
+
+flow pay(from: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = from.reserve(amt, expires = 120s)?
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(a) => hold.void(a)
+      Timeout => escalate(hold)
+    }
+  }
+  Ok(())
+}

@@ -1,0 +1,7 @@
+// N0302: scales are part of the type; holds use the currency's default scale (ADR-0027).
+fn scales(a: Amount<XAF, 0>, b: Amount<XAF, 2>, w: Wallet) -> Result<(), Insufficient> {
+  let total = a + b
+  let hold = w.reserve(b, expires = 1m)?
+  let wide: Amount<XAF, 9> = a
+  Ok(())
+}

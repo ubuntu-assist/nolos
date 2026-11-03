@@ -1,0 +1,13 @@
+// Amount operators (`01` §3.2, ADR-0027 decision 7).
+fn amounts(a: Amount<XAF, 0>, b: Amount<XAF, 0>, n: Int) -> Bool {
+  let both = a + b
+  let scaled = a * n
+  let again = 3 * a
+  let literal = 5000 XAF - 100 XAF            // provable: both literals
+  let sums = 5000 XAF + 100 XAF - 200 XAF     // provable: sums of literals
+  let total = sum([a, b])
+  let ints = n * 2 + n / 2 - 1
+  let decs = 1.5 * 2.0
+  let neg = -n
+  a > b && (a == b || !(a <= b))
+}

@@ -1,0 +1,7 @@
+// N0303: a bare number is not money (`01` §3.1).
+fn bare(a: Amount<XAF, 0>, w: Wallet) -> Result<(), Insufficient> {
+  let more = a + 100
+  let less = 5 < a
+  let hold = w.reserve(500, expires = 1m)?
+  Ok(())
+}

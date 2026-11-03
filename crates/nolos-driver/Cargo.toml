@@ -18,6 +18,8 @@ nolos-parser = { version = "0.0.0", path = "../nolos-parser" }
 nolos-resolve = { version = "0.0.0", path = "../nolos-resolve" }
 nolos-span = { version = "0.0.0", path = "../nolos-span" }
 nolos-syntax = { version = "0.0.0", path = "../nolos-syntax" }
+nolos-typeck = { version = "0.0.0", path = "../nolos-typeck" }
+nolos-types = { version = "0.0.0", path = "../nolos-types" }
 toml = { version = "1.1.2", default-features = false, features = ["std", "parse", "serde"] }
 
 [dev-dependencies]

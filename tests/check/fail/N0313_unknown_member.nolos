@@ -1,0 +1,9 @@
+// N0313: no such method, field or rail operation.
+import rails::gsma
+rail Momo : GsmaMM_v1_2 { idempotency = reject }
+
+fn members(c: Customer, a: Amount<XAF, 0>, key: IdemKey) {
+  let x = c.wallet
+  a.round()
+  Momo::refund(a, c.msisdn, key)
+}

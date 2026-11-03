@@ -1,0 +1,14 @@
+// N0107: rail evidence settles only the hold it came from (ADR-0021).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+flow two(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let h1 = w.reserve(amt, expires = 1m)?
+  let h2 = w.reserve(amt, expires = 1m)?
+  match Switch::transfer(h1, to, key) {
+    Committed(r) => h2.post(r)
+    Aborted(why) => h1.void(why)
+    Unknown(p) => escalate(h2, p)
+  }
+  Ok(())
+}

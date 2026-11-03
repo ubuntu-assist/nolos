@@ -1,0 +1,26 @@
+// Calls and methods with their standard signatures (`01` §3.6, ADR-0027 decision 9).
+import rails::gsma
+rail Momo : GsmaMM_v1_2 { idempotency = reject }
+account fees: Account<XAF>
+
+fn helper(a: Amount<XAF, 0>, k: IdemKey) -> IdemKey { k.derive(a) }
+
+flow calls(w: Wallet, c: Customer, a: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let k = helper(a, IdemKey::from("order-1"))
+  let fee = a.percent(2%, round = up)
+  let maybe = a.checked_sub(fee)
+  let scaled = a.times(1.5, round = half_even)
+  let share = a.divided_by(3, round = down)
+  let hold = w.reserve(a, expires = 120s)?
+  let col = Momo::expect(fee, expires = 60s)
+  let acct = Momo::collection
+  sms(c.msisdn, "reserved {a}")
+  let out = Momo::debit(col, c.msisdn, k)
+  match out {
+    Committed(r) => fees.credit(col.post(r))
+    Aborted(why) => col.void(why)
+    Unknown(p) => escalate(col, p)
+  }
+  hold.void("customer cancelled")
+  Ok(())
+}
