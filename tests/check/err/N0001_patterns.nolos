@@ -1,0 +1,15 @@
+// N0001: a capitalised name in a pattern must be a variant (ADR-0015).
+fn f(o: Outcome<()>) {
+  match o {
+    Commited(r) => ()
+    Aborted(why) => ()
+    Unknown(p) => defer reconcile(p, every = 1s, until = 10s) {
+      Committed(r) => ()
+      Aborted(a) => ()
+      Timout => ()
+    }
+  }
+  match o {
+    Timeout => ()
+  }
+}

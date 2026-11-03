@@ -45,10 +45,10 @@ error[N0020]: expected an annotation argument (identifier, string or integer), f
   |
   = help: check the syntax of this module in docs/02-grammar.md §3
 
-error[N0020]: expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff` or `import`), found end of file
+error[N0020]: expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff`, `account` or `import`), found end of file
   --> annotation_errors.nolos:8:1
   |
 8 | 
-  | ^ expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff` or `import`) here
+  | ^ expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff`, `account` or `import`) here
   |
   = help: check the syntax of this module in docs/02-grammar.md §3

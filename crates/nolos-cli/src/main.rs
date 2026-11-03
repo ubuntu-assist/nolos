@@ -2,7 +2,8 @@
 //!
 //! See `docs/04-compiler-architecture.md` §5. Exit codes: 0 ok, 1 diagnostics with errors
 //! (or a usage error), 2 internal compiler error. Commands that are not implemented yet also
-//! exit with 2, as required by milestone M0.
+//! exit with 2, as required by milestone M0. `check` runs lexing, parsing and name resolution
+//! (M3).
 
 #![deny(unsafe_code)]
 
@@ -11,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use nolos_currency::CurrencyTable;
+use nolos_driver::{discover, Config, PackageFiles, SourceModule};
 use nolos_span::SourceMap;
 
 mod explanations {
@@ -119,27 +122,122 @@ fn not_implemented(command: &str) -> u8 {
     EXIT_ICE
 }
 
-/// Loads every source file, then stops: the compiler pipeline does not exist yet.
+/// Checks the packages containing `paths` and reports the diagnostics of the requested files
+/// (plus those of `nolos.toml`). Other modules of a package are loaded for its imports only.
 fn check(paths: &[PathBuf]) -> u8 {
-    let mut sources = SourceMap::new();
+    let currencies = CurrencyTable::iso();
+    let mut packages: Vec<PackageFiles> = Vec::new();
+    let mut requested: Vec<PathBuf> = Vec::new();
     let mut failed = false;
-    for path in collect_sources(paths) {
-        let loaded = fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|text| {
-                sources
-                    .add(path.display().to_string(), text)
-                    .map_err(|e| e.to_string())
-            });
-        if let Err(e) = loaded {
-            eprintln!("error: cannot read `{}`: {e}", path.display());
+    for file in collect_sources(paths) {
+        let Ok(canonical) = file.canonicalize() else {
+            eprintln!("error: cannot read `{}`: no such file", file.display());
             failed = true;
+            continue;
+        };
+        requested.push(canonical.clone());
+        let known = packages.iter().any(|p| {
+            p.modules
+                .iter()
+                .any(|(_, f)| f.canonicalize().ok().as_ref() == Some(&canonical))
+        });
+        if !known {
+            match discover(&file) {
+                Ok(package) => packages.push(package),
+                Err(e) => {
+                    eprintln!(
+                        "error: cannot read the package of `{}`: {e}",
+                        file.display()
+                    );
+                    failed = true;
+                }
+            }
         }
     }
     if failed {
         return EXIT_ERRORS;
     }
-    not_implemented("check")
+
+    let mut errors = 0usize;
+    for package in &packages {
+        match check_package(package, &requested, &currencies) {
+            Ok(n) => errors += n,
+            Err(message) => {
+                eprintln!("error: {message}");
+                return EXIT_ERRORS;
+            }
+        }
+    }
+    if errors > 0 {
+        eprintln!("error: {errors} error(s) found");
+        EXIT_ERRORS
+    } else {
+        EXIT_OK
+    }
+}
+
+/// Runs the pipeline on one package and prints the relevant diagnostics; returns the number
+/// of errors printed.
+fn check_package(
+    package: &PackageFiles,
+    requested: &[PathBuf],
+    currencies: &CurrencyTable,
+) -> Result<usize, String> {
+    let mut sources = SourceMap::new();
+    let mut modules = Vec::new();
+    let mut shown = Vec::new();
+    for (path, file) in &package.modules {
+        let text = fs::read_to_string(file)
+            .map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
+        let id = sources
+            .add(file.display().to_string(), text)
+            .map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
+        if file.canonicalize().is_ok_and(|c| requested.contains(&c)) {
+            shown.push(id);
+        }
+        modules.push(SourceModule {
+            path: path.clone(),
+            file: id,
+        });
+    }
+    let config = match &package.config {
+        Some(path) => {
+            let text = fs::read_to_string(path)
+                .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+            let id = sources
+                .add(path.display().to_string(), text.clone())
+                .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+            shown.push(id);
+            match Config::parse(id, &text) {
+                Ok(config) => Some(config),
+                // N0909: the package cannot be checked meaningfully without its configuration.
+                Err(d) => {
+                    match d.render(&sources) {
+                        Ok(text) => eprint!("{text}"),
+                        Err(e) => eprintln!("error: {e}"),
+                    }
+                    return Ok(1);
+                }
+            }
+        }
+        None => None,
+    };
+    let checked = nolos_driver::check(&sources, &modules, config.as_ref(), currencies);
+    let mut errors = 0;
+    for d in checked
+        .diagnostics
+        .iter()
+        .filter(|d| shown.contains(&d.primary.span.file))
+    {
+        match d.render(&sources) {
+            Ok(text) => eprint!("{text}"),
+            Err(e) => eprintln!("error: {e}"),
+        }
+        if d.is_error() {
+            errors += 1;
+        }
+    }
+    Ok(errors)
 }
 
 /// Expands directories into the `.nolos` files they contain (recursively, sorted). Plain paths

@@ -1,0 +1,16 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module scopes_and_shadowing
+  (fn scopes
+    (params (param amt#0 (prelude:Amount cur:XAF int:0)) (param key#1 prelude:IdemKey))
+    (ret (prelude:Amount cur:XAF int:0))
+    (block
+      (let x#2 amt#0)
+      (let (bind x#3 (shadows x#2)) (+ x#2 amt#0))
+      (let total#5 (block (let inner#4 x#3) (tail (+ inner#4 amt#0))))
+      (for (tuple i#6 part#7) (list) (block (let (bind amt#8 (shadows amt#0)) i#6)))
+      (let y#10 (if bool:true (block (let z#9 x#3) (tail z#9)) (block (tail total#5))))
+      (match (method key#1 derive (str "step")) (arm k#11 k#11))
+      (let list#13 (method (list int:1 int:2) map (lambda n#12 (+ n#12 int:1))))
+      (tail total#5))))

@@ -1,5 +1,5 @@
-//! Items (`docs/02-grammar.md` §3): `import`, `type`, `rail`, `session`, `flow`, `fn` and
-//! `tariff` declarations, with their annotations and doc comments.
+//! Items (`docs/02-grammar.md` §3): `import`, `type`, `rail`, `session`, `flow`, `fn`,
+//! `tariff` and `account` declarations, with their annotations and doc comments.
 
 use nolos_span::Span;
 use nolos_syntax::ast::*;
@@ -9,7 +9,7 @@ use crate::Parser;
 
 impl Parser<'_> {
     /// `item = { annotation | DOC } ( import | type_decl | rail_decl | session_decl
-    /// | flow_decl | fn_decl | tariff_decl )`. All doc lines before the item form its doc
+    /// | flow_decl | fn_decl | tariff_decl | account_decl )`. All doc lines before the item form its doc
     /// comment (ADR-0015).
     pub(crate) fn item(&mut self) -> ItemId {
         let mut start = self.current().span.start;
@@ -60,9 +60,11 @@ impl Parser<'_> {
             TokenKind::Keyword(Kw::Flow) => self.callable(true).map(ItemKind::Flow),
             TokenKind::Keyword(Kw::Fn) => self.callable(false).map(ItemKind::Fn),
             TokenKind::Keyword(Kw::Tariff) => self.tariff_decl(),
+            TokenKind::Keyword(Kw::Account) => self.account_decl(),
             _ => {
                 self.error_expected(
-                    "an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff` or `import`)",
+                    "an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff`, `account` or \
+                     `import`)",
                 );
                 None
             }
@@ -367,6 +369,16 @@ impl Parser<'_> {
             }
         }
         Some(params)
+    }
+
+    /// `account_decl = "account" IDENT ":" type` (ADR-0026).
+    fn account_decl(&mut self) -> Option<ItemKind> {
+        self.context = "account declaration";
+        self.bump();
+        let name = self.ident("an account name")?;
+        self.expect_p(P::Colon)?;
+        let ty = self.ty_ok()?;
+        Some(ItemKind::Account { name, ty })
     }
 
     /// `tariff_decl = "tariff" IDENT ":" type "->" type "{" { tariff_row } "}"`.

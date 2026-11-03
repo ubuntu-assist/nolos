@@ -37,14 +37,16 @@ sensible diagnostics and a full module.
 
 ## M3 — Resolve + types + linearity → TypeScript MVP (≈8 weeks)
 
-- [ ] Name resolution → HIR (N0001–N0003, N0105)
+- [x] Name resolution → HIR (N0001–N0004, N0702; N0105 moved to the linearity check, ADR-0026);
+      `account` items and the `nolos.toml` account check (N0907, N0908)
 - [ ] Bidirectional type checker with currency/scale (N0301–N0306); rail-bound collections,
       Copy flow signatures, abstract evidence (N0308–N0310, ADR-0023); affine `Quote`
-      (ADR-0025)
+      (ADR-0025); secret `Pin` (N0311, ADR-0026: the pending test in `tests/check/pending/`
+      becomes a failure when this box is ticked)
 - [ ] MIR/CFG builder
 - [ ] Dataflow framework in `nolos-check`
-- [ ] **Linearity (G1)**: N0101, N0102 (incl. early exit from loops over holds), N0104, N0106,
-      N0111, N0112 (ADR-0023)
+- [ ] **Linearity (G1)**: N0101, N0102 (incl. early exit from loops over holds), N0104, N0105
+      (from `Local::shadows`, ADR-0026), N0106, N0111, N0112 (ADR-0023)
 - [ ] **Exhaustiveness (G2)**: N0201–N0206
 - [ ] Nolos IR + lowering + verifier (linearity, outcome totality)
 - [ ] TypeScript backend for flows, match, rail calls, defers
@@ -82,7 +84,8 @@ bug-corpus items 1, 3, 5, 6, 9 rejected with the right codes.
 ## M5 — Sessions, budgets, tariffs, incrementality, LSP (≈6 weeks)
 
 - [ ] Effects + budgets (G4): N0601–N0606
-- [ ] Session declarations, screen-length checks
+- [ ] Session declarations, screen-length checks; resolve and check step bodies, remove N0004
+      (ADR-0026: a test fails once any M5 box is ticked while N0004 remains)
 - [ ] Tariffs: N0501, N0502
 - [ ] Migrate driver to `salsa`
 - [ ] `nolos-lsp`: diagnostics, hover (types + hold state), go-to-definition

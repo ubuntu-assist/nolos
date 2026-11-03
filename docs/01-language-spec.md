@@ -17,8 +17,23 @@ A Nolos program is a set of **modules**, one per `.nolos` file. A module contain
 | `flow` | An effectful money-moving procedure; entry point exposed to the host. Its parameters and result are Copy (ADR-0023, N0309) |
 | `fn` | A helper function (may be pure or effectful; cannot be exported to the host) |
 | `tariff` | A named fee table (see §8) |
+| `account` | A house account, `account revenue: Account<XAF>`, mapped to a ledger id in `nolos.toml` (ADR-0026) |
 
 Only `flow`s are exported to the host language by code generation.
+
+**Modules and imports (ADR-0026).** A module's path is its file path relative to the package
+root (the directory of `nolos.toml`), with `::` for `/` and no extension. `import a::b` binds
+a module (`import fx`, then `fx::quote`) or an item of one (`import cash_out::cash_out`).
+The built-in packages are `fx` and the rail packages `rails::gsma`, `rails::mojaloop` and
+`rails::aggregator`. In `rail X : A`, an unqualified adapter `A` is looked up in the rail
+packages the module imports. A `fn` is private to its module (N0003). Every other item is
+visible to the package's modules. House account names are unique in the package.
+
+**House accounts (ADR-0026).** An account is declared in source and mapped in `nolos.toml`:
+`[accounts] revenue = "acct:revenue"`. Using an undeclared name is N0001. A declaration with
+no entry is N0907, and an entry with no declaration is N0908 (build errors). A
+`nolos.toml` that is not valid TOML, or whose `[accounts]` is not a table of strings, is
+N0909.
 
 ## 2. Values and kinds
 
@@ -78,6 +93,42 @@ linearity checker, so flow parameters and results may not contain a linear type 
 A flow that can fail returns `Result<T, Reason>`; a flow whose result type contains `Outcome`
 is also N0309. Helper `fn`s may take and return linear values.
 
+### 2.1 The prelude (ADR-0026)
+
+Every module sees these names without importing them, below its own items:
+- **Types:**
+  - `Int`, `Decimal`, `Bool`, `String`, `Duration`, `Percent`, `Msisdn`, `Currency`,
+    `Reason`, `Insufficient`;
+  - `Amount`, `Money`, `Remainder`, `Hold`, `Collection`, `IdemKey`, `Quote`;
+  - `Receipt`, `Abort`, `Probe`, `Outcome`, `Result`, `Option`;
+  - the handles `Wallet`, `Account`, `Customer`, `Merchant`, `Agent`, `Device`,
+    `CollectionAccount` and `Sender`;
+  - the session input types `MerchantCode` (Copy) and `Pin` (secret, §2.2).
+- **Values:**
+  - `Committed`, `Aborted`, `Unknown`, `Ok`, `Err`, `Some` and `None`;
+  - `split`, `convert`, `sum` and `sms`;
+  - `Timeout`, only inside reconcile arms (§6; else N0001);
+  - `assert`, only in `@test` fns (else N0702).
+- **Test prelude**, only inside `@test` fns (else N0001): `simulate`, `ledger`, the fault
+  constructors of `08-rails.md` §3, and the fixtures `test_customer`, `test_agent`,
+  `test_merchant` and `test_wallet`.
+- **Currency codes** (`XAF`, `USD`, …) as type arguments and as values. They cannot be
+  bound: a local, parameter, lambda parameter, item, variant, generic parameter or import
+  alias named like an ISO 4217 code is **N0005**, so a currency always means itself.
+- **Rounding modes** `up`, `down`, `half_up` and `half_even`, only as the value of
+  `round = …` (or a tariff's `round`). A local named `up` cannot capture them.
+
+Enum variants of a module's types are bare names of that module, like `Committed`, and may
+also be written `Enum::Variant`. Methods, fields, the segments of a path after its head
+(`Switch::transfer`) and named-argument names are resolved by the type checker.
+
+### 2.2 `Pin` is secret (ADR-0026)
+
+A `Pin` (a session input) must never leak. It has no `Display` and cannot be interpolated
+into a string. It has no equality (`==`, `!=`). It cannot be a record field. It is never
+journaled: an `@audit` entry omits it. Only an operation that declares a `Pin` parameter may
+consume it. A violation is **N0311**.
+
 ## 3. Amounts and Money
 
 Nolos separates **how much** from **the funds themselves**:
@@ -118,7 +169,7 @@ table, overridable in `nolos.toml`. There is no way to write a `Money` literal.
 | `m1 + m2` | `Money<C,S>` | Merges funds |
 | `split(m, [a1, a2, ...])` | `(Money, Money, ..., Remainder<C>)` | Parts are `Amount`s or `Percent`s. A `Percent` part needs `round = R` (N0304, ADR-0024). The checker proves `Σ parts ≤ m.amount` when possible, else inserts a runtime check (N0110 warning); if it fails, see §5 |
 | `convert(m, quote, round = R)` | `Result<(Money<C2,S2>, Money<C1,S1>), (Insufficient, Money<C1,S1>)>` | A ledger operation against the **FX desk account** at the explicit `quote` (ADR-0024), which it consumes in both branches (affine, ADR-0025): `Ok` gives the converted funds and the dust; `Err` gives the input `Money` back, which must still be used. `.reason` says why: `fx_desk_short` (the desk lacks `C2`), `quote_expired`, or `quote_max_exceeded` (`m.amount` above the quote's `max`) |
-| `account.credit(m)` | `()` | Consumes `m` |
+| `acct.credit(m)` | `()` | Consumes `m` |
 | `m.amount` | `Amount<C,S>` | `@copy` read |
 
 A quote comes from `fx::quote(C1, C2, valid = D, max = Amount<C1,S1>)`, a plain outcome
@@ -210,7 +261,7 @@ name (§2):
 
 | | `Hold<C,ι>` (outbound) | `Collection<R,C,ι>` (internal custody) |
 |---|---|---|
-| Created by | `wallet.reserve(…)`, `account.hold_funds(…)`, `split_by` | `R::expect(amount, expires = D)` only; `R` is the rail binding |
+| Created by | `wallet.reserve(…)`, `acct.hold_funds(…)`, `split_by` | `R::expect(amount, expires = D)` only; `R` is the rail binding |
 | Sets aside | the payer's funds in our ledger | nothing: records an *expected* deposit on the rail's collection account |
 | `post(Receipt<ι>)` | returns `()` (the funds left through the rail) | returns `Money<C,S>` taken from the collection account (linear, must be used) |
 | `capture()` | yes, from `Reserved` | **no** |
@@ -255,7 +306,7 @@ including a second rail call on a `Pending` hold (ADR-0023). `@copy` reads (`.am
   probe can only be escalated this way (N0108).
 - `hold.capture() -> Money<C,S>` (`Hold` only) captures the reserved funds inside our own
   ledger, with no rail involved (e.g. the sender's balance in a remittance).
-- `account.hold_funds(m: Money<C,S>, expires = D) -> Hold<C,ι>` deposits linear funds into an
+- `acct.hold_funds(m: Money<C,S>, expires = D) -> Hold<C,ι>` deposits linear funds into an
   account and immediately reserves them (fresh `ι`), so they can be sent out through a rail.
 - `hold.split_by(list, f) -> [(T, Hold<C>)]` pairs each element of `list` with a new hold of
   amount `f(element)`, each with a fresh `ι` packed in the list (ADR-0022), and moves the
@@ -391,6 +442,8 @@ session ussd PayMerchant(180s, 182 chars) {
   screen size, using declared max lengths of interpolated values (N0602).
 - The `execute` step may call flows. A flow called from `execute` inherits the step budget as
   its deadline.
+- **Step bodies are not checked until M5** (ADR-0026). `nolos check` reports each one with the
+  note N0004, and a test fails as soon as M5 starts while they are still unchecked.
 
 ## 10. Deadlines and effects
 

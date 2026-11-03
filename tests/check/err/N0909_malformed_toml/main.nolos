@@ -1,0 +1,2 @@
+// N0909: the package's nolos.toml is not valid TOML (an unterminated string).
+account revenue: Account<XAF>

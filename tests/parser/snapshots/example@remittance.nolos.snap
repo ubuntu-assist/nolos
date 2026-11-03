@@ -6,6 +6,8 @@ input_file: examples/remittance.nolos
   (import rails::gsma)
   (import fx)
   (rail MTN_MoMo GsmaMM_v1_2 (opt idempotency reject))
+  (account fx_dust (Account USD))
+  (account payout_pool (Account XAF))
   (flow remit
     (doc)
     (params (param s Sender) (param r Msisdn) (param usd (Amount USD int:2)) (param key IdemKey))

@@ -9,6 +9,6 @@ mod print;
 mod symbol;
 mod token;
 
-pub use print::{print, print_with_spans};
+pub use print::{print, print_with_spans, quote_if_needed, render_sexp, Sexp};
 pub use symbol::{Interner, Symbol};
 pub use token::{newline_ends_statement, Kw, Token, TokenKind, P};

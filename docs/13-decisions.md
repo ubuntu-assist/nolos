@@ -969,6 +969,181 @@ The `07` schema no longer matched the model.
   - R-Human-Partial;
   - per-currency accounts.
 
+## ADR-0026 — Name resolution: namespaces, prelude, modules, visibility, N0105
+**Status:** Accepted
+**Context:** M3 starts with name resolution (`03-type-system.md` §1). The spec lists the
+scopes but leaves open what the resolver needs to decide:
+- **Undeclared names in the examples.** `revenue`, `fees`, `fx_dust` and `payout_pool` (house
+  accounts), `sms`, `sum`, `split`, `convert`, `Ok`, `Err`, the types `Sender`, `MerchantCode`
+  and `Pin`, the rounding modes in `round = up`, and `simulate`, `ledger`, `test_customer` and
+  the fault names in `tests.nolos`.
+- **Imports.** `tests.nolos` uses `cash_out` and `Orange_Money` from another file with no
+  import. `import rails::gsma` acts as a glob (its adapters are used bare), while `import fx`
+  acts as a qualifier (`fx::quote`).
+- **N0003** ("private to module") cannot occur: the grammar has no visibility.
+- **N0105** ("shadowing a *live linear* binding") needs a binding's kind and whether it was
+  moved, which are not known until type checking and the linearity dataflow.
+- **Session step bodies** use `customer`, `merchant`, `amount` and `key`, which nothing binds.
+
+**Decision:**
+1. **Two namespaces.**
+   - **Types:** `type` declarations, generic parameters and prelude types.
+   - **Values:** flows, fns, rail bindings, tariffs, sessions, enum variants, house accounts,
+     module aliases, params and locals.
+
+   The same name may be both a type and a value (e.g. `type Employee` and a param
+   `employee`, or a hypothetical value `Employee`). A path head in an expression (`X::y`)
+   is looked up among values first (rail bindings, module aliases), then types
+   (`IdemKey::from`). A path head in a type position is looked up among types, then module
+   aliases.
+2. **Scopes**, innermost first, as `03` §1:
+   1. block-local `let`s;
+   2. pattern bindings of `match`, `defer` and `for`, and lambda parameters;
+   3. `flow`/`fn` parameters;
+   4. imports;
+   5. the module's items, house accounts included (decision 5);
+   6. the prelude.
+
+   An inner name hides an outer one. Within one block, a later `let` may rebind a name
+   (shadowing, decision 9).
+3. **Enum variants** are bare names in the module's value namespace, like the prelude's
+   `Committed`. They may also be written `Enum::Variant`. Two variants with one name in one
+   module are N0002.
+4. **The prelude** (types and values every module sees) is listed in `01` §2.1, new:
+   - **Types:**
+     - `Int`, `Decimal`, `Bool`, `String`, `Duration`, `Percent`, `Msisdn`, `Currency`,
+       `Reason`, `Insufficient`;
+     - `Amount`, `Money`, `Remainder`, `Hold`, `Collection`, `IdemKey`, `Quote`;
+     - `Receipt`, `Abort`, `Probe`, `Outcome`, `Result`, `Option`;
+     - the handles `Wallet`, `Account`, `Customer`, `Merchant`, `Agent`, `Device`,
+       `CollectionAccount` and **`Sender`** (new handle, used by `remittance.nolos`);
+     - the session input types **`MerchantCode`** (Copy) and **`Pin`** (secret, settled
+       point b);
+     - the **currency codes** of the currency table (`XAF`, `USD`, …), as type arguments
+       (`Amount<XAF, 0>`) and as values (`fx::quote(USD, XAF, …)`). They have the lowest
+       priority, so any declared name hides them.
+   - **Values:**
+     - `Committed`, `Aborted`, `Unknown`, `Ok`, `Err`, `Some` and `None`;
+     - `split`, `convert`, `sum` and `sms`;
+     - `Timeout`, only inside reconcile arms (else N0001, `01` §6);
+     - `assert`, only in `@test` fns (else N0702).
+   - **Test prelude**, only inside `@test` fns: `simulate`, `ledger`, the fault constructors
+     of `08` §3 (`ok`, `fail`, `timeout`, `late_success`, …), and the fixtures
+     `test_customer`, `test_agent`, `test_merchant` and `test_wallet`, which the simulator
+     creates. Elsewhere they are N0001.
+   - **Rounding modes** `up`, `down`, `half_up` and `half_even` are resolved only as the
+     value of a `round = …` argument. A bare identifier there is looked up among rounding
+     modes alone, so a local named `up` cannot capture it.
+5. **House accounts are declared in source** (*changed at acceptance*).
+   - A module-level item `account revenue: Account<XAF>` declares a house account. `account`
+     becomes a reserved keyword and an item keyword (`02` §2.2, §3). The grammar adds
+     `account_decl = "account" IDENT ":" type ;`.
+   - An account is a value in its module's namespace, public like other non-`fn` items.
+     Account names are **unique in the package**, because `nolos.toml` keys them by name:
+     the same name declared in two modules is N0002.
+   - `nolos.toml` only **maps** declared names to ledger ids:
+     `[accounts] revenue = "acct:revenue"`.
+   - Using an undeclared name is N0001 at compile time.
+   - A declaration with no `[accounts]` entry is **N0907**, and an entry with no declaration
+     is **N0908**. Both are build errors, reported by `nolos check` and `nolos build`
+     whenever the package has a `nolos.toml`. `nolos build` requires one.
+   - The examples declare `revenue`, `fees`, `fx_dust` and `payout_pool` where they use
+     them, and `examples/` gains a `nolos.toml`. Spec prose that used `account` as a
+     variable (`account.credit(m)`) now says `acct`.
+6. **Modules and imports.**
+   - A module is a file. Its path is the file's path relative to the package root (the
+     directory of `nolos.toml`), with `/` written `::` and the extension dropped:
+     `examples/cash_out.nolos` is `cash_out`.
+   - `import a::b` resolves `a::b` to a module or to an item of a module. It binds the last
+     segment (or the `as` alias):
+     - for a **module**, the alias qualifies its items (`fx::quote`);
+     - for an **item**, the alias names that item (`import cash_out::cash_out`).
+   - **Built-in packages:** `fx` (exporting `quote`) and the rail packages `rails::gsma`,
+     `rails::mojaloop` and `rails::aggregator`.
+   - **Adapters.** In `rail X : A`, an unqualified `A` is looked up among the adapters of the
+     rail packages the module imports; `rail X : gsma::GsmaMM_v1_2` also works. That is the
+     only place adapters are named, so `import rails::gsma` needs no glob.
+   - An unresolved import is N0001 at the import. Two imports binding one alias, or an alias
+     equal to a module item, are N0002.
+   - `tests.nolos` gains `import cash_out::cash_out` and `import cash_out::Orange_Money`.
+7. **Visibility (N0003).** A `fn` is **private to its module**: `fn`s are helpers, which
+   `01` §1 already keeps from the host. Flows, types, rail bindings, tariffs and sessions are
+   public to other modules of the package. Importing or naming another module's `fn` is
+   N0003. There is no `pub` keyword (open point c).
+8. **N0002, defined more than once.** It applies to:
+   - two items of one namespace in a module;
+   - two params of one flow or fn;
+   - two bindings of one name in one pattern (`let (x, x) = …`);
+   - two fields of one record, two variants of one enum (decision 3), two generic parameters
+     of one declaration, or two steps of one session;
+   - import aliases (decision 6).
+
+   A later `let` with the same name in a block is shadowing, not N0002.
+9. **`Pin` is a secret type** (*settled point b, changed at acceptance*).
+   - A `Pin` has no `Display` and cannot be interpolated into a string.
+   - It is never journaled: an `@audit` journal entry omits it.
+   - It has no equality (`==`, `!=`).
+   - It cannot be a record field.
+   - Only an operation that declares a `Pin` parameter may consume it.
+
+   A violation is the new code **N0311** (typeck). `MerchantCode` is an ordinary Copy type.
+   The negative test for interpolation is written now, as a **pending** test: it must
+   report N0311 once the type checker exists. It turns into a failure as soon as the
+   roadmap's type-checker item is ticked without it.
+10. **N0105 moves to the linearity check.**
+   - The resolver records every shadowing in the HIR (each local knows the local it hides).
+   - **nolos-check** reports N0105 when the hidden binding is linear and live (`Unmoved` or
+     `MaybeMoved`) at the shadowing point. A shadowed binding that was already moved is fine:
+     nothing is dropped.
+   - `03` §1 and the `09` phase column change from *resolve* to *linearity*. Its test is
+     added with the linearity check (M3, G1).
+11. **Not resolved here:**
+    - methods and fields (`x.f`, `x.f()`), because they are type-directed (nolos-typeck);
+    - the tail of a path after its head (`Switch::transfer`, `IdemKey::from`), which the
+      typeck and the rails loader resolve against the binding's adapter or the type;
+    - named-argument names (`expires =`, `every =`), which are matched against the callee;
+    - annotations;
+    - **session step bodies**, until sessions get their own ADR at M5 (settled point a).
+      Step result types are resolved. Each step body is reported by the new note
+      **N0004** ("not checked until M5"), so the gap shows in every `nolos check` run. A
+      test fails as soon as any M5 roadmap item is ticked while N0004 is still reported.
+
+**Settled points:**
+- **(a) Session step bodies** stay unresolved until M5, with the N0004 note and the
+  tripwire test of decision 11 (*changed at acceptance*).
+- **(b) `MerchantCode` and `Pin`** are prelude types. `MerchantCode` is Copy. `Pin` is
+  secret, as decision 9 says (*changed at acceptance*).
+- **(c) Visibility:** `fn` is private, and there is no `pub` (as proposed).
+- **(d) `offline.nolos`** is skipped by `nolos check` tests until **M8**, because of
+  **ADR-0023 H4**: its flows take and return the linear `Allowance`, and flow signatures must
+  be Copy (N0309). `Allowance` itself returns at M8 with its own ADR (ADR-0024). The skip
+  cites both, as proposed.
+
+**Approved after acceptance:**
+- **(e) Currency codes cannot be bound.** A local, parameter, lambda parameter, item, variant,
+  generic parameter or import alias whose name is an ISO 4217 currency code is **N0005**.
+  So currency names can never be shadowed: `XAF` always means the currency. `let USD = …`
+  parses as a variant pattern (ADR-0015) and is reported as N0005, not N0001.
+- **(f) A malformed `nolos.toml` is a diagnostic**, **N0909**. That covers invalid TOML and an
+  `[accounts]` that is not a table of strings. It is reported at the offending span, and the
+  rest of the package is not checked until it is fixed.
+
+**Guarantees affected:** none weakened. Resolution is a prerequisite for G1–G5. N0105 is
+checked where its condition (linear, live) is decidable. A `Pin` cannot leak through
+strings, journals, comparisons or records.
+
+**Consequences:**
+- Changes to:
+  - `01`: §1 (accounts, modules), the new §2.1 prelude, the new §2.2 `Pin`, §6, and
+    `account` → `acct` in prose;
+  - `02`: the `account` keyword, `account_decl`, `import` semantics;
+  - `03` §1;
+  - `04` §6 (`[accounts]`);
+  - `09`: N0105's phase and the new codes;
+  - `12` and `examples/`: account declarations, the `tests.nolos` imports, a `nolos.toml`,
+    and a negative example for N0311.
+- New codes: N0004 (note), N0005, N0311, N0907, N0908, N0909.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

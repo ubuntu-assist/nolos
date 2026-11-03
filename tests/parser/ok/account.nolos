@@ -1,0 +1,6 @@
+/// House accounts (ADR-0026): declared in source, mapped to ledger ids in nolos.toml.
+account revenue: Account<XAF>
+account fx_dust: Account<USD>
+
+@deprecated
+account fees: Account<XAF>

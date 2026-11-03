@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0907]: house account `revenue` is not mapped in nolos.toml
+  --> err/N0907_N0908_accounts/main.nolos:3:9
+  |
+3 | account revenue: Account<XAF>
+  |         ^^^^^^^ declared here
+  |
+  = help: add `revenue = "<ledger id>"` under `[accounts]` in nolos.toml
+
+
+error[N0908]: nolos.toml maps account `treasury`, which no module declares
+  --> err/N0907_N0908_accounts/nolos.toml:3:1
+  |
+3 | treasury = "acct:treasury"
+  | ^^^^^^^^ no `account` declaration with this name
+  |
+  = help: declare it with `account treasury: Account<…>`, or remove the entry

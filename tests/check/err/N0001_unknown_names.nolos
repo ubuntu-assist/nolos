@@ -1,0 +1,8 @@
+// N0001: names that resolve nowhere, with suggestions when one is close.
+fn f(amount: Amount<XAF, 0>) -> Amout<XAF, 0> {
+  let total = amont + 1
+  undefined_helper(total)
+  Employee                         // a type, not a value
+}
+
+type Employee = { id: String }

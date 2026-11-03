@@ -1,5 +1,6 @@
 import rails::gsma
 rail Orange_Money : GsmaMM_v1_2 { idempotency = reject, timeout = 3s }
+account revenue: Account<XAF>                  // ledger id in nolos.toml (ADR-0026)
 
 tariff cash_out_fee: Amount<XAF,0> -> Amount<XAF,0> {
   0 XAF ..= 5000 XAF     => 100 XAF

@@ -61,6 +61,8 @@ crates/
 ## 4. Driver and incrementality
 
 - M1–M4: the driver is a plain function pipeline: `check(files) -> (Diagnostics, Option<Ir>)`.
+  Since M3 `nolos_driver::check` lexes, parses and resolves a package, and checks its
+  accounts against `nolos.toml`.
 - M5: migrate to a `salsa` database. Queries:
   `source_text(file)`, `tokens(file)`, `parse(file)`, `item_tree(file)`, `resolve(module)`,
   `type_of(def)`, `mir(body)`, `check(body)`, `ir(module)`.
@@ -100,7 +102,17 @@ XAF = { scale = 0 }
 
 [rails]
 mtn = { path = "rails/mtn_momo.rail.nolos" }
+
+[accounts]               # house accounts declared in source, mapped to ledger ids (ADR-0026)
+revenue = "acct:revenue"
 ```
+
+The directory of `nolos.toml` is the **package root**: every `.nolos` file below it (except
+`*.rail.nolos`) is a module, named by its relative path (`payments/p2p.nolos` is
+`payments::p2p`). `nolos check FILE` resolves the whole package, so imports work, and reports
+the diagnostics of `FILE` and of `nolos.toml`. Without a `nolos.toml`, the file's directory
+is the root and the account check (N0907, N0908) is skipped. A malformed `nolos.toml` is
+N0909, and nothing else of the package is reported until it is fixed.
 
 ## 7. Internal compiler errors
 

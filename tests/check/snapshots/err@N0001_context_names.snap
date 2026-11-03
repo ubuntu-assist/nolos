@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0001]: unknown name `Timeout`
+  --> err/N0001_context_names.nolos:3:11
+  |
+3 |   let t = Timeout
+  |           ^^^^^^^ not found in this scope
+  |
+  = help: `Timeout` exists only inside the arms of `defer reconcile` (`01` §6)
+
+
+error[N0001]: unknown name `simulate`
+  --> err/N0001_context_names.nolos:4:13
+  |
+4 |   let sim = simulate(test_wallet, [timeout])
+  |             ^^^^^^^^ not found in this scope
+  |
+  = help: `simulate` is part of the test prelude: only `@test` fns can use it
+
+
+error[N0001]: unknown name `test_wallet`
+  --> err/N0001_context_names.nolos:4:22
+  |
+4 |   let sim = simulate(test_wallet, [timeout])
+  |                      ^^^^^^^^^^^ not found in this scope
+  |
+  = help: `test_wallet` is part of the test prelude: only `@test` fns can use it
+
+
+error[N0001]: unknown name `timeout`
+  --> err/N0001_context_names.nolos:4:36
+  |
+4 |   let sim = simulate(test_wallet, [timeout])
+  |                                    ^^^^^^^ not found in this scope
+  |
+  = help: `timeout` is part of the test prelude: only `@test` fns can use it

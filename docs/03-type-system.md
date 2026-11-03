@@ -19,18 +19,31 @@ Passes 4–8 run on the **MIR CFG**, not on the tree, because they are path-sens
 
 ## 1. Name resolution
 
-- Scopes: prelude → module items → imports → function params → block-local `let`s.
+- Scopes, innermost first (ADR-0026): block-local `let`s; `match`, `defer` and `for`
+  bindings and lambda parameters; function params; imports; module items (house accounts
+  included); the prelude (`01` §2.1). Currency codes come last, and since they can never be
+  bound (N0005), nothing hides them.
+- Two namespaces: types and values. A value path's head is looked up among values first,
+  then types (`IdemKey::new`); a single name in value position is never a type.
 - The prelude includes `Committed`, `Aborted`, `Unknown` (variants of `Outcome`), `Timeout`
   (in scope only inside reconcile arms) and `assert` (only callable in `@test` functions,
-  else N0702). These are names, not keywords (ADR-0015).
+  else N0702). These are names, not keywords (ADR-0015). The test prelude exists only in
+  `@test` fns.
+- Modules, imports, visibility (`fn` is module-private, N0003) and house accounts follow
+  `01` §1.
 - In patterns, a bare identifier starting with an uppercase letter must resolve to a variant;
   otherwise N0001. It never becomes a binding, so a misspelled `Timout` or an out-of-scope
   `Timeout` cannot silently match everything.
 - Shadowing allowed for Copy values; shadowing a live linear binding is N0105
-  (the old binding would be silently dropped).
-- Output: HIR where every path is resolved to a `DefId` or `LocalId`.
-- Errors: N0001 unknown name, N0002 duplicate definition, N0003 private item, N0702 `assert`
-  outside a test.
+  (the old binding would be silently dropped). The resolver cannot know kinds or liveness,
+  so it records every shadowing in the HIR (`Local::shadows`), and the linearity check
+  (§4) reports N0105 when the hidden binding is linear and `Unmoved` or `MaybeMoved`
+  (ADR-0026).
+- Output: HIR (`nolos-hir`) where every path head is resolved to a `DefId`, a `LocalId`, a
+  prelude name, a currency, a rounding mode, a module or an adapter. Unresolvable names
+  become `Res::Err` after one diagnostic.
+- Errors: N0001 unknown name, N0002 duplicate definition, N0003 private item, N0005 a currency
+  code bound as a name (currencies cannot be shadowed), N0702 `assert` outside a test. Note: N0004 for each session step body, unchecked until M5.
 
 ## 2. Types
 
@@ -151,6 +164,8 @@ Rules:
 - A `Pending` hold, or hold-bound evidence, may be `Move`d only into `post`, `void`,
   `escalate`, or a `defer reconcile` capture in the same body. Any other move (an argument to
   a `fn`, a `return`, a tuple, record or list) → **N0111** (ADR-0023).
+- **Shadowing (N0105, ADR-0026).** At a `let` or pattern binding whose `Local::shadows` is
+  set, the hidden local must be `Moved` if it is linear; `Unmoved` or `MaybeMoved` → N0105.
 - Moving a linear value into a `defer` block marks it `Moved` at the defer site (N0104 if
   used later). The `defer` header arguments are evaluated first, as `@copy` reads, so
   `until = hold.expiry` is a `Read` that happens before the capture.

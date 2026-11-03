@@ -1,0 +1,19 @@
+// Enum variants are bare module-level values (decision 3); `Enum::Variant` works too.
+type Status = Pending | Done(Amount<XAF, 0>) | Failed(Reason)
+type Pair<A, B> = { first: A, second: B }
+type Employee = { id: String, @copy msisdn: Msisdn, salary: Amount<XAF, 0> }
+
+fn status(s: Status, p: Pair<Int, Employee>) -> Int {
+  match s {
+    Pending => 0
+    Status::Done(amount) => 1
+    Failed(why) => 2
+  }
+}
+
+fn prelude_variants(r: Result<(), Reason>) {
+  match r {
+    Ok(unit) => ()
+    Result::Err(e) => ()
+  }
+}

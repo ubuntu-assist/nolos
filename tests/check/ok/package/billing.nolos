@@ -1,0 +1,8 @@
+// A module of the package: its flows, rails, types and accounts are public; `fn`s are not.
+import rails::gsma
+rail Orange : rails::gsma::GsmaMM_v1_2 { idempotency = reject }
+account revenue: Account<XAF>
+type Invoice = { amount: Amount<XAF, 0> }
+
+flow bill(i: Invoice) { charge(i) }
+fn charge(i: Invoice) { }

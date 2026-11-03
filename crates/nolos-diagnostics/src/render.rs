@@ -37,6 +37,7 @@ impl Diagnostic {
         let severity = match self.severity {
             Severity::Error => cs::Severity::Error,
             Severity::Warning => cs::Severity::Warning,
+            Severity::Note => cs::Severity::Note,
         };
         let label = |style, l: &Label| {
             cs::Label::new(style, l.span.file, l.span.range()).with_message(&l.message)

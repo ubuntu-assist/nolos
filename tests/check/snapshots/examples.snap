@@ -1,0 +1,217 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module cash_out
+  (import gsma mod:rails::gsma)
+  (rail Orange_Money rails::gsma::GsmaMM_v1_2)
+  (account revenue (prelude:Account cur:XAF))
+  (tariff cash_out_fee (prelude:Amount cur:XAF int:0) (prelude:Amount cur:XAF int:0) round:up)
+  (flow cash_out @audit
+    (params
+      (param c#0 prelude:Customer)
+      (param a#1 prelude:Agent)
+      (param amt#2 (prelude:Amount cur:XAF int:0))
+      (param key#3 prelude:IdemKey))
+    (block
+      (let fee#4 (call cash_out::cash_out_fee amt#2))
+      (let hold#5
+        (call (path cash_out::Orange_Money expect) (+ amt#2 fee#4) (= expires duration:90s)))
+      (tail
+        (match
+          (call (path cash_out::Orange_Money debit) hold#5 (field c#0 msisdn) key#3)
+          (arm
+            (variant prelude:Committed r#6)
+            (call cash_out::settle (method hold#5 post r#6) a#1 amt#2))
+          (arm (variant prelude:Aborted why#7) (method hold#5 void why#7))
+          (arm
+            (variant prelude:Unknown p#8)
+            (defer p#8
+              (= every duration:20s)
+              (= until (field hold#5 expiry))
+              (arm
+                (variant prelude:Committed r#9)
+                (call cash_out::settle (method hold#5 post r#9) a#1 amt#2))
+              (arm (variant prelude:Aborted r#10) (method hold#5 void r#10))
+              (arm (variant prelude:Timeout) (escalate hold#5))))))))
+  (fn settle
+    (params
+      (param funds#0 (prelude:Money cur:XAF int:0))
+      (param a#1 prelude:Agent)
+      (param amt#2 (prelude:Amount cur:XAF int:0)))
+    (block
+      (let (tuple to_agent#3 commission#4) (call prelude:split funds#0 (list amt#2)))
+      (method (field a#1 float) credit to_agent#3)
+      (tail (method cash_out::revenue credit commission#4)))))
+(module merchant_pay
+  (import gsma mod:rails::gsma)
+  (rail MTN_MoMo rails::gsma::GsmaMM_v1_2)
+  (account fees (prelude:Account cur:XAF))
+  (session PayMerchant
+    (step ask_code prelude:MerchantCode)
+    (step ask_amount (prelude:Amount cur:XAF int:0))
+    (step confirm prelude:Pin)
+    (step execute unchecked-until-M5))
+  (flow pay
+    (params
+      (param c#0 prelude:Customer)
+      (param m#1 prelude:Merchant)
+      (param amt#2 (prelude:Amount cur:XAF int:0))
+      (param key#3 prelude:IdemKey))
+    (block
+      (let fee#4 (method amt#2 percent pct:1% (= round round:up)))
+      (let hold#5
+        (call (path merchant_pay::MTN_MoMo expect) (+ amt#2 fee#4) (= expires duration:120s)))
+      (tail
+        (match
+          (call (path merchant_pay::MTN_MoMo debit) hold#5 (field c#0 msisdn) key#3)
+          (arm
+            (variant prelude:Committed r#6)
+            (block
+              (call merchant_pay::pay_out (method hold#5 post r#6) m#1 amt#2)
+              (tail
+                (call prelude:sms
+                  (field c#0 msisdn)
+                  (str "Paid " (interp amt#2) " to " (interp (field m#1 name)))))))
+          (arm (variant prelude:Aborted why#7) (method hold#5 void why#7))
+          (arm
+            (variant prelude:Unknown p#8)
+            (defer p#8
+              (= every duration:30s)
+              (= until (field hold#5 expiry))
+              (arm
+                (variant prelude:Committed r#9)
+                (call merchant_pay::pay_out (method hold#5 post r#9) m#1 amt#2))
+              (arm (variant prelude:Aborted r#10) (method hold#5 void r#10))
+              (arm (variant prelude:Timeout) (escalate hold#5))))))))
+  (fn pay_out
+    (params
+      (param funds#0 (prelude:Money cur:XAF int:0))
+      (param m#1 prelude:Merchant)
+      (param amt#2 (prelude:Amount cur:XAF int:0)))
+    (block
+      (let (tuple to_m#3 fee#4) (call prelude:split funds#0 (list amt#2)))
+      (method (field m#1 wallet) credit to_m#3)
+      (tail (method merchant_pay::fees credit fee#4)))))
+(module p2p
+  (import mojaloop mod:rails::mojaloop)
+  (rail Switch rails::mojaloop::Mojaloop_FSPIOP_v1_1)
+  (flow p2p
+    (params
+      (param from#0 prelude:Wallet)
+      (param to#1 prelude:Msisdn)
+      (param amt#2 (prelude:Amount cur:XAF int:0))
+      (param key#3 prelude:IdemKey))
+    (ret (prelude:Result () prelude:Insufficient))
+    (block
+      (let hold#4 (? (method from#0 reserve amt#2 (= expires duration:120s))))
+      (match
+        (call (path p2p::Switch transfer) hold#4 to#1 key#3)
+        (arm (variant prelude:Committed r#5) (method hold#4 post r#5))
+        (arm (variant prelude:Aborted why#6) (method hold#4 void why#6))
+        (arm
+          (variant prelude:Unknown p#7)
+          (defer p#7
+            (= every duration:30s)
+            (= until (field hold#4 expiry))
+            (arm (variant prelude:Committed r#8) (method hold#4 post r#8))
+            (arm (variant prelude:Aborted r#9) (method hold#4 void r#9))
+            (arm (variant prelude:Timeout) (escalate hold#4)))))
+      (tail (call prelude:Ok ())))))
+(module payroll
+  (import gsma mod:rails::gsma)
+  (rail MTN_MoMo rails::gsma::GsmaMM_v1_2)
+  (record Employee
+    (field id prelude:String)
+    (field msisdn prelude:Msisdn)
+    (field salary (prelude:Amount cur:XAF int:0)))
+  (flow payroll
+    (params
+      (param company#0 prelude:Wallet)
+      (param staff#1 (list payroll::Employee))
+      (param batch#2 prelude:IdemKey))
+    (ret (prelude:Result () prelude:Insufficient))
+    (block
+      (let total#4 (call prelude:sum (method staff#1 map (lambda e#3 (field e#3 salary)))))
+      (let pool#5 (? (method company#0 reserve total#4 (= expires duration:2h))))
+      (let parts#7 (method pool#5 split_by staff#1 (lambda e#6 (field e#6 salary))))
+      (for
+        (tuple e#8 part#9)
+        parts#7
+        (block (tail (call payroll::pay_one e#8 part#9 (method batch#2 derive (field part#9 id))))))
+      (tail (call prelude:Ok ()))))
+  (fn pay_one
+    (params
+      (param e#0 payroll::Employee)
+      (param part#1 (prelude:Hold cur:XAF))
+      (param key#2 prelude:IdemKey))
+    (block
+      (tail
+        (match
+          (call (path payroll::MTN_MoMo credit) part#1 (field e#0 msisdn) key#2)
+          (arm (variant prelude:Committed r#3) (method part#1 post r#3))
+          (arm (variant prelude:Aborted why#4) (method part#1 void why#4))
+          (arm
+            (variant prelude:Unknown p#5)
+            (defer p#5
+              (= every duration:1m)
+              (= until (field part#1 expiry))
+              (arm (variant prelude:Committed r#6) (method part#1 post r#6))
+              (arm (variant prelude:Aborted r#7) (method part#1 void r#7))
+              (arm (variant prelude:Timeout) (escalate part#1)))))))))
+(module remittance
+  (import gsma mod:rails::gsma)
+  (import fx mod:fx)
+  (rail MTN_MoMo rails::gsma::GsmaMM_v1_2)
+  (account fx_dust (prelude:Account cur:USD))
+  (account payout_pool (prelude:Account cur:XAF))
+  (flow remit
+    (params
+      (param s#0 prelude:Sender)
+      (param r#1 prelude:Msisdn)
+      (param usd#2 (prelude:Amount cur:USD int:2))
+      (param key#3 prelude:IdemKey))
+    (ret (prelude:Result () prelude:Reason))
+    (block
+      (let quote#4 (? (call fx::quote cur:USD cur:XAF (= valid duration:60s) (= max usd#2))))
+      (let src#5 (? (method (field s#0 wallet) reserve usd#2 (= expires duration:5m))))
+      (let funds#6 (method src#5 capture))
+      (let (tuple xaf#7 dust#8) (call prelude:convert funds#6 quote#4 (= round round:down)))
+      (method remittance::fx_dust credit dust#8)
+      (let out#9 (method remittance::payout_pool hold_funds xaf#7 (= expires duration:10m)))
+      (match
+        (call (path remittance::MTN_MoMo credit) out#9 r#1 key#3)
+        (arm (variant prelude:Committed rc#10) (method out#9 post rc#10))
+        (arm (variant prelude:Aborted why#11) (method out#9 void why#11))
+        (arm
+          (variant prelude:Unknown p#12)
+          (defer p#12
+            (= every duration:30s)
+            (= until (field out#9 expiry))
+            (arm (variant prelude:Committed rc#13) (method out#9 post rc#13))
+            (arm (variant prelude:Aborted rc#14) (method out#9 void rc#14))
+            (arm (variant prelude:Timeout) (escalate out#9)))))
+      (tail (call prelude:Ok ())))))
+(module tests
+  (import cash_out cash_out::cash_out)
+  (import Orange_Money cash_out::Orange_Money)
+  (fn cash_out_survives_late_success @test
+    (params)
+    (block
+      (let sim#0
+        (call prelude:simulate cash_out::Orange_Money
+          (list prelude:timeout (call prelude:late_success (= after duration:75s)))))
+      (let before#1 (method sim#0 balance prelude:test_customer))
+      (call cash_out::cash_out prelude:test_customer prelude:test_agent money:"5000 XAF"
+        (call (path prelude:IdemKey new)))
+      (method sim#0 run_until_idle)
+      (call prelude:assert
+        (== (+ (method sim#0 balance prelude:test_customer) money:"5100 XAF") before#1))
+      (tail (call prelude:assert (method prelude:ledger balanced))))))
+
+note[N0004]: the body of session step `execute` is not checked until M5
+  --> merchant_pay.nolos:9:29
+  |
+9 |   step execute    within 4s { pay(customer, merchant, amount, key) }
+  |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ names in this body are not resolved
+  |
+  = help: session step bodies are resolved and type-checked from milestone M5 (ADR-0026); until then, errors in them are not reported

@@ -3,6 +3,8 @@ source: crates/nolos-parser/tests/golden.rs
 input_file: examples/tests.nolos
 ---
 (module
+  (import cash_out::cash_out)
+  (import cash_out::Orange_Money)
   (fn cash_out_survives_late_success
     (@test)
     (params)

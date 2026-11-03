@@ -38,10 +38,21 @@ pub fn print_with_spans(module: &Module) -> String {
     .module()
 }
 
-/// An S-expression: an atom or a parenthesised list.
-enum Sexp {
+/// An S-expression: an atom or a parenthesised list. Shared with the HIR printer.
+pub enum Sexp {
+    /// A token, printed as is.
     Atom(String),
+    /// `(a b c)`.
     List(Vec<Sexp>),
+}
+
+/// Lays `sexp` out as [`print`] does: one line if it fits in 100 columns, else indented, with a
+/// final newline.
+pub fn render_sexp(sexp: &Sexp) -> String {
+    let mut out = String::new();
+    layout(sexp, 0, &mut out);
+    out.push('\n');
+    out
 }
 
 struct Printer<'m> {
@@ -52,11 +63,7 @@ struct Printer<'m> {
 impl Printer<'_> {
     fn module(&self) -> String {
         let items = self.m.items.iter().map(|&id| self.item(id)).collect();
-        let module = self.node("module", self.m.span, items);
-        let mut out = String::new();
-        layout(&module, 0, &mut out);
-        out.push('\n');
-        out
+        render_sexp(&self.node("module", self.m.span, items))
     }
 
     // --- building blocks -------------------------------------------------------------------
@@ -223,6 +230,7 @@ impl Printer<'_> {
                 c.extend(rows.iter().map(|r| self.tariff_row(r)));
                 ("tariff", c)
             }
+            ItemKind::Account { name, ty } => ("account", vec![self.name(*name), self.ty(*ty)]),
             ItemKind::Error => return self.error(item.span),
         };
         // Name (or import path) first, then annotations and doc, then the rest.
@@ -477,7 +485,7 @@ fn span_text(span: Span) -> String {
 }
 
 /// Quotes `text` unless it is a plain token (no whitespace, parentheses or quotes).
-fn quote_if_needed(text: &str) -> String {
+pub fn quote_if_needed(text: &str) -> String {
     let plain = !text.is_empty()
         && !text
             .chars()

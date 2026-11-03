@@ -1,0 +1,11 @@
+# The examples package (ADR-0026): house accounts are declared in source; this file maps them
+# to ledger ids.
+[package]
+name = "nolos-examples"
+version = "0.1.0"
+
+[accounts]
+revenue = "acct:revenue"
+fees = "acct:fees"
+fx_dust = "acct:fx-dust"
+payout_pool = "acct:payout-pool"

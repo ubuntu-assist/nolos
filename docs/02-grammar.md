@@ -29,9 +29,11 @@ before it (§2.6).
 ### 2.2 Keywords (reserved, case-sensitive)
 
 ```
-flow rail session step let type fn import tariff match if else return for in
+flow rail session step let type fn import tariff account match if else return for in
 defer reconcile escalate within true false
 ```
+
+`account` became a keyword with ADR-0026.
 
 These are **not** keywords; they are ordinary names resolved in the prelude (ADR-0015):
 `Committed Aborted Unknown Timeout` (outcome variants and reconcile arms), `Reserved Pending
@@ -130,7 +132,7 @@ Notation: `{ x }` = zero or more, `[ x ]` = optional, `|` = choice. Terminals in
 ```ebnf
 module        = { item } EOF ;
 item          = { annotation | DOC } ( import | type_decl | rail_decl | session_decl
-                                     | flow_decl | fn_decl | tariff_decl ) ;
+                                     | flow_decl | fn_decl | tariff_decl | account_decl ) ;
                 ; all DOC lines before an item, in any order among the annotations,
                 ; form its one doc comment (ADR-0015)
 
@@ -138,7 +140,7 @@ annotation    = "@" IDENT [ "(" anno_args ")" ] ;
 anno_args     = anno_arg { "," anno_arg } ;
 anno_arg      = IDENT | STRING | INT ;
 
-import        = "import" path [ "as" IDENT ] ;
+import        = "import" path [ "as" IDENT ] ;     ; a module or an item of one (`01` §1, ADR-0026)
 path          = IDENT { "::" IDENT } ;
 
 type_decl     = "type" IDENT [ generics ] "=" ( record | enum_body ) ;
@@ -165,6 +167,8 @@ tariff_decl   = "tariff" IDENT ":" type "->" type "{" { tariff_row } "}" ;
 tariff_row    = range "=>" tariff_val ;
 range         = MONEY ( "..=" MONEY | ".." [ MONEY ] ) ;
 tariff_val    = MONEY | PERCENT "round" IDENT ;
+
+account_decl  = "account" IDENT ":" type ;           ; a house account (ADR-0026)
 
 type          = path [ "<" type_arg { "," type_arg } ">" ]
               | "[" type "]"
@@ -239,7 +243,7 @@ put each `.call()` on its own line.
 ## 4. Error recovery
 
 - Synchronisation tokens: `}`, and keywords that start an item or statement
-  (`flow fn rail session type tariff import let match defer for return`).
+  (`flow fn rail session type tariff account import let match defer for return`).
 - On error, produce an `Error` node with the consumed span, emit a diagnostic, resync.
 - The parser must always return a `Module` (possibly with error nodes) so the LSP works on
   broken code.
@@ -252,7 +256,7 @@ put each `.call()` on its own line.
   - A failed expression is never extended by postfix operators.
   - A token the lexer already rejected is not reported again, and at most one diagnostic is
     reported per token.
-- Tests: `tests/parser/err/` (35 broken inputs, each must report a diagnostic and still yield
+- Tests: `tests/parser/err/` (36 broken inputs, each must report a diagnostic and still yield
   a module), and the `parser` fuzz target, which checks that every node span lies in the
   source.
 
@@ -264,7 +268,7 @@ node kind; nodes refer to each other by typed IDs (`ItemId`, `ExprId`, `StmtId`,
 
 ```
 Module { items }
-Item::{Import, Type, Rail, Session, Flow, Fn, Tariff, Error}
+Item::{Import, Type, Rail, Session, Flow, Fn, Tariff, Account, Error}
 Flow { name, params, ret, within, body }
 Fn   { name, params, ret, body }
 Stmt::{Let, For, Return, Expr, Error}

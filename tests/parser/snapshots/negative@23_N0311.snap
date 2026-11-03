@@ -1,0 +1,8 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn confirm(phone: Msisdn, pin: Pin) {\n  sms(phone, \"your PIN is {pin}\")\n}\n"
+---
+(module
+  (fn confirm
+    (params (param phone Msisdn) (param pin Pin))
+    (block (tail (call sms phone (str "your PIN is " (interp pin)))))))

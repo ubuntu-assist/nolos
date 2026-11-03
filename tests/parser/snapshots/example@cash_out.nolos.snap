@@ -5,6 +5,7 @@ input_file: examples/cash_out.nolos
 (module
   (import rails::gsma)
   (rail Orange_Money GsmaMM_v1_2 (opt idempotency reject) (opt timeout duration:3s))
+  (account revenue (Account XAF))
   (tariff cash_out_fee
     (Amount XAF int:0)
     (Amount XAF int:0)

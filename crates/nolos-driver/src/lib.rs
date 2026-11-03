@@ -1,5 +1,79 @@
-//! Orchestrates the compiler pipeline.
+//! Orchestrates the compiler pipeline (`docs/04-compiler-architecture.md` §1, §4).
 //!
-//! See `docs/04-compiler-architecture.md` §2.
+//! Until milestone M5 the driver is a plain function pipeline. [`discover`] finds a package
+//! on disk; [`check`] lexes, parses and resolves every module of it and checks the house
+//! accounts against `nolos.toml` (ADR-0026).
 
 #![deny(unsafe_code)]
+
+mod config;
+mod package;
+
+use nolos_currency::CurrencyTable;
+use nolos_diagnostics::Diagnostic;
+use nolos_hir::Package;
+use nolos_resolve::ModuleInput;
+use nolos_span::{FileId, SourceMap};
+
+pub use config::{check_accounts, AccountEntry, Config};
+pub use package::{discover, module_path, PackageFiles, CONFIG_FILE};
+
+/// One module of a package, already in the [`SourceMap`].
+#[derive(Clone, Debug)]
+pub struct SourceModule {
+    /// Its module path, e.g. `cash_out` (see [`module_path`]).
+    pub path: String,
+    /// Its source file.
+    pub file: FileId,
+}
+
+/// The result of [`check`].
+#[derive(Debug)]
+pub struct Checked {
+    /// The resolved package.
+    pub package: Package,
+    /// Every diagnostic of every phase, in phase order, then source order.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Lexes, parses and resolves `modules`, then checks the house accounts against `config`
+/// (when the package has a `nolos.toml`).
+pub fn check(
+    sources: &SourceMap,
+    modules: &[SourceModule],
+    config: Option<&Config>,
+    currencies: &CurrencyTable,
+) -> Checked {
+    let mut diagnostics = Vec::new();
+    let mut asts = Vec::new();
+    for m in modules {
+        let text = sources.get(m.file).map_or("", |f| f.text());
+        let lexed = nolos_lexer::lex(m.file, text, currencies);
+        let parsed = nolos_parser::parse(m.file, text, &lexed.tokens);
+        diagnostics.extend(lexed.diagnostics);
+        diagnostics.extend(parsed.diagnostics);
+        asts.push(parsed.module);
+    }
+    let inputs: Vec<ModuleInput<'_>> = modules
+        .iter()
+        .zip(&asts)
+        .map(|(m, ast)| ModuleInput {
+            path: &m.path,
+            file: m.file,
+            ast,
+        })
+        .collect();
+    let resolved = nolos_resolve::resolve(&inputs, currencies);
+    diagnostics.extend(resolved.diagnostics);
+    if let Some(config) = config {
+        diagnostics.extend(check_accounts(
+            &resolved.package,
+            &resolved.accounts,
+            config,
+        ));
+    }
+    Checked {
+        package: resolved.package,
+        diagnostics,
+    }
+}

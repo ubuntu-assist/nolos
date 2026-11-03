@@ -1,0 +1,15 @@
+// N0001: unknown imports and adapters, unknown rounding modes, a module used as a value.
+import rails::gsmx
+import fx
+rail A : GsmaMM_v1_2 { idempotency = reject }
+rail B : fx::Nope { idempotency = reject }
+
+tariff fee: Amount<XAF, 0> -> Amount<XAF, 0> {
+  0 XAF .. => 1% round sideways
+}
+
+fn f(amt: Amount<XAF, 0>) {
+  amt.percent(1%, round = upward)
+  let m = fx
+  fx::nothing(amt)
+}

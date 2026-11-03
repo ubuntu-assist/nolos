@@ -1,5 +1,6 @@
 import rails::gsma
 rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject, timeout = 3s }
+account fees: Account<XAF>
 
 session ussd PayMerchant(180s, 182 chars) {
   step ask_code   within 20s -> MerchantCode

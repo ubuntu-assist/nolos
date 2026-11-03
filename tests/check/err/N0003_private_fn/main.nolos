@@ -1,0 +1,8 @@
+// N0003: a `fn` is private to its module (ADR-0026 decision 7).
+import helpers::settle
+import helpers
+
+flow run(x: Int) {
+  helpers::settle(x)
+  helpers::public(x)
+}

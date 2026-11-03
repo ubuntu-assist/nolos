@@ -3,6 +3,27 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, name resolution (ADR-0026):
+  - **`nolos-hir`:** `ModuleId`, `DefId`, `LocalId`, `Res` (definition, local, prelude,
+    currency, rounding mode, module, built-in value, adapter, `Err`); item definitions with
+    visibility; per-body arenas; paths as a resolved head plus an unresolved tail; locals
+    record the local they shadow; an S-expression printer.
+  - **`nolos-resolve`:** three passes (collect, imports, items and bodies); two namespaces;
+    the prelude and test prelude of `01` §2.1; modules and imports; module-private `fn`s;
+    "did you mean" suggestions. Codes N0001, N0002, N0003, N0005, N0702, and the note N0004 for
+    session step bodies (unchecked until M5).
+  - **`account` items:** `account` is a keyword; house accounts are declared in source and
+    mapped in `nolos.toml` (N0907, N0908). A malformed `nolos.toml` is N0909.
+  - **Currency codes cannot be bound** (N0005), so they cannot be shadowed.
+  - **`nolos-driver`:** package discovery (module paths, `nolos.toml`) and the pipeline;
+    **`nolos check`** now lexes, parses and resolves (exit 0 or 1).
+  - **`Pin`** is secret (N0311, typeck). Its negative test is pending in
+    `tests/check/pending/` and becomes a failure once the type checker is ticked.
+  - **N0105** moves to the linearity check, which reads `Local::shadows`.
+  - **Examples:** account declarations, `examples/nolos.toml`, imports in `tests.nolos`.
+    `offline.nolos` is skipped until M8 (ADR-0023 H4).
+  - **Tests:** `tests/check/` (`ok/`, `err/`, `pending/`, the examples), plus tripwires for
+    M5 sessions and pending codes.
 - ADR-0025 (runtime-layer review):
   - **Invocations:** host retries are deduplicated per flow invocation id; a retry never
     re-runs a flow. Keys bind `(binding, key)` to one hold.

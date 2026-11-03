@@ -1,0 +1,19 @@
+// N0002: one name bound twice in one place (ADR-0026 decision 8).
+import fx
+import fx
+
+type Pair<T, T> = { a: T, a: T }
+type Color = Red | Green
+type Light = Red | Off
+account fees: Account<XAF>
+
+fn fees() { }
+fn twice(x: Int, x: Int) {
+  let (y, y) = (1, 2)
+  let y = 3                        // shadowing in a block is not N0002
+}
+
+session ussd S(60s, 182 chars) {
+  step ask within 10s -> Pin
+  step ask within 10s -> Pin
+}

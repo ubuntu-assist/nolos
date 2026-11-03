@@ -86,6 +86,8 @@ fn pay_one(e: Employee, part: Hold<XAF>, key: IdemKey) {
 import rails::gsma
 import fx
 rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
+account fx_dust: Account<USD>
+account payout_pool: Account<XAF>
 
 /// USD wallet (sender, in our ledger) → XAF mobile money (recipient).
 flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Result<(), Reason> {
@@ -115,6 +117,7 @@ flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Result<(),
 ```nolos
 import rails::gsma
 rail Orange_Money : GsmaMM_v1_2 { idempotency = reject, timeout = 3s }
+account revenue: Account<XAF>                  // ledger id in nolos.toml (ADR-0026)
 
 tariff cash_out_fee: Amount<XAF,0> -> Amount<XAF,0> {
   0 XAF ..= 5000 XAF     => 100 XAF
@@ -151,6 +154,7 @@ fn settle(funds: Money<XAF,0>, a: Agent, amt: Amount<XAF,0>) {
 ```nolos
 import rails::gsma
 rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject, timeout = 3s }
+account fees: Account<XAF>
 
 session ussd PayMerchant(180s, 182 chars) {
   step ask_code   within 20s -> MerchantCode
@@ -201,6 +205,9 @@ flow offline_pay(al: Allowance<XAF>, m: Merchant, amt: Amount<XAF,0>) -> Allowan
 ## tests.nolos
 
 ```nolos
+import cash_out::cash_out
+import cash_out::Orange_Money
+
 @test
 fn cash_out_survives_late_success() {
   let sim    = simulate(Orange_Money, [timeout, late_success(after = 75s)])
@@ -335,4 +342,9 @@ match MTN_MoMo::credit(hold, to, key) {
 
 // N0304: a percentage part needs a rounding mode
 let (fee, rest) = split(funds, [10%])
+
+// N0311: a Pin is secret; it cannot be interpolated into a string (ADR-0026)
+fn confirm(phone: Msisdn, pin: Pin) {
+  sms(phone, "your PIN is {pin}")
+}
 ```

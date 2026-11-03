@@ -18,26 +18,63 @@ fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-/// M0 acceptance criterion (`docs/11-roadmap.md`).
+/// `check` runs lexing, parsing and name resolution (M3; ADR-0026).
 #[test]
-fn check_p2p_is_not_implemented_with_exit_2() {
+fn check_p2p_succeeds_with_exit_0() {
     let out = nolos(&["check", "examples/p2p.nolos"]);
-    assert_eq!(out.status.code(), Some(2));
-    assert!(stderr(&out).contains("not implemented"));
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(stderr(&out), "");
+}
+
+/// Unchecked session step bodies are reported as a note, which does not fail the check.
+#[test]
+fn check_reports_unchecked_session_bodies_as_a_note() {
+    let out = nolos(&["check", "examples/merchant_pay.nolos"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(stderr(&out).contains("note[N0004]"));
+}
+
+/// A directory is a package; its modules import each other.
+#[test]
+fn check_accepts_a_directory() {
+    let out = nolos(&["check", "tests/check/ok/package"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
 }
 
 #[test]
-fn check_accepts_a_directory() {
-    let out = nolos(&["check", "examples"]);
-    assert_eq!(out.status.code(), Some(2));
-    assert!(stderr(&out).contains("not implemented"));
+fn check_reports_resolution_errors_with_exit_1() {
+    let out = nolos(&["check", "tests/check/err/N0001_unknown_names.nolos"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("error[N0001]: unknown name `amont`"));
+    assert!(stderr(&out).contains("did you mean `amount`?"));
+}
+
+/// N0907 and N0908 come from the package's nolos.toml.
+#[test]
+fn check_compares_accounts_with_nolos_toml() {
+    let out = nolos(&["check", "tests/check/err/N0907_N0908_accounts"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("error[N0907]"));
+    assert!(stderr(&out).contains("error[N0908]"));
+}
+
+/// A malformed nolos.toml is a diagnostic (N0909), not a crash or a plain message.
+#[test]
+fn check_reports_a_malformed_nolos_toml() {
+    let out = nolos(&["check", "tests/check/err/N0909_malformed_toml"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("error[N0909]: nolos.toml is not valid TOML"));
 }
 
 #[test]
 fn check_reports_unreadable_files_with_exit_1() {
     let out = nolos(&["check", "examples/does_not_exist.nolos"]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(stderr(&out).contains("cannot read `examples/does_not_exist.nolos`"));
+    assert!(
+        stderr(&out).contains("cannot read `examples/does_not_exist.nolos`"),
+        "{}",
+        stderr(&out)
+    );
 }
 
 #[test]

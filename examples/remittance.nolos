@@ -1,6 +1,8 @@
 import rails::gsma
 import fx
 rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
+account fx_dust: Account<USD>
+account payout_pool: Account<XAF>
 
 /// USD wallet (sender, in our ledger) → XAF mobile money (recipient).
 flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Result<(), Reason> {

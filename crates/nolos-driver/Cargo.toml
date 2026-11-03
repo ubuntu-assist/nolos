@@ -8,3 +8,17 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+nolos-currency = { version = "0.0.0", path = "../nolos-currency" }
+nolos-diagnostics = { version = "0.0.0", path = "../nolos-diagnostics" }
+nolos-hir = { version = "0.0.0", path = "../nolos-hir" }
+nolos-lexer = { version = "0.0.0", path = "../nolos-lexer" }
+nolos-parser = { version = "0.0.0", path = "../nolos-parser" }
+nolos-resolve = { version = "0.0.0", path = "../nolos-resolve" }
+nolos-span = { version = "0.0.0", path = "../nolos-span" }
+nolos-syntax = { version = "0.0.0", path = "../nolos-syntax" }
+toml = { version = "1.1.2", default-features = false, features = ["std", "parse", "serde"] }
+
+[dev-dependencies]
+insta = "1.49.0"

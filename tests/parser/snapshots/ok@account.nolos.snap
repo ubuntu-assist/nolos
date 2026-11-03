@@ -1,0 +1,8 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/ok/account.nolos
+---
+(module
+  (account revenue (doc) (Account XAF))
+  (account fx_dust (Account USD))
+  (account fees (@deprecated) (Account XAF)))

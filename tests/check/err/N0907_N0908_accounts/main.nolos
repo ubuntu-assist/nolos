@@ -1,0 +1,3 @@
+// N0907: `revenue` has no ledger id; N0908: `treasury` is mapped but never declared.
+account fees: Account<XAF>
+account revenue: Account<XAF>

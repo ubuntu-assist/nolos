@@ -1,5 +1,332 @@
-//! HIR definitions, `DefId` and `LocalId`.
+//! HIR definitions, `DefId` and `LocalId` (`docs/03-type-system.md` §1, ADR-0026).
 //!
-//! See `docs/04-compiler-architecture.md` §2.
+//! The HIR is the AST of a whole package after name resolution. Every name occurrence that
+//! resolution decides is a [`Res`]: a definition ([`DefId`]), a local ([`LocalId`]), a prelude
+//! name, a currency, a rounding mode, a module or a rail adapter. What is type-directed stays
+//! unresolved: method and field names, the tail of a path after its head (`Switch::transfer`),
+//! and named-argument names.
+//!
+//! All [`Symbol`]s in the HIR belong to [`Package::symbols`], one interner for the package, so
+//! names from different modules compare equal.
 
 #![deny(unsafe_code)]
+
+mod body;
+mod prelude;
+mod print;
+
+use la_arena::{Arena, Idx};
+use nolos_span::{FileId, Span};
+use nolos_syntax::{Interner, Symbol};
+
+pub use body::*;
+pub use prelude::*;
+pub use print::print;
+
+/// Identifies a [`Def`] in its [`Package`].
+pub type DefId = Idx<Def>;
+/// Identifies a [`Body`] in its [`Package`].
+pub type BodyId = Idx<Body>;
+/// Identifies a [`Ty`] in its [`Package`].
+pub type TyId = Idx<Ty>;
+
+/// Identifies a module (one `.nolos` file) of a [`Package`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ModuleId(pub u32);
+
+impl ModuleId {
+    /// The position of the module in [`Package::modules`].
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// An identifier occurrence; its symbol belongs to [`Package::symbols`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Name {
+    /// The identifier text.
+    pub symbol: Symbol,
+    /// Where it appears.
+    pub span: Span,
+}
+
+/// A resolved package: every module, definition, body and type.
+#[derive(Debug, Default)]
+pub struct Package {
+    /// Modules in the order they were given.
+    pub modules: Vec<ModuleInfo>,
+    /// Every definition of every module.
+    pub defs: Arena<Def>,
+    /// Bodies of flows and fns.
+    pub bodies: Arena<Body>,
+    /// Types written in signatures, declarations and bodies.
+    pub types: Arena<Ty>,
+    /// Text of every [`Symbol`] in the HIR.
+    pub symbols: Interner,
+}
+
+impl Package {
+    /// The text of `symbol`.
+    pub fn text(&self, symbol: Symbol) -> &str {
+        self.symbols.resolve(symbol)
+    }
+
+    /// The module `id`.
+    pub fn module(&self, id: ModuleId) -> &ModuleInfo {
+        &self.modules[id.index()]
+    }
+}
+
+/// One module of a [`Package`].
+#[derive(Debug)]
+pub struct ModuleInfo {
+    /// Its path, e.g. `payments::p2p` (ADR-0026 decision 6).
+    pub path: String,
+    /// Its source file.
+    pub file: FileId,
+    /// Its items in source order (variants follow their enum; imports are not items).
+    pub items: Vec<DefId>,
+    /// Its imports in source order.
+    pub imports: Vec<Import>,
+}
+
+/// `import path [as alias]`, resolved.
+#[derive(Clone, Debug)]
+pub struct Import {
+    /// The name it binds.
+    pub alias: Name,
+    /// What it binds: a module or an item.
+    pub res: Res,
+    /// The whole import.
+    pub span: Span,
+}
+
+/// Who may name a definition from another module (ADR-0026 decision 7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visibility {
+    /// Every module of the package.
+    Public,
+    /// Only its own module (`fn`).
+    Module,
+}
+
+/// A definition: an item of a module, an enum variant, or a generic parameter.
+#[derive(Debug)]
+pub struct Def {
+    /// Its name.
+    pub name: Name,
+    /// The module that defines it.
+    pub module: ModuleId,
+    /// Who may name it.
+    pub vis: Visibility,
+    /// What it is.
+    pub kind: DefKind,
+    /// Annotation names (`audit`, `test`, …), unresolved.
+    pub annotations: Vec<Symbol>,
+    /// The whole definition.
+    pub span: Span,
+}
+
+/// Which namespace a definition lives in (ADR-0026 decision 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Namespace {
+    /// Types and generic parameters.
+    Type,
+    /// Values, rail bindings and module aliases.
+    Value,
+}
+
+/// The kinds of definition.
+#[derive(Debug)]
+pub enum DefKind {
+    /// `flow name(params) [-> T] [within D] { … }`.
+    Flow(Signature),
+    /// `fn name(params) [-> T] { … }`.
+    Fn(Signature),
+    /// `rail Name : Adapter { … }`; options are not resolved.
+    Rail {
+        /// The adapter: `Res::Adapter`, or `Res::Err`.
+        adapter: Res,
+    },
+    /// `tariff name: T -> U { rows }`.
+    Tariff {
+        /// Input type.
+        input: TyId,
+        /// Output type.
+        output: TyId,
+        /// The rounding mode of each percentage row, if resolved.
+        roundings: Vec<Option<Rounding>>,
+    },
+    /// `session channel Name(…) { steps }`.
+    Session {
+        /// Steps in order.
+        steps: Vec<Step>,
+    },
+    /// `account name: T` (ADR-0026).
+    Account {
+        /// Its type.
+        ty: TyId,
+    },
+    /// `type Name<T> = { fields }`.
+    Record {
+        /// Generic parameters ([`DefKind::Generic`]).
+        generics: Vec<DefId>,
+        /// Fields in order.
+        fields: Vec<Field>,
+    },
+    /// `type Name<T> = A | B(…)`.
+    Enum {
+        /// Generic parameters ([`DefKind::Generic`]).
+        generics: Vec<DefId>,
+        /// Variants ([`DefKind::Variant`]) in order.
+        variants: Vec<DefId>,
+    },
+    /// A variant of an enum.
+    Variant {
+        /// The enum.
+        parent: DefId,
+        /// Payload types.
+        fields: Vec<TyId>,
+    },
+    /// A generic parameter of a `type` declaration.
+    Generic,
+}
+
+impl DefKind {
+    /// The namespace this kind of definition lives in.
+    pub fn namespace(&self) -> Namespace {
+        match self {
+            DefKind::Record { .. } | DefKind::Enum { .. } | DefKind::Generic => Namespace::Type,
+            _ => Namespace::Value,
+        }
+    }
+
+    /// A short description for diagnostics and snapshots: `flow`, `fn`, `enum variant`, …
+    pub fn describe(&self) -> &'static str {
+        match self {
+            DefKind::Flow(_) => "flow",
+            DefKind::Fn(_) => "fn",
+            DefKind::Rail { .. } => "rail",
+            DefKind::Tariff { .. } => "tariff",
+            DefKind::Session { .. } => "session",
+            DefKind::Account { .. } => "account",
+            DefKind::Record { .. } => "record",
+            DefKind::Enum { .. } => "enum",
+            DefKind::Variant { .. } => "variant",
+            DefKind::Generic => "generic",
+        }
+    }
+}
+
+/// The signature and body of a flow or fn.
+#[derive(Debug)]
+pub struct Signature {
+    /// Parameter types, in order; the parameter locals are [`Body::params`].
+    pub params: Vec<TyId>,
+    /// Return type, if declared.
+    pub ret: Option<TyId>,
+    /// The body.
+    pub body: BodyId,
+}
+
+/// A record field.
+#[derive(Clone, Debug)]
+pub struct Field {
+    /// Field name.
+    pub name: Name,
+    /// Field type.
+    pub ty: TyId,
+    /// Annotation names (`copy`, `max_len`), unresolved.
+    pub annotations: Vec<Symbol>,
+}
+
+/// A session step. Its body is **not resolved until M5** (ADR-0026, N0004).
+#[derive(Clone, Debug)]
+pub struct Step {
+    /// Step name.
+    pub name: Name,
+    /// The value the step collects, if any.
+    pub ret: Option<TyId>,
+    /// The span of its unchecked body, if it has one.
+    pub unchecked_body: Option<Span>,
+}
+
+/// What a name resolved to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Res {
+    /// An item, variant or generic parameter.
+    Def(DefId),
+    /// A local of the enclosing body.
+    Local(LocalId),
+    /// A prelude type.
+    PreludeType(PreludeType),
+    /// A prelude value.
+    PreludeValue(PreludeValue),
+    /// A currency code (`XAF`); the symbol is its text.
+    Currency(Symbol),
+    /// A rounding mode.
+    Rounding(Rounding),
+    /// A module of the package, or a built-in package.
+    Module(ModRef),
+    /// A value exported by a built-in package, e.g. `fx::quote`.
+    BuiltinValue {
+        /// The package.
+        package: &'static str,
+        /// The value.
+        name: &'static str,
+    },
+    /// A rail adapter of a built-in rail package.
+    Adapter {
+        /// The package, e.g. `rails::gsma`.
+        package: &'static str,
+        /// The adapter, e.g. `GsmaMM_v1_2`.
+        name: &'static str,
+    },
+    /// Resolution failed and was reported; later phases treat it as anything.
+    Err,
+}
+
+/// A module that a path or import refers to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ModRef {
+    /// A module of the package.
+    Package(ModuleId),
+    /// A built-in package, by path.
+    Builtin(&'static str),
+}
+
+/// A type as written, resolved.
+#[derive(Clone, Debug)]
+pub struct Ty {
+    /// What kind of type.
+    pub kind: TyKind,
+    /// Where it appears.
+    pub span: Span,
+}
+
+/// The kinds of [`Ty`].
+#[derive(Clone, Debug)]
+pub enum TyKind {
+    /// A named type with generic arguments, e.g. `Amount<XAF, 0>`.
+    Path {
+        /// The type, or a currency in argument position.
+        res: Res,
+        /// Generic arguments.
+        args: Vec<TyArg>,
+    },
+    /// `[T]`.
+    List(TyId),
+    /// `(A, B, …)`, or `()` when empty.
+    Tuple(Vec<TyId>),
+    /// A type that could not be parsed or resolved.
+    Error,
+}
+
+/// A generic argument.
+#[derive(Clone, Debug)]
+pub enum TyArg {
+    /// A type or a currency.
+    Type(TyId),
+    /// An integer scale, e.g. `0`.
+    Lit(ScalarLit),
+}

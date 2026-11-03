@@ -4,10 +4,10 @@ input_file: tests/parser/err/extra_close_braces.nolos
 ---
 (module (fn f (params) (block (let a int:1))) (error) (fn g (params) (block)))
 
-error[N0020]: expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff` or `import`), found keyword `let`
+error[N0020]: expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff`, `account` or `import`), found keyword `let`
   --> extra_close_braces.nolos:4:3
   |
 4 |   let b = 2
-  |   ^^^ expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff` or `import`) here
+  |   ^^^ expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff`, `account` or `import`) here
   |
   = help: check the syntax of this module in docs/02-grammar.md §3

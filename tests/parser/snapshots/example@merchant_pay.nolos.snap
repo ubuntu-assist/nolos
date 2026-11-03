@@ -5,6 +5,7 @@ input_file: examples/merchant_pay.nolos
 (module
   (import rails::gsma)
   (rail MTN_MoMo GsmaMM_v1_2 (opt idempotency reject) (opt timeout duration:3s))
+  (account fees (Account XAF))
   (session ussd PayMerchant duration:180s size:"182 chars"
     (step ask_code duration:20s (-> MerchantCode))
     (step ask_amount duration:20s (-> (Amount XAF int:0)))

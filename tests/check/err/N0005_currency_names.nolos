@@ -1,0 +1,11 @@
+// N0005: a currency code cannot be bound as a name, so currencies cannot be shadowed
+// (ADR-0026).
+type XAF = { id: String }
+type Pair<USD> = { a: USD }
+type Coin = EUR | Gold
+
+fn convert_all(GBP: Int) {
+  let USD = 100
+  let (a, JPY) = (1, 2)
+  [1].map(KES -> KES)
+}

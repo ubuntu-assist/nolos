@@ -1,3 +1,6 @@
+import cash_out::cash_out
+import cash_out::Orange_Money
+
 @test
 fn cash_out_survives_late_success() {
   let sim    = simulate(Orange_Money, [timeout, late_success(after = 75s)])

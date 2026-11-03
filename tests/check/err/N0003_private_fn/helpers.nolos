@@ -1,0 +1,2 @@
+fn settle(x: Int) { }
+flow public(x: Int) { settle(x) }

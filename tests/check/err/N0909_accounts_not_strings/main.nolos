@@ -1,0 +1,2 @@
+// N0909: an `[accounts]` entry must map the account to a ledger id string.
+account revenue: Account<XAF>

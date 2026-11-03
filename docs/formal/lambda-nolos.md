@@ -204,7 +204,7 @@ report on the request sent under key `k`. This is the checkpoint of the durable 
 | `for (x, part) in parts { … }` | one `let part = unpack(packed) in …` per element |
 | `defer reconcile(p, every = …, until = …) { … }` | `defer(p) { … }` (header read first; schedule abstracted, §3.3) |
 | `split(m, [a])`, `split(m, [10%], round = R)` | `split(m, a)` (a `Percent` part is turned into an `Amt` by its rounding mode at the surface, N0304) |
-| `account.credit(m)` | `credit(account, m)` (`Account` as `Wallet`) |
+| `acct.credit(m)` | `credit(acct, m)` (`Account` as `Wallet`) |
 
 ---
 
@@ -1067,7 +1067,7 @@ The negative examples of `docs/12-examples.md` are **rejected**:
 11. **N0304**, `split(funds, [10%])` without `round`: T-Split takes an `Amt`, and a `Percent`
     becomes one only through a rounding mode, so without it there is no term.
 
-N0111, N0112, N0205, N0206, N0309 and N0606 are surface rules with no calculus counterpart to
+N0111, N0112, N0205, N0206, N0309, N0311 and N0606 are surface rules with no calculus counterpart to
 reject. They are what keeps surface programs inside the fragment modelled here (scope note,
 §2.6).
 

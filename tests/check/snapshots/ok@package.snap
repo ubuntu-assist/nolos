@@ -1,0 +1,21 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module billing
+  (import gsma mod:rails::gsma)
+  (rail Orange rails::gsma::GsmaMM_v1_2)
+  (account revenue (prelude:Account cur:XAF))
+  (record Invoice (field amount (prelude:Amount cur:XAF int:0)))
+  (flow bill (params (param i#0 billing::Invoice)) (block (tail (call billing::charge i#0))))
+  (fn charge (params (param i#0 billing::Invoice)) (block)))
+(module shop::checkout
+  (import billing mod:billing)
+  (import Invoice billing::Invoice)
+  (import pay_invoice billing::bill)
+  (flow checkout
+    (params (param i#0 billing::Invoice) (param other#1 billing::Invoice))
+    (block
+      (call billing::bill i#0)
+      (call billing::bill other#1)
+      billing::revenue
+      (tail (path billing::Orange collection)))))

@@ -16,7 +16,8 @@ error[N0102]: Hold<XAF> `hold` may reach end of flow in state Reserved
    = help: add `escalate(hold)` to the Timeout arm
 ```
 
-Every diagnostic has: severity, code, message, primary span + label, optional secondary
+Every diagnostic has: severity (`error`, `warning` or `note`), code, message, primary span +
+label, optional secondary
 spans, optional `path` note (for path-sensitive errors), and a `help`. `nolos explain N0102`
 prints the long-form entry from `docs/diagnostics/N0102.md`.
 
@@ -41,6 +42,8 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0001 | unknown name `{name}` | resolve |
 | N0002 | `{name}` is defined more than once | resolve |
 | N0003 | `{name}` is private to module `{m}` | resolve |
+| N0004 | the body of session step `{s}` is not checked until M5 (note, ADR-0026) | resolve (note) |
+| N0005 | `{name}` is a currency code and cannot be used as a name (ADR-0026) | resolve |
 | N0010 | unexpected character | lexer |
 | N0011 | money literal has more decimals than {cur} scale {s} | lexer |
 | N0012 | unknown currency code `{code}` | lexer |
@@ -55,7 +58,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0102 | linear value `{x}` dropped / hold not resolved on some path (including binding it to `_` or discarding it as an expression statement, ADR-0024) | linearity / typestate |
 | N0103 | `{method}` not allowed: `{x}` is in state {state} (e.g. a voluntary `void` of a `Pending` hold) | typestate |
 | N0104 | `{x}` was moved into a defer block | linearity |
-| N0105 | shadowing live linear binding `{x}` | resolve |
+| N0105 | shadowing live linear binding `{x}` (reported by the linearity check, ADR-0026) | linearity |
 | N0106 | linear value moved inside loop | linearity |
 | N0107 | `{op}` needs evidence for hold `{x}`, found evidence for hold `{y}` | typestate |
 | N0108 | probe for hold `{x}` must be escalated with its hold: `escalate({x}, {p})` | typestate |
@@ -80,6 +83,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0308 | collection `{x}` belongs to rail `{r1}`, not `{r2}` | typeck |
 | N0309 | flow `{f}` cannot take or return linear type `{ty}`; flows return `Result<T, Reason>` | typeck |
 | N0310 | `{ty}` is rail evidence and cannot be constructed or converted | typeck |
+| N0311 | `Pin` is secret: it cannot be {interpolated, compared, stored in a record, journaled} (ADR-0026) | typeck |
 | N0401 | `IdemKey::new()` is only allowed in tests | idempotency |
 | N0402 | idempotency key `{k}` used for two rail calls on one path | idempotency |
 | N0403 | rail call requires an idempotency key | idempotency |
@@ -99,6 +103,9 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0904 | adapter `{a}` has `aborts_final = false` but no `abort_final_after` | rails loader |
 | N0905 | adapter operation `{op}` has no key-addressable `lookup` | rails loader |
 | N0906 | adapter `{a}` must declare `{field}` (`not_found_final_after` and `idempotency_retention`) | rails loader |
+| N0907 | house account `{a}` is not mapped in nolos.toml (ADR-0026) | driver (config) |
+| N0908 | nolos.toml maps account `{a}`, which no module declares (ADR-0026) | driver (config) |
+| N0909 | nolos.toml is not valid TOML, or `[accounts]` has the wrong shape (ADR-0026) | driver (config) |
 
 ## 4. Rules for adding a code
 

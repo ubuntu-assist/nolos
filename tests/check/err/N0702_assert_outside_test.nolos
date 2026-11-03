@@ -1,0 +1,4 @@
+// N0702: `assert` is only allowed in `@test` fns.
+fn f(x: Int) {
+  assert(x == 1)
+}

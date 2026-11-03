@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0909]: nolos.toml is not valid TOML: invalid basic string, expected `"`
+  --> err/N0909_malformed_toml/nolos.toml:2:24
+  |
+2 | revenue = "acct:revenue
+  |                        ^ here
+  |
+  = help: fix the TOML syntax (https://toml.io); the package cannot be checked until then

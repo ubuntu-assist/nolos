@@ -33,6 +33,16 @@ pub use render::RenderError;
 pub mod codes {
     use crate::Code;
 
+    /// Unknown name.
+    pub const N0001: Code = Code::new(1);
+    /// Name defined more than once.
+    pub const N0002: Code = Code::new(2);
+    /// Name private to another module.
+    pub const N0003: Code = Code::new(3);
+    /// Session step body not checked until M5 (note, ADR-0026).
+    pub const N0004: Code = Code::new(4);
+    /// A currency code bound as a name (ADR-0026).
+    pub const N0005: Code = Code::new(5);
     /// Unexpected character.
     pub const N0010: Code = Code::new(10);
     /// Money literal has more decimals than its currency's scale.
@@ -63,6 +73,8 @@ pub mod codes {
     pub const N0207: Code = Code::new(207);
     /// A money operation on a rail's collection account (ADR-0021 follow-up).
     pub const N0307: Code = Code::new(307);
+    /// A secret `Pin` interpolated, compared, stored or journaled (ADR-0026).
+    pub const N0311: Code = Code::new(311);
     /// `assert` outside a `@test` function.
     pub const N0702: Code = Code::new(702);
     /// Adapter hold operation returning a plain `Outcome` (ADR-0022).
@@ -73,6 +85,12 @@ pub mod codes {
     pub const N0905: Code = Code::new(905);
     /// Adapter without `not_found_final_after` or `idempotency_retention` (ADR-0025).
     pub const N0906: Code = Code::new(906);
+    /// House account declared but missing from `nolos.toml` (ADR-0026).
+    pub const N0907: Code = Code::new(907);
+    /// `nolos.toml` account with no declaration (ADR-0026).
+    pub const N0908: Code = Code::new(908);
+    /// Malformed `nolos.toml` (ADR-0026).
+    pub const N0909: Code = Code::new(909);
 }
 
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and
@@ -105,6 +123,9 @@ pub enum Severity {
     Error,
     /// The program is accepted, but something deserves attention (e.g. N0110).
     Warning,
+    /// Information that does not judge the program, e.g. a part the compiler does not check
+    /// yet (N0004).
+    Note,
 }
 
 /// A span with a short explanation, rendered under the source line.
@@ -157,6 +178,16 @@ impl Diagnostic {
         help: impl Into<String>,
     ) -> Self {
         Self::new(Severity::Error, code, message, primary, help)
+    }
+
+    /// Creates a note. A code, a primary label and a help message are mandatory.
+    pub fn note(
+        code: Code,
+        message: impl Into<String>,
+        primary: Label,
+        help: impl Into<String>,
+    ) -> Self {
+        Self::new(Severity::Note, code, message, primary, help)
     }
 
     /// Creates a warning. A code, a primary label and a help message are mandatory.

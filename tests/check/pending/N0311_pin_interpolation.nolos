@@ -1,0 +1,5 @@
+// N0311 (pending until the type checker, ADR-0026 decision 9): a `Pin` is secret and cannot
+// be interpolated into a string.
+fn confirm(phone: Msisdn, pin: Pin) {
+  sms(phone, "your PIN is {pin}")
+}

@@ -2,7 +2,7 @@
 //!
 //! The parser never fails hard: it always returns a complete [`Module`], with `Error` nodes
 //! where input could not be parsed, plus N0020 diagnostics. After an error inside an item it
-//! skips to the next item keyword (`flow fn rail session type tariff import`) or `@`, skipping
+//! skips to the next item keyword (`flow fn rail session type tariff account import`) or `@`, skipping
 //! `{ … }` groups whole. A token the lexer already rejected (`TokenKind::Error`) is never
 //! reported a second time.
 //!
@@ -322,7 +322,14 @@ impl<'a> Parser<'a> {
             self.kind(),
             TokenKind::Punct(P::At)
                 | TokenKind::Keyword(
-                    Kw::Flow | Kw::Fn | Kw::Rail | Kw::Session | Kw::Type | Kw::Tariff | Kw::Import
+                    Kw::Flow
+                        | Kw::Fn
+                        | Kw::Rail
+                        | Kw::Session
+                        | Kw::Type
+                        | Kw::Tariff
+                        | Kw::Account
+                        | Kw::Import
                 )
         )
     }

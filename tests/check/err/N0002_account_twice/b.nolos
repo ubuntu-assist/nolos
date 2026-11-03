@@ -1,0 +1,2 @@
+// N0002: account names are unique in the package, because nolos.toml keys them by name.
+account fees: Account<XAF>

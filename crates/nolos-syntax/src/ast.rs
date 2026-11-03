@@ -275,6 +275,14 @@ pub enum ItemKind {
         /// Rows in source order.
         rows: Vec<TariffRow>,
     },
+    /// `account name: Type`: a house account, mapped to a ledger id in `nolos.toml`
+    /// (ADR-0026).
+    Account {
+        /// The account name.
+        name: Name,
+        /// Its type, e.g. `Account<XAF>`.
+        ty: TypeId,
+    },
     /// An item that could not be parsed.
     Error,
 }
