@@ -1127,6 +1127,12 @@ scopes but leaves open what the resolver needs to decide:
 - **(f) A malformed `nolos.toml` is a diagnostic**, **N0909**. That covers invalid TOML and an
   `[accounts]` that is not a table of strings. It is reported at the offending span, and the
   rest of the package is not checked until it is fixed.
+- **(g) `Pin` is affine** (at most once, may be dropped). With N0311, a PIN can therefore
+  reach at most one operation that declares a `Pin` parameter. Passing one PIN to two
+  operations is N0101. The test is pending in `tests/check/pending/` until the linearity
+  check exists.
+- **(h) Function types are Copy**, because no closure captures a linear value. Revisit this
+  if closures are added.
 
 **Guarantees affected:** none weakened. Resolution is a prerequisite for G1–G5. N0105 is
 checked where its condition (linear, live) is decidable. A `Pin` cannot leak through

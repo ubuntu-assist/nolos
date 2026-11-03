@@ -1,0 +1,8 @@
+// N0101 (pending until the linearity check, ADR-0026 (g)): a `Pin` is affine, so one PIN
+// can reach at most one operation that declares a `Pin` parameter.
+fn verify(pin: Pin) -> Bool { true }
+fn unlock(pin: Pin) -> Bool { true }
+
+fn confirm(pin: Pin) -> Bool {
+  verify(pin) && unlock(pin)
+}

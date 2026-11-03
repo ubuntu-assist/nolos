@@ -3,6 +3,12 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, types: `nolos-types` has `Ty` for every type of `03` §2.1, with currency and scale as
+  type-level constants (`Cur`, `Scale` up to 6) and hold names. Types are interned in a
+  `TyCtxt`, record and enum definitions use `Param(i)` substitution, and `kind(ty)` returns
+  Copy, Affine or Linear (§2.3), recursive types included. `Pin` is affine, so a PIN reaches
+  at most one operation (ADR-0026 (g)). The pending test `N0101_pin_used_twice` becomes a
+  failure when the linearity check is ticked. Function types are Copy (ADR-0026 (h)).
 - M3, name resolution (ADR-0026):
   - **`nolos-hir`:** `ModuleId`, `DefId`, `LocalId`, `Res` (definition, local, prelude,
     currency, rounding mode, module, built-in value, adapter, `Err`); item definitions with

@@ -519,7 +519,9 @@ version = "0.0.0"
 name = "nolos-types"
 version = "0.0.0"
 dependencies = [
+ "la-arena",
  "nolos-currency",
+ "nolos-hir",
 ]
 
 [[package]]

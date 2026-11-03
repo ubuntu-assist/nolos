@@ -242,12 +242,21 @@ fn session_bodies_are_checked_once_m5_starts() {
     );
 }
 
-/// ADR-0026 decision 9: the pending negative tests become real as soon as the type checker
-/// is ticked on the roadmap.
+/// The M3 roadmap item that implements `code`, by code range (`09` §2), for pending cases.
+fn phase_of(code: &str) -> &'static str {
+    match &code[..3] {
+        "N01" => "- [x] **Linearity (G1)**",
+        "N03" => "- [x] Bidirectional type checker",
+        _ => panic!("no pending phase for {code}: add its roadmap item to `phase_of`"),
+    }
+}
+
+/// ADR-0026 decision 9 and settled point (g): the pending negative tests become real as soon
+/// as the roadmap item of their code is ticked.
 #[test]
 fn pending_cases_fail_once_their_phase_exists() {
     let base = root().join("tests/check");
-    let typeck_done = roadmap_section("M3").contains("- [x] Bidirectional type checker");
+    let m3 = roadmap_section("M3");
     for case in cases(&base.join("pending")) {
         let name = case_name(&case);
         let run = run(&case, &base, &[]);
@@ -255,11 +264,12 @@ fn pending_cases_fail_once_their_phase_exists() {
         assert!(!codes.is_empty(), "{name}: pending case without a code");
         for code in codes {
             let reported = run.diagnostics.iter().any(|d| d.code.to_string() == code);
-            if typeck_done {
+            let phase = phase_of(&code);
+            if m3.contains(phase) {
                 assert!(
                     reported,
-                    "{name}: the type checker is ticked on the roadmap, but {code} is not \
-                     reported; implement it and move this case to tests/check/err/"
+                    "{name}: `{phase}` is ticked on the roadmap, but {code} is not reported; \
+                     implement it and move this case to tests/check/err/"
                 );
             } else {
                 // Until then the case must at least resolve, so it is ready to run.

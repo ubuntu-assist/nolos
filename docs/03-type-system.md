@@ -51,16 +51,26 @@ Passes 4–8 run on the **MIR CFG**, not on the tree, because they are path-sens
 
 ```
 τ ::= Int | Decimal | Bool | String | Duration | Percent | Msisdn | Reason | Insufficient
+    | Currency | MerchantCode | Pin                     (ADR-0026)
     | Amount<C,S> | Money<C,S> | Hold<C,ι> | Collection<R,C,ι> | Remainder<C> | Allowance<C>
     | IdemKey | Quote<C,C> | ∃ι.τ                                  (∃ only as list elements, ADR-0022)
     | Receipt<ι> | Abort<ι> | Probe<ι> | Probe
-    | Outcome<ι> | Outcome<τ> | Result<τ,τ> | [τ] | (τ, …) | Record(DefId, [τ]) | Enum(DefId, [τ])
-    | Handle(Wallet|Account|Customer|Merchant|Agent|Device|CollectionAccount) | Fn([τ] → τ, effects)
+    | Outcome<ι> | Outcome<τ> | Result<τ,τ> | Option<τ> | [τ] | (τ, …) | ()
+    | Record(DefId, [τ]) | Enum(DefId, [τ])
+    | Handle(Wallet|Account|Customer|Merchant|Agent|Device|Sender|CollectionAccount)
+    | Fn([τ] → τ, effects)
+    | Param(i) | α | Error                            (internal: generic parameter, inference
+                                                       variable, error type, `04` §3)
 C ::= currency constant | currency variable
 S ::= 0..=6 | scale variable
 R ::= rail binding                                    (ADR-0023)
 ι ::= hold name (rigid) | hold-name variable          (ADR-0021; never written by users)
 ```
+
+Implemented in `nolos-types` (`Ty`, interned in a `TyCtxt`). Currency and scale are
+type-level constants, so `Amount<XAF, 0>`, `Amount<XAF, 2>` and `Amount<USD, 2>` are three
+types. `Param(i)` is the `i`-th generic parameter of a record or enum definition, replaced
+by the arguments of each use.
 
 `Handle(CollectionAccount)` never unifies with `Wallet` or `Account`, and has no money
 operations (N0307, `01-language-spec.md` §11).
@@ -126,10 +136,18 @@ record/enum/tuple/list has the greatest kind of its components.
 
 - **Copy** values may be used any number of times, including zero.
 - **Affine** values (ADR-0025) may be used **at most once**: they may be dropped unused
-  (weakening), but never duplicated (contraction). `Quote<C1,C2>` is the only affine type: it
-  carries an expiry and a maximum amount, holds no money, and is consumed by `convert`. A
-  second use is N0101. `quote.apply(a, round = R)` and the `@copy` fields are reads.
+  (weakening), but never duplicated (contraction). A second use is N0101. The affine types:
+  - `Quote<C1,C2>` carries an expiry and a maximum amount, holds no money, and is consumed by
+    `convert`. `quote.apply(a, round = R)` and the `@copy` fields are reads.
+  - `Pin` (ADR-0026 (g)): combined with N0311, a PIN can reach **at most one** operation
+    that declares a `Pin` parameter.
+
+  A record, enum, tuple or list containing an affine value is affine too, unless it also
+  contains a linear one.
 - **Linear** values must be used exactly once.
+
+Function types are Copy: no closure captures a linear value. That must be revisited if
+closures are added (ADR-0026 (h)).
 
 `Outcome<T>` and `Outcome<ι>` are Linear (because of `Probe`). `Receipt<ι>` and `Abort<ι>` are
 Linear: rail evidence must be used exactly once, by `post`, `void` or `escalate(hold, e)`

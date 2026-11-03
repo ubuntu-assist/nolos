@@ -48,7 +48,7 @@ Every type has a **kind**:
   an outcome not tied to a hold) carries **no money**; it only lets the program ask again.
   (`Allowance<C>` returns with M8 and its own ADR; ADR-0024.)
 - **Affine** — may be used **at most once**, and may be dropped unused: `Quote<C1,C2>`
-  (ADR-0025). A quote holds no money, so dropping it loses nothing; using it twice (N0101)
+  (ADR-0025) and `Pin` (ADR-0026). A quote holds no money, so dropping it loses nothing; using it twice (N0101)
   would convert twice at one rate. Its `@copy` fields and `quote.apply` are reads.
 
 - **Handle** — opaque references to host-provided resources, Copy but effect-gated:
@@ -127,7 +127,9 @@ also be written `Enum::Variant`. Methods, fields, the segments of a path after i
 A `Pin` (a session input) must never leak. It has no `Display` and cannot be interpolated
 into a string. It has no equality (`==`, `!=`). It cannot be a record field. It is never
 journaled: an `@audit` entry omits it. Only an operation that declares a `Pin` parameter may
-consume it. A violation is **N0311**.
+consume it. A violation is **N0311**. `Pin` is **affine** (§2): passing one PIN to two
+operations is N0101. So a PIN reaches at most one `Pin`-accepting operation, and it may go
+unused.
 
 ## 3. Amounts and Money
 
