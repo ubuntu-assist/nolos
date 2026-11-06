@@ -1,0 +1,50 @@
+// What the linearity check accepts: affine values may be dropped, `@copy` reads and borrows
+// leave a value alone, shadowing a moved value is fine, and each loop iteration owns its element.
+account fees: Account<XAF>
+
+fn quote_dropped(q: Quote<USD, XAF>, a: Amount<USD, 2>) -> Amount<XAF, 0> {
+  let one = q.apply(a, round = down)
+  let two = q.apply(a, round = up)
+  one + two
+}
+
+fn pin_dropped(pin: Pin) { }
+
+fn pin_used_once(pin: Pin) -> Bool {
+  verify(pin)
+}
+
+fn verify(pin: Pin) -> Bool { true }
+
+fn affine_shadow(q: Quote<USD, XAF>, r: Quote<USD, XAF>) {
+  let x = q
+  let x = r
+}
+
+fn moved_then_shadowed(m: Money<XAF, 0>, n: Money<XAF, 0>) {
+  let x = m
+  fees.credit(x)
+  let x = n
+  fees.credit(x)
+}
+
+fn consumed_on_both_paths(m: Money<XAF, 0>, c: Bool) -> Option<Money<XAF, 0>> {
+  if c {
+    fees.credit(m)
+    None
+  } else {
+    Some(m)
+  }
+}
+
+fn each_element(parts: [(Int, Hold<XAF>)]) {
+  for (n, part) in parts {
+    part.void("not needed")
+  }
+}
+
+fn reads_before_the_move(m: Money<XAF, 0>) -> Amount<XAF, 0> {
+  let a = m.amount
+  fees.credit(m)
+  a
+}

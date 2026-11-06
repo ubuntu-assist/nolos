@@ -1,0 +1,79 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module linearity
+  (account fees (prelude:Account cur:XAF))
+  (fn quote_dropped
+    (params (param q#0 (prelude:Quote cur:USD cur:XAF)) (param a#1 (prelude:Amount cur:USD int:2)))
+    (ret (prelude:Amount cur:XAF int:0))
+    (block
+      (let one#2 (method q#0 apply a#1 (= round round:down)))
+      (let two#3 (method q#0 apply a#1 (= round round:up)))
+      (tail (+ one#2 two#3))))
+  (fn pin_dropped (params (param pin#0 prelude:Pin)) (block))
+  (fn pin_used_once
+    (params (param pin#0 prelude:Pin))
+    (ret prelude:Bool)
+    (block (tail (call linearity::verify pin#0))))
+  (fn verify (params (param pin#0 prelude:Pin)) (ret prelude:Bool) (block (tail bool:true)))
+  (fn affine_shadow
+    (params (param q#0 (prelude:Quote cur:USD cur:XAF)) (param r#1 (prelude:Quote cur:USD cur:XAF)))
+    (block (let x#2 q#0) (let (bind x#3 (shadows x#2)) r#1)))
+  (fn moved_then_shadowed
+    (params (param m#0 (prelude:Money cur:XAF int:0)) (param n#1 (prelude:Money cur:XAF int:0)))
+    (block
+      (let x#2 m#0)
+      (method linearity::fees credit x#2)
+      (let (bind x#3 (shadows x#2)) n#1)
+      (tail (method linearity::fees credit x#3))))
+  (fn consumed_on_both_paths
+    (params (param m#0 (prelude:Money cur:XAF int:0)) (param c#1 prelude:Bool))
+    (ret (prelude:Option (prelude:Money cur:XAF int:0)))
+    (block
+      (tail
+        (if c#1
+          (block (method linearity::fees credit m#0) (tail prelude:None))
+          (block (tail (call prelude:Some m#0)))))))
+  (fn each_element
+    (params (param parts#0 (list (tuple prelude:Int (prelude:Hold cur:XAF)))))
+    (block (for (tuple n#1 part#2) parts#0 (block (tail (method part#2 void (str "not needed")))))))
+  (fn reads_before_the_move
+    (params (param m#0 (prelude:Money cur:XAF int:0)))
+    (ret (prelude:Amount cur:XAF int:0))
+    (block (let a#1 (field m#0 amount)) (method linearity::fees credit m#0) (tail a#1))))
+
+(module linearity
+  (fn quote_dropped
+    (fn(Quote<USD, XAF>, Amount<USD, 2>) -> Amount<XAF, 0>)
+    (q#0 Quote<USD, XAF>)
+    (a#1 Amount<USD, 2>)
+    (one#2 Amount<XAF, 0>)
+    (two#3 Amount<XAF, 0>))
+  (fn pin_dropped (fn(Pin) -> ()) (pin#0 Pin))
+  (fn pin_used_once (fn(Pin) -> Bool) (pin#0 Pin))
+  (fn verify (fn(Pin) -> Bool) (pin#0 Pin))
+  (fn affine_shadow
+    (fn(Quote<USD, XAF>, Quote<USD, XAF>) -> ())
+    (q#0 Quote<USD, XAF>)
+    (r#1 Quote<USD, XAF>)
+    (x#2 Quote<USD, XAF>)
+    (x#3 Quote<USD, XAF>))
+  (fn moved_then_shadowed
+    (fn(Money<XAF, 0>, Money<XAF, 0>) -> ())
+    (m#0 Money<XAF, 0>)
+    (n#1 Money<XAF, 0>)
+    (x#2 Money<XAF, 0>)
+    (x#3 Money<XAF, 0>))
+  (fn consumed_on_both_paths
+    (fn(Money<XAF, 0>, Bool) -> Option<Money<XAF, 0>>)
+    (m#0 Money<XAF, 0>)
+    (c#1 Bool))
+  (fn each_element
+    (fn([∃ι*.(Int, Hold<XAF, ι*>)]) -> ())
+    (parts#0 [∃ι*.(Int, Hold<XAF, ι*>)])
+    (n#1 Int)
+    (part#2 Hold<XAF, ι0>))
+  (fn reads_before_the_move
+    (fn(Money<XAF, 0>) -> Amount<XAF, 0>)
+    (m#0 Money<XAF, 0>)
+    (a#1 Amount<XAF, 0>)))

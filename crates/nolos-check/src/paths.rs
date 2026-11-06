@@ -4,10 +4,17 @@
 //! whether a local was moved but which of its parts were. A [`MovePaths`] gives each place the
 //! body mentions a dense [`PathId`], for use as a [`crate::bitset::BitSet`] index, and knows how
 //! paths nest. `_3` is the parent of `_3.0`, and `_3.Ok.0` of `_3.Ok.0.1`.
+//!
+//! [`MovePaths::expanded`] adds what the MIR does not mention but types imply (ADR-0030): a
+//! path with one part has all its parts, and a switched path has every variant's parts. So a
+//! `_`, or the other fields of a moved record, are paths too. Expansion goes one level from
+//! what the MIR mentions, which keeps it finite for recursive types.
 
 use std::collections::HashMap;
 
+use nolos_hir::{DefKind, Package};
 use nolos_mir::*;
+use nolos_types::{AdtDef, Kind, Ty, TyCtxt, TyId};
 
 use crate::visit::{stmt_places, terminator_places};
 
@@ -27,6 +34,85 @@ struct PathData {
     place: Place,
     parent: Option<PathId>,
     children: Vec<PathId>,
+    /// The type, if expanded and this is a part of its parent. `None` for a view such as
+    /// `hold.expiry`, which is read from the value but is not a part that moves.
+    ty: Option<TyId>,
+}
+
+/// The parts of a value of type `ty`, for each variant if it has variants.
+fn parts_of(package: &Package, tcx: &mut TyCtxt, ty: TyId) -> Vec<(Projection, TyId)> {
+    let variant = |name: &str, i: usize, t: TyId| {
+        let index = u32::try_from(i).unwrap_or(u32::MAX);
+        (Projection::Variant(name.to_owned(), index), t)
+    };
+    match tcx.get(ty).clone() {
+        Ty::Tuple(ts) => ts
+            .into_iter()
+            .enumerate()
+            .map(|(i, t)| (Projection::Tuple(u32::try_from(i).unwrap_or(u32::MAX)), t))
+            .collect(),
+        Ty::Option(t) => vec![variant("Some", 0, t)],
+        Ty::Result(a, b) => vec![variant("Ok", 0, a), variant("Err", 0, b)],
+        Ty::Outcome(t) => {
+            let (reason, probe) = (tcx.intern(Ty::Reason), tcx.intern(Ty::Probe));
+            vec![
+                variant("Committed", 0, t),
+                variant("Aborted", 0, reason),
+                variant("Unknown", 0, probe),
+            ]
+        }
+        Ty::HoldOutcome(h) => {
+            let (r, a, p) = (
+                tcx.intern(Ty::Receipt(h)),
+                tcx.intern(Ty::Abort(h)),
+                tcx.intern(Ty::HoldProbe(h)),
+            );
+            vec![
+                variant("Committed", 0, r),
+                variant("Aborted", 0, a),
+                variant("Unknown", 0, p),
+            ]
+        }
+        Ty::Record(def, args) => {
+            let names: Vec<String> = match &package.defs[def].kind {
+                DefKind::Record { fields, .. } => fields
+                    .iter()
+                    .map(|f| package.text(f.name.symbol).to_owned())
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let tys = match tcx.adt(def) {
+                Some(AdtDef::Record(tys)) => tys.clone(),
+                _ => Vec::new(),
+            };
+            names
+                .into_iter()
+                .zip(tys)
+                .map(|(name, t)| (Projection::Field(name), tcx.subst(t, &args)))
+                .collect()
+        }
+        Ty::Enum(def, args) => {
+            let names: Vec<String> = match &package.defs[def].kind {
+                DefKind::Enum { variants, .. } => variants
+                    .iter()
+                    .map(|&v| package.text(package.defs[v].name.symbol).to_owned())
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let payloads = match tcx.adt(def) {
+                Some(AdtDef::Enum(payloads)) => payloads.clone(),
+                _ => Vec::new(),
+            };
+            let mut out = Vec::new();
+            for (name, payload) in names.iter().zip(payloads) {
+                for (i, t) in payload.into_iter().enumerate() {
+                    out.push(variant(name, i, tcx.subst(t, &args)));
+                }
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// The move paths of one body.
@@ -56,6 +142,59 @@ impl MovePaths {
         out
     }
 
+    /// [`MovePaths::new`] with the paths that types imply, each with its type.
+    pub fn expanded(body: &Body, package: &Package, tcx: &mut TyCtxt) -> Self {
+        let mut out = Self::new(body);
+        let mut switched = Vec::new();
+        for block in body.reachable() {
+            if let TerminatorKind::Switch { place, .. } = &body.blocks[block].terminator.kind {
+                switched.push(place.clone());
+            }
+        }
+        let mut next = 0;
+        while next < out.paths.len() {
+            let id = PathId(u32::try_from(next).unwrap_or(u32::MAX));
+            next += 1;
+            let place = out.paths[id.index()].place.clone();
+            let ty = match out.paths[id.index()].parent {
+                None => Some(body.locals[place.local].ty),
+                Some(_) => out.paths[id.index()].ty,
+            };
+            out.paths[id.index()].ty = ty;
+            let Some(ty) = ty else { continue };
+            let parts = parts_of(package, tcx, ty);
+            let open = !out.paths[id.index()].children.is_empty() || switched.contains(&place);
+            for (step, part_ty) in parts {
+                let child = place.project(step);
+                if !open && out.lookup(&child).is_none() {
+                    continue;
+                }
+                let child = out.intern(&child);
+                out.paths[child.index()].ty = Some(part_ty);
+            }
+        }
+        out
+    }
+
+    /// The type of `path`, in expanded paths; `None` for a view.
+    pub fn ty(&self, path: PathId) -> Option<TyId> {
+        self.paths[path.index()].ty
+    }
+
+    /// The direct parts of `path` that move with it, leaving out views.
+    pub fn parts(&self, path: PathId) -> Vec<PathId> {
+        self.children(path)
+            .iter()
+            .copied()
+            .filter(|&c| self.ty(c).is_some())
+            .collect()
+    }
+
+    /// `path`'s kind; a view is Copy, since it is only read.
+    pub fn kind(&self, path: PathId, tcx: &mut TyCtxt) -> Kind {
+        self.ty(path).map_or(Kind::Copy, |t| tcx.kind(t))
+    }
+
     /// The path of `place`, creating it and its prefixes if new.
     fn intern(&mut self, place: &Place) -> PathId {
         if let Some(&id) = self.ids.get(place) {
@@ -72,12 +211,18 @@ impl MovePaths {
             place: place.clone(),
             parent,
             children: Vec::new(),
+            ty: None,
         });
         self.ids.insert(place.clone(), id);
         if let Some(parent) = parent {
             self.paths[parent.index()].children.push(id);
         }
         id
+    }
+
+    /// The `i`-th path, if there are that many.
+    pub fn nth(&self, i: u32) -> Option<PathId> {
+        ((i as usize) < self.paths.len()).then_some(PathId(i))
     }
 
     /// How many paths there are: the domain of a [`crate::bitset::BitSet`] over them.

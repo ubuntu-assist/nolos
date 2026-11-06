@@ -9,9 +9,8 @@
 | Parser golden | `tests/parser/{ok,err}/` | `insta` | AST / diagnostics; never panics |
 | Prelude | `tests/check/snapshots/prelude.snap` | `insta` | Every prelude member with its receiver mode; a change here needs review, since a wrong signature can weaken G1 (ADR-0028) |
 | Docs examples | `crates/nolos-parser/tests/docs_examples.rs` | `insta` | `12-examples.md` blocks equal `examples/`; negative examples parse and cite registered codes |
-| UI (diagnostics) | `tests/ui/` | `insta` | One file per error code, rendered output |
-| Check | `tests/check/{pass,fail,pending}/` | `insta` | Programs that must compile (HIR and type snapshot) / must be rejected (diagnostics); a file or a package directory per case; `pending/` holds negative tests of later phases; every example except those skipped until M8 (ADR-0026) |
-| MIR | `tests/mir/`, `tests/mir/snapshots/` | `insta` | One snapshot per example and per lowering rule; every passing program builds verified MIR (ADR-0029) |
+| Check | `tests/check/{pass,fail,pending}/` | `insta` | Programs that must compile (HIR and type snapshot) / must be rejected (diagnostics); a file or a package directory per case; each `fail/` case names its codes, so every diagnostic has a test there; `pending/` holds negative tests of later phases; every example except those skipped until M8 (ADR-0026) |
+| MIR | `tests/mir/`, `tests/mir/snapshots/` | `insta` | One snapshot per example and per lowering rule; every passing program builds verified MIR (ADR-0029); invalid programs declare `// expect: N0102 line 14`, and any other diagnostic fails (ADR-0030) |
 | Phases on programs | `crates/nolos-tests/tests/` | `cargo test` | A phase run on compiled programs, e.g. dataflow fixed points; a separate crate so that no phase crate depends on `nolos-driver` |
 | IR | `tests/ir/` | `insta` | Lowering output (`.kir`) + verifier |
 | Codegen golden | `tests/codegen/<target>/` | `insta` | Generated source snapshots |

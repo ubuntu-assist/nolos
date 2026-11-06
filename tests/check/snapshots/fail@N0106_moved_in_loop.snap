@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0106]: linear value `m` moved inside a loop
+  --> fail/N0106_moved_in_loop.nolos:8:5
+  |
+8 |     fees.credit(m)
+  |     ^^^^^^^^^^^^^^ moved here, on every iteration
+  |
+  = help: a value from outside a loop can only be moved once; move it before or after the loop
+
+
+error[N0106]: linear value `hold` moved inside a loop
+   --> fail/N0106_moved_in_loop.nolos:15:23
+   |
+15 |       Committed(r) => escalate(hold, r)
+   |                       ^^^^^^^^^^^^^^^^^ moved here, on every iteration
+   |
+   = help: a value from outside a loop can only be moved once; move it before or after the loop

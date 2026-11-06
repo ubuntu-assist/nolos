@@ -2,7 +2,11 @@
 import fx
 
 fn fees(amt: Amount<XAF, 0>) -> Amount<XAF, 0> {
-  let quote = fx::quote(USD, XAF, valid = 60s, max = 10.00 USD)
+  match fx::quote(USD, XAF, valid = 60s, max = 10.00 USD) {
+    Committed(quote) => ()
+    Aborted(why) => ()
+    Unknown(p) => escalate(p)
+  }
   amt.percent(1%, round = up)
 }
 

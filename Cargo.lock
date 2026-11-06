@@ -374,8 +374,11 @@ name = "nolos-check"
 version = "0.0.0"
 dependencies = [
  "la-arena",
+ "nolos-diagnostics",
+ "nolos-hir",
  "nolos-mir",
  "nolos-span",
+ "nolos-typeck",
  "nolos-types",
 ]
 
@@ -420,6 +423,7 @@ name = "nolos-driver"
 version = "0.0.0"
 dependencies = [
  "insta",
+ "nolos-check",
  "nolos-currency",
  "nolos-diagnostics",
  "nolos-hir",

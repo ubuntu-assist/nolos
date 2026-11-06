@@ -1,0 +1,99 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0102]: linear value `m` of type `Money<XAF, 0>` is dropped
+  --> fail/N0102_dropped.nolos:7:33
+  |
+7 | fn never_used(m: Money<XAF, 0>) { }
+  |               -                 ^^^ dropped at the end of this path
+  |               |                  
+  |               created here
+  |
+  = help: `credit` it, or return it from a `fn`
+
+
+error[N0102]: linear value `m` of type `Money<XAF, 0>` is dropped
+   --> fail/N0102_dropped.nolos:9:31
+   |  
+ 9 |   fn wildcard(m: Money<XAF, 0>) {
+   |               - created here
+   | /-------------------------------^
+10 | |   let _ = m
+11 | | }
+   | \-^ dropped at the end of this path
+   |  
+   = help: `credit` it, or return it from a `fn`
+
+
+error[N0102]: this linear value of type `Money<XAF, 0>` is dropped
+   --> fail/N0102_dropped.nolos:14:3
+   |
+14 |   h.capture()
+   |   ^^^^^^^^^^^ never used on this path
+   |
+   = help: `credit` it, or return it from a `fn`
+
+
+error[N0102]: this linear value of type `Remainder<XAF>` is dropped
+   --> fail/N0102_dropped.nolos:19:19
+   |
+19 |   let (part, _) = split(m, [100 XAF])
+   |                   ^^^^^^^^^^^^^^^^^^^ never used on this path
+   |
+   = help: `credit` it, add it to a part with `into_money()`, or `absorb_into` an account
+
+
+error[N0102]: this linear value of type `Receipt` is dropped
+   --> fail/N0102_dropped.nolos:24:9
+   |
+24 |   match Switch::transfer(hold, to, key) {
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ never used on this path
+   |
+   = path: Committed
+   = help: settle the hold with this evidence, or pass it to `escalate`
+
+
+error[N0102]: `m` of type `Money<XAF, 0>` is moved on some paths only
+   --> fail/N0102_dropped.nolos:31:42
+   |  
+31 |   fn some_paths(m: Money<XAF, 0>, c: Bool) {
+   |                 - created here
+   | /------------------------------------------^
+32 | |   if c { fees.credit(m) }
+33 | | }
+   | \-^ dropped at the end of this path
+   |  
+   = path: if false
+   = help: `credit` it, or return it from a `fn`
+
+
+error[N0102]: linear value `m` of type `Money<XAF, 0>` is dropped
+   --> fail/N0102_dropped.nolos:36:10
+   |
+35 | fn early_return(m: Money<XAF, 0>, c: Bool) {
+   |                 - created here
+36 |   if c { return }
+   |          ^^^^^^ dropped at the end of this path
+   |
+   = path: if true
+   = help: `credit` it, or return it from a `fn`
+
+
+error[N0102]: this linear value of type `Money<XAF, 0>` is dropped
+   --> fail/N0102_dropped.nolos:41:15
+   |
+41 |   fees.credit(p.funds)
+   |               ^^^^^^^ never used on this path
+   |
+   = help: `credit` it, or return it from a `fn`
+
+
+error[N0102]: linear value `r` of type `Receipt` is dropped
+   --> fail/N0102_dropped.nolos:46:21
+   |
+46 |     Committed(r) => escalate(hold)
+   |               -     ^^^^^^^^^^^^^^ dropped at the end of this path
+   |               |      
+   |               created here
+   |
+   = help: settle the hold with this evidence, or pass it to `escalate`

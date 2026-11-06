@@ -1,0 +1,5 @@
+// N0102: commission (Remainder) dropped
+fn settle(funds: Money<XAF,0>, a: Agent, amt: Amount<XAF,0>) {
+  let (to_agent, commission) = split(funds, [amt])
+  a.float.credit(to_agent)
+}

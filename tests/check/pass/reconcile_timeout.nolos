@@ -10,7 +10,7 @@ flow pay(from: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<
     Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
       Committed(r) => hold.post(r)
       Aborted(r) => hold.void(r)
-      Timeout => escalate(hold, p)
+      Timeout => escalate(hold)
     }
   }
   Ok(())

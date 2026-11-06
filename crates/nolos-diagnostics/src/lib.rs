@@ -65,6 +65,16 @@ pub mod codes {
     pub const N0021: Code = Code::new(21);
     /// A match or reconcile arm with nothing after `=>`.
     pub const N0022: Code = Code::new(22);
+    /// A value used after it was moved.
+    pub const N0101: Code = Code::new(101);
+    /// A linear value dropped, or moved on only some paths.
+    pub const N0102: Code = Code::new(102);
+    /// A value used after it was moved into a `defer`.
+    pub const N0104: Code = Code::new(104);
+    /// Shadowing a live linear binding (ADR-0026).
+    pub const N0105: Code = Code::new(105);
+    /// A linear value from outside a loop moved inside it.
+    pub const N0106: Code = Code::new(106);
     /// Rail evidence for a different hold (ADR-0021).
     pub const N0107: Code = Code::new(107);
     /// A hold-bound probe escalated without its hold (ADR-0022).

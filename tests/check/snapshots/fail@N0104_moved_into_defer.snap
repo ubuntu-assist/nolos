@@ -1,0 +1,28 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0104]: `hold` was moved into a defer block
+   --> fail/N0104_moved_into_defer.nolos:15:7
+   |
+ 7 |     Committed(r) => hold.post(r)
+   |                     ------------ moved here
+   .
+15 |       hold.void("too late")
+   |       ^^^^^^^^^^^^^^^^^^^^^ used here, after the move
+   |
+   = help: a `defer` owns what its arms use, and the probe it reconciles; settle the value in the arms, and do not use it elsewhere
+
+
+error[N0104]: `p` was moved into a defer block
+   --> fail/N0104_moved_into_defer.nolos:27:18
+   |  
+24 |       Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+   | /-------------------'
+25 | |       Committed(r) => hold.post(r)
+26 | |       Aborted(a) => hold.void(a)
+27 | |       Timeout => escalate(hold, p)
+   | |                  ^^^^^^^^^^^^^^^^^ used here, after the move
+28 | |     }
+   | \-----' moved here
+   |  
+   = help: a `defer` owns what its arms use, and the probe it reconciles; settle the value in the arms, and do not use it elsewhere

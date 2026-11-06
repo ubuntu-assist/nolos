@@ -65,6 +65,11 @@ pub fn type_text(tcx: &TyCtxt, package: &Package, ty: TyId) -> String {
     display(tcx, package, ty, true)
 }
 
+/// `ty` as a program would write it (`Hold<XAF>`), for diagnostics.
+pub fn user_type_text(tcx: &TyCtxt, package: &Package, ty: TyId) -> String {
+    display(tcx, package, ty, false)
+}
+
 fn cur(c: Cur) -> String {
     match c {
         Cur::Const(code) => code.as_str().to_owned(),

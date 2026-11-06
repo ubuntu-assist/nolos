@@ -1,3 +1,4 @@
+// expect: N0102 line 13
 // `for`: `iter` is moved only when exhausted, so `return` or `?` in the body leaves it live,
 // which is N0102 later (ADR-0023, ADR-0029 decision 5).
 fn void_all(parts: [Hold<XAF>]) {

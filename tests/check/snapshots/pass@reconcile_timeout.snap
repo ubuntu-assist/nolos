@@ -24,7 +24,7 @@ source: crates/nolos-driver/tests/check.rs
             (= until (field hold#4 expiry))
             (arm (variant prelude:Committed r#8) (method hold#4 post r#8))
             (arm (variant prelude:Aborted r#9) (method hold#4 void r#9))
-            (arm (variant prelude:Timeout) (escalate hold#4 p#7)))))
+            (arm (variant prelude:Timeout) (escalate hold#4)))))
       (tail (call prelude:Ok ())))))
 
 (module reconcile_timeout

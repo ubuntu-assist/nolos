@@ -90,6 +90,13 @@ pub fn check(
     }
     let mir = (!diagnostics.iter().any(Diagnostic::is_error))
         .then(|| nolos_mir::build(&resolved.package, &types, &mut tcx));
+    if let Some(mir) = &mir {
+        diagnostics.extend(nolos_check::linearity::check(
+            &resolved.package,
+            mir,
+            &mut tcx,
+        ));
+    }
     Ok(Checked {
         package: resolved.package,
         tcx,

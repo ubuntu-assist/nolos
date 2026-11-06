@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0102]: linear value `commission` of type `Remainder<XAF>` is dropped
+  --> fail/N0102_remainder_dropped.nolos:3:18
+  |
+3 |   let (to_agent, commission) = split(funds, [amt])
+  |                  ^^^^^^^^^^ never used on this path
+  |
+  = help: `credit` it, add it to a part with `into_money()`, or `absorb_into` an account

@@ -11,8 +11,10 @@ workspace = true
 
 [dependencies]
 la-arena = "0.3.1"
+nolos-diagnostics = { version = "0.0.0", path = "../nolos-diagnostics" }
+nolos-hir = { version = "0.0.0", path = "../nolos-hir" }
 nolos-mir = { version = "0.0.0", path = "../nolos-mir" }
+nolos-span = { version = "0.0.0", path = "../nolos-span" }
+nolos-typeck = { version = "0.0.0", path = "../nolos-typeck" }
+nolos-types = { version = "0.0.0", path = "../nolos-types" }
 
-[dev-dependencies]
-nolos-span = { path = "../nolos-span" }
-nolos-types = { path = "../nolos-types" }

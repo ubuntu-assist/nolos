@@ -3,6 +3,12 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, linearity (G1, ADR-0030): `nolos-check` reports N0101, N0102 (with the branch path), N0104,
+  N0105 and N0106 over type-expanded move paths, for linear and affine values. All checked
+  examples pass, and the `Remainder` negative example is N0102. The pending `Pin` test is now a
+  real `fail/` case. N0111 and N0112 remain, so the roadmap box stays unticked. `tests/mir/`
+  programs that are invalid on purpose declare `// expect:` lines. Diagnostics are tested in
+  `tests/check/fail/`, and `tests/ui/` is gone from the docs.
 - G1 fixes (ADR-0030): `@copy` on a non-Copy field is N0318, because it duplicated money, and
   comparing non-Copy values is N0312, because it lost money silently.
 - M3, dataflow framework: `nolos-check` has a generic forward solver over MIR (`Lattice`,

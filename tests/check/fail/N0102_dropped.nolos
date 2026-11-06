@@ -1,0 +1,50 @@
+// N0102: a linear value must be used on every path, with the path in the note (`03` §4).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+account fees: Account<XAF>
+type Payout = { @copy to: Msisdn, funds: Money<XAF, 0>, other: Money<XAF, 0> }
+
+fn never_used(m: Money<XAF, 0>) { }
+
+fn wildcard(m: Money<XAF, 0>) {
+  let _ = m
+}
+
+fn expression_statement(h: Hold<XAF>) {
+  h.capture()
+  ()
+}
+
+fn tuple_part(m: Money<XAF, 0>) {
+  let (part, _) = split(m, [100 XAF])
+  fees.credit(part)
+}
+
+fn payload_ignored(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(_) => hold.void("receipt dropped")
+    Aborted(why) => hold.void(why)
+    Unknown(p) => escalate(hold, p)
+  }
+}
+
+fn some_paths(m: Money<XAF, 0>, c: Bool) {
+  if c { fees.credit(m) }
+}
+
+fn early_return(m: Money<XAF, 0>, c: Bool) {
+  if c { return }
+  fees.credit(m)
+}
+
+fn other_field(p: Payout) {
+  fees.credit(p.funds)
+}
+
+fn evidence(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => escalate(hold)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => escalate(hold, p)
+  }
+}

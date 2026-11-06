@@ -1,0 +1,30 @@
+// N0104: a `defer` owns what its arms use and the probe it reconciles (`01` §6).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn after_defer(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => {
+      defer reconcile(p, every = 30s, until = hold.expiry) {
+        Committed(r) => hold.post(r)
+        Aborted(a) => hold.void(a)
+        Timeout => escalate(hold)
+      }
+      hold.void("too late")
+    }
+  }
+}
+
+fn probe_in_arm(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(a) => hold.void(a)
+      Timeout => escalate(hold, p)
+    }
+  }
+}

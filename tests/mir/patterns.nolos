@@ -1,3 +1,4 @@
+// expect: N0102 line 35
 // `match` is one `Switch` on the top-level variants; nested patterns add tests; a `_` part
 // moves nothing (ADR-0029 decisions 2 and 6).
 type Tier = Low | High(Int) | Pair(Option<Int>, Int)

@@ -1,0 +1,55 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0101]: `m` is used after a move
+  --> fail/N0101_use_after_move.nolos:6:3
+  |
+5 |   fees.credit(m)
+  |   -------------- moved here
+6 |   fees.credit(m)
+  |   ^^^^^^^^^^^^^^ used here, on a path where it was moved
+  |
+  = help: a `Money<XAF, 0>` is used at most once; `@copy` fields are reads, so take what you need before moving it
+
+
+error[N0101]: `m` is used after a move
+   --> fail/N0101_use_after_move.nolos:10:3
+   |
+10 |   m + m
+   |   ^^^^^ used here, on a path where it was moved
+   |
+   = help: a `Money<XAF, 0>` is used at most once; `@copy` fields are reads, so take what you need before moving it
+
+
+error[N0101]: `m` is used after a move
+   --> fail/N0101_use_after_move.nolos:15:3
+   |
+14 |   if c { fees.credit(m) }
+   |          -------------- moved here
+15 |   fees.credit(m)
+   |   ^^^^^^^^^^^^^^ used here, on a path where it was moved
+   |
+   = help: a `Money<XAF, 0>` is used at most once; `@copy` fields are reads, so take what you need before moving it
+
+
+error[N0101]: `m.amount` is used after a move
+   --> fail/N0101_use_after_move.nolos:20:3
+   |
+19 |   fees.credit(m)
+   |   -------------- moved here
+20 |   m.amount
+   |   ^^^^^^^^ used here, on a path where it was moved
+   |
+   = help: a `value` is used at most once; `@copy` fields are reads, so take what you need before moving it
+
+
+error[N0101]: `pair` is used after a move
+   --> fail/N0101_use_after_move.nolos:28:3
+   |
+25 |   let (a, b) = pair
+   |   ----------------- moved here
+   .
+28 |   pair
+   |   ^^^^ used here, on a path where it was moved
+   |
+   = help: a `(Money<XAF, 0>, Money<XAF, 0>)` is used at most once; `@copy` fields are reads, so take what you need before moving it

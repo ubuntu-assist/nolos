@@ -1,0 +1,15 @@
+// N0105: shadowing a live linear binding would silently drop it (ADR-0026).
+account fees: Account<XAF>
+
+fn live(m: Money<XAF, 0>, n: Money<XAF, 0>) {
+  let x = m
+  let x = n
+  fees.credit(x)
+}
+
+fn maybe_live(m: Money<XAF, 0>, n: Money<XAF, 0>, c: Bool) {
+  let x = m
+  if c { fees.credit(x) }
+  let x = n
+  fees.credit(x)
+}

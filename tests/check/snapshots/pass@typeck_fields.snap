@@ -26,10 +26,10 @@ source: crates/nolos-driver/tests/check.rs
       (let to#12 (field p#4 to))
       (let funds#13 (field p#4 funds))
       (let held#14 (field funds#13 amount))
+      (method w#5 credit funds#13)
       (let hold#15 (? (method w#5 reserve amt#6 (= expires duration:1m))))
       (let expiry#16 (field hold#15 expiry))
       (let reserved#17 (field hold#15 amount))
-      (method w#5 credit funds#13)
       (method hold#15 void (str "done"))
       (tail (call prelude:Ok ())))))
 

@@ -34,7 +34,7 @@ use nolos_types::{Cur, HoldName, Scale, Ty, TyCtxt, TyId};
 
 use infer::{Clash, Infer};
 
-pub use print::{print, type_text};
+pub use print::{print, type_text, user_type_text};
 pub use signatures::Signatures;
 
 /// How a field or method access uses its base (for the MIR builder, `03` §3).

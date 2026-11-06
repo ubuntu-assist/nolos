@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+nolos-check = { version = "0.0.0", path = "../nolos-check" }
 nolos-currency = { version = "0.0.0", path = "../nolos-currency" }
 nolos-diagnostics = { version = "0.0.0", path = "../nolos-diagnostics" }
 nolos-hir = { version = "0.0.0", path = "../nolos-hir" }

@@ -1,0 +1,24 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0105]: shadowing live linear binding `x`
+  --> fail/N0105_shadowing.nolos:6:7
+  |
+5 |   let x = m
+  |       - bound here
+6 |   let x = n
+  |       ^ hides a value nobody has used
+  |
+  = help: use or settle the old value first, or choose another name
+
+
+error[N0105]: shadowing live linear binding `x`
+   --> fail/N0105_shadowing.nolos:13:7
+   |
+11 |   let x = m
+   |       - bound here
+12 |   if c { fees.credit(x) }
+13 |   let x = n
+   |       ^ hides a value nobody has used
+   |
+   = help: use or settle the old value first, or choose another name

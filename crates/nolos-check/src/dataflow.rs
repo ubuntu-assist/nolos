@@ -42,8 +42,13 @@ pub enum Edge {
     Next,
     /// A `Branch`, with the condition's value.
     Branch(bool),
-    /// A `Switch` arm, with its variant.
-    Arm(String),
+    /// A `Switch` arm: the switched place and the variant.
+    Arm {
+        /// The place switched on.
+        place: Place,
+        /// The arm's variant.
+        variant: String,
+    },
     /// A `Switch`'s `otherwise`.
     Otherwise,
     /// From a `Defer` into its arms: later, when the runtime has a result.
@@ -65,10 +70,18 @@ pub fn edges(body: &Body, term: &TerminatorKind) -> Vec<(Edge, BlockId)> {
             (Edge::Branch(false), *otherwise),
         ],
         TerminatorKind::Switch {
-            arms, otherwise, ..
+            place,
+            arms,
+            otherwise,
         } => arms
             .iter()
-            .map(|(name, b)| (Edge::Arm(name.clone()), *b))
+            .map(|(name, b)| {
+                let edge = Edge::Arm {
+                    place: place.clone(),
+                    variant: name.clone(),
+                };
+                (edge, *b)
+            })
             .chain(otherwise.iter().map(|b| (Edge::Otherwise, *b)))
             .collect(),
         TerminatorKind::Defer { id, target } => {
@@ -286,7 +299,7 @@ mod tests {
         fn terminator(&self, _: &Body, _: &mut BitSet, _: BlockId) {}
 
         fn edge(&self, _: &Body, state: &mut BitSet, edge: &Edge) {
-            if *edge == Edge::Arm("A".to_owned()) {
+            if matches!(edge, Edge::Arm { variant, .. } if variant == "A") {
                 state.insert(self.bits - 1);
             }
         }

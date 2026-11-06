@@ -197,7 +197,9 @@ with its projections, §3, ADR-0029), `{Unmoved, Moved, MaybeMoved}`. Moving a p
 parts, and a part left unmoved stays live, so "every linear local" below means every path.
 
 Rules:
-- **Use after move** → N0101.
+- **Use after move** → N0101, also after a *maybe*-move, for a whole value after a part of it
+  moved, and for a `@copy` read of a moved value (ADR-0030). A value moved into a `defer` is
+  N0104.
 - At `Return` (and at `StorageDead`), every linear local must be `Moved` → else **N0102**
   ("dropped"). The message names the path that drops it.
 - At a join, `Unmoved ⊔ Moved = MaybeMoved`; `MaybeMoved` at exit → N0102 with
@@ -225,6 +227,12 @@ Rules:
 - **No silent discard (ADR-0024, M-5).** A linear value bound to `_` (in `let _ = e` or any
   `_` sub-pattern) is never `Move`d, and neither is a linear value left as the value of an
   expression statement. Both are dropped at that point → **N0102**.
+
+A value is tracked by its **units**: a tuple or record is its parts, and an enum is one unit
+until a `Switch` arm opens it into that variant's parts. Paths are expanded from types, so a `_`
+or the other fields of a moved record are tracked (ADR-0030). An arm owns its captures and its
+outcome, and nothing else of the flow. Each N0102 names its branch path. N0105 applies to linear
+values only.
 
 Implementation: standard forward may-analysis, worklist algorithm, bitsets per block
 (`nolos-check`: `dataflow`, `paths`, `bitset`). The two "maybe" bits of each path make

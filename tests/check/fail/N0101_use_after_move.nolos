@@ -1,0 +1,29 @@
+// N0101: a linear value is used at most once, on every path (`03` §4, ADR-0030).
+account fees: Account<XAF>
+
+fn twice(m: Money<XAF, 0>) {
+  fees.credit(m)
+  fees.credit(m)
+}
+
+fn same_call(m: Money<XAF, 0>) -> Money<XAF, 0> {
+  m + m
+}
+
+fn maybe_moved(m: Money<XAF, 0>, c: Bool) {
+  if c { fees.credit(m) }
+  fees.credit(m)
+}
+
+fn copy_read_after_move(m: Money<XAF, 0>) -> Amount<XAF, 0> {
+  fees.credit(m)
+  m.amount
+}
+
+fn whole_after_part(m: Money<XAF, 0>, n: Money<XAF, 0>) -> (Money<XAF, 0>, Money<XAF, 0>) {
+  let pair = (m, n)
+  let (a, b) = pair
+  fees.credit(a)
+  fees.credit(b)
+  pair
+}

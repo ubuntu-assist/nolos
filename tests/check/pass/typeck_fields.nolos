@@ -12,10 +12,10 @@ fn fields(m: Merchant, a: Agent, s: Sender, e: Employee, p: Payout, w: Wallet, a
   let to = p.to                    // @copy: a read
   let funds = p.funds              // not @copy, record not Copy: moves `p`
   let held = funds.amount
+  w.credit(funds)
   let hold = w.reserve(amt, expires = 1m)?
   let expiry = hold.expiry
   let reserved = hold.amount
-  w.credit(funds)
   hold.void("done")
   Ok(())
 }

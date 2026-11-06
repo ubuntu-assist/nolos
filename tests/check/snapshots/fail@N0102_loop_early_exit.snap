@@ -1,0 +1,42 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0102]: this linear value of type `[Hold<XAF>]` is dropped
+  --> fail/N0102_loop_early_exit.nolos:5:15
+  |  
+3 | /   for part in parts {
+4 | |     part.void("not needed")
+5 | |     if stop { return }
+  | |               ^^^^^^ dropped at the end of this path
+6 | |   }
+  | \---' created here
+  |  
+  = path: Some → if true
+  = help: the elements not yet visited would be dropped: settle the current element (`void` or `escalate` it) instead of leaving the loop, and do any `?` before the loop
+
+
+error[N0102]: this linear value of type `[Hold<XAF>]` is dropped
+   --> fail/N0102_loop_early_exit.nolos:11:17
+   |  
+10 | /   for part in parts {
+11 | |     let other = w.reserve(a, expires = 1m)?
+   | |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^ dropped at the end of this path
+12 | |     other.void("not needed")
+13 | |     part.void("not needed")
+14 | |   }
+   | \---' created here
+   |  
+   = path: Some → Err
+   = help: the elements not yet visited would be dropped: settle the current element (`void` or `escalate` it) instead of leaving the loop, and do any `?` before the loop
+
+
+error[N0102]: linear value `part` of type `Hold<XAF>` is dropped
+   --> fail/N0102_loop_early_exit.nolos:11:17
+   |
+10 |   for part in parts {
+   |       ---- created here
+11 |     let other = w.reserve(a, expires = 1m)?
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^ dropped at the end of this path
+   |
+   = path: Err
+   = help: `post`, `void` or `escalate` it on every path

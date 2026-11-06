@@ -1,0 +1,12 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0101]: `q` is used after a move
+  --> fail/N0101_quote_used_twice.nolos:6:3
+  |
+5 |   take(q)
+  |   ------- moved here
+6 |   take(q)
+  |   ^^^^^^^ used here, on a path where it was moved
+  |
+  = help: a `Quote<USD, XAF>` is used at most once; `@copy` fields are reads, so take what you need before moving it

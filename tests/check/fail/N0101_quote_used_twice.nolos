@@ -1,0 +1,7 @@
+// N0101: a quote is affine, so one quote converts at most once (ADR-0025).
+fn take(q: Quote<USD, XAF>) { }
+
+fn twice(q: Quote<USD, XAF>) {
+  take(q)
+  take(q)
+}

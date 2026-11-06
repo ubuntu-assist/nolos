@@ -254,6 +254,18 @@ fn session_bodies_are_checked_once_m5_starts() {
     );
 }
 
+/// The negative example of `docs/12-examples.md` is rejected as it is written there.
+#[test]
+fn the_remainder_example_is_the_documented_one() {
+    let doc = fs::read_to_string(root().join("docs/12-examples.md")).unwrap();
+    let case =
+        fs::read_to_string(root().join("tests/check/fail/N0102_remainder_dropped.nolos")).unwrap();
+    assert!(
+        doc.contains(&case),
+        "the case differs from docs/12-examples.md"
+    );
+}
+
 /// Every member of the prelude with its receiver mode (ADR-0028 decision 7): a wrong
 /// signature could weaken G1, so any change to this table must be reviewed.
 #[test]
@@ -296,7 +308,14 @@ fn test_prelude_is_checked_once_m4_starts() {
 fn pending_cases_fail_once_their_phase_exists() {
     let base = root().join("tests/check");
     let m3 = roadmap_section("M3");
-    for case in cases(&base.join("pending")) {
+    // Git keeps no empty folder, so `pending/` exists only while something is pending.
+    let pending = base.join("pending");
+    let pending = if pending.is_dir() {
+        cases(&pending)
+    } else {
+        Vec::new()
+    };
+    for case in pending {
         let name = case_name(&case);
         let run = run(&case, &base, &[]);
         let codes = codes_in(&name);

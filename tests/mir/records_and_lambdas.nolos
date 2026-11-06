@@ -1,3 +1,4 @@
+// expect: N0102 line 9
 // A non-`@copy` field of a non-Copy record moves the whole record (ADR-0027 decision 10), and
 // a lambda is a sub-CFG with captures (ADR-0029 decision 8).
 type Payout = { @copy to: Msisdn, funds: Money<XAF, 0>, other: Money<XAF, 0> }

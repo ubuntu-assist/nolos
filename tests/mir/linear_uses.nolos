@@ -1,3 +1,5 @@
+// expect: N0102 line 11
+// expect: N0102 line 15
 // How linear values are used: `move` into calls, `read` for `@copy` fields and borrows, and
 // what a discarded value looks like (ADR-0024 M-5, ADR-0029 decisions 1-3).
 import rails::mojaloop

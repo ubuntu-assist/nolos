@@ -121,5 +121,6 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 1. Pick the next free number in the right range.
 2. Add a row above and a long-form file `docs/diagnostics/N####.md` (why, bad example,
    fixed example).
-3. Add `tests/ui/N####.nolos` with a snapshot of the rendered diagnostic.
+3. Add `tests/check/fail/N####_name.nolos` (a file, or a directory for a package). The harness
+   checks that the code in the name is reported, and snapshots the rendered diagnostics.
 4. Never reuse or renumber a code.

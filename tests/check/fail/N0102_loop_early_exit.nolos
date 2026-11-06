@@ -1,0 +1,16 @@
+// N0102: leaving a loop over holds early drops the parts not yet visited (ADR-0023).
+fn returns(parts: [Hold<XAF>], stop: Bool) {
+  for part in parts {
+    part.void("not needed")
+    if stop { return }
+  }
+}
+
+fn tries(parts: [Hold<XAF>], w: Wallet, a: Amount<XAF, 0>) -> Result<(), Insufficient> {
+  for part in parts {
+    let other = w.reserve(a, expires = 1m)?
+    other.void("not needed")
+    part.void("not needed")
+  }
+  Ok(())
+}
