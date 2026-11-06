@@ -127,7 +127,7 @@ fn a_loop_body_reaches_its_header_through_the_back_edge() {
 fn a_defer_arm_sees_definitions_from_before_the_defer() {
     let checked = compile(
         "t",
-        "fn f(p: Probe, h: Hold<XAF>, c: Bool) {\n  let n = 1\n  defer reconcile(p, every = 1s, until = h.expiry) {\n    Committed(r) => escalate(h)\n    Aborted(why) => escalate(h)\n    Timeout => escalate(h)\n  }\n}\n"
+        "import rails::mojaloop\nrail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }\nfn f(h: Hold<XAF>, to: Msisdn, key: IdemKey) {\n  let n = 1\n  match Switch::transfer(h, to, key) {\n    Committed(r) => h.post(r)\n    Aborted(why) => h.void(why)\n    Unknown(p) => defer reconcile(p, every = 1s, until = h.expiry) {\n      Committed(r) => h.post(r)\n      Aborted(a) => h.void(a)\n      Timeout => escalate(h)\n    }\n  }\n}\n"
             .to_owned(),
     );
     let errors: Vec<_> = checked
