@@ -47,7 +47,8 @@ crates/
 ├── nolos-driver        orchestrates the pipeline; salsa database (from M5)
 ├── nolos-fmt           formatter
 ├── nolos-lsp           language server
-└── nolos-cli           `nolos` binary
+├── nolos-cli           `nolos` binary
+└── nolos-tests         tests of a phase on compiled programs; no phase crate depends on the driver
 ```
 
 ## 3. Core data structures

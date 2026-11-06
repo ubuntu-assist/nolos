@@ -1,0 +1,17 @@
+[package]
+name = "nolos-tests"
+description = "Tests that need compiled programs and a later phase, so no phase crate depends on the driver."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+nolos-check = { path = "../nolos-check" }
+nolos-currency = { path = "../nolos-currency" }
+nolos-driver = { path = "../nolos-driver" }
+nolos-mir = { path = "../nolos-mir" }
+nolos-span = { path = "../nolos-span" }

@@ -1,0 +1,9 @@
+// N0317's advice works: a `@copy` field bound to a local first is a Copy capture.
+type Employee = { salary: Amount<XAF, 0> }
+
+fn fees(staff: [Employee], hold: Hold<XAF>) -> [Amount<XAF, 0>] {
+  let a = hold.amount
+  let total = staff.map(e -> e.salary + a)
+  hold.void("priced only")
+  total
+}

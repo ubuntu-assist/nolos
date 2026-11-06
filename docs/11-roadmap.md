@@ -46,7 +46,7 @@ sensible diagnostics and a full module.
       signatures (ADR-0027)
 - [x] Prelude member signatures in the embedded `prelude.sig.nolos` (ADR-0028, N0910)
 - [x] MIR/CFG builder (ADR-0029); N0316 and N0317
-- [ ] Dataflow framework in `nolos-check`
+- [x] Dataflow framework in `nolos-check`, over move paths (ADR-0029)
 - [ ] **Linearity (G1)**: N0101, N0102 (incl. early exit from loops over holds), N0104, N0105
       (from `Local::shadows`, ADR-0026), N0106, N0111, N0112 (ADR-0023)
 - [ ] **Exhaustiveness (G2)**: N0201–N0206

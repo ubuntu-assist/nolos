@@ -358,8 +358,9 @@ impl<'p> Checker<'p> {
                 span,
                 format!("a lambda cannot capture `{name}`, which has non-Copy type `{shown}`"),
                 "captured here",
-                "a function is Copy, so it could use a captured value any number of times; pass \
-                 the value in, or use a `for` loop"
+                "a function is Copy, so it could use a captured value any number of times; to \
+                 use a `@copy` field, bind it to a local before the lambda (e.g. `let a = \
+                 hold.amount`); otherwise use a `for` loop"
                     .to_owned(),
             );
         }

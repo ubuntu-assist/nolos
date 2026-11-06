@@ -372,6 +372,12 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "nolos-check"
 version = "0.0.0"
+dependencies = [
+ "la-arena",
+ "nolos-mir",
+ "nolos-span",
+ "nolos-types",
+]
 
 [[package]]
 name = "nolos-cli"
@@ -519,6 +525,17 @@ version = "0.0.0"
 dependencies = [
  "insta",
  "la-arena",
+ "nolos-span",
+]
+
+[[package]]
+name = "nolos-tests"
+version = "0.0.0"
+dependencies = [
+ "nolos-check",
+ "nolos-currency",
+ "nolos-driver",
+ "nolos-mir",
  "nolos-span",
 ]
 

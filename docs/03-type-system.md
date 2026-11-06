@@ -192,8 +192,9 @@ where it happens; the `Use` statement is for a use with no value.
 
 ## 4. Linearity check (G1)
 
-Data-flow analysis over the CFG. State per program point: for each linear local,
-`{Unmoved, Moved, MaybeMoved}`.
+Data-flow analysis over the CFG. State per program point: for each **move path** (a place
+with its projections, §3, ADR-0029), `{Unmoved, Moved, MaybeMoved}`. Moving a path moves its
+parts, and a part left unmoved stays live, so "every linear local" below means every path.
 
 Rules:
 - **Use after move** → N0101.
@@ -225,7 +226,14 @@ Rules:
   `_` sub-pattern) is never `Move`d, and neither is a linear value left as the value of an
   expression statement. Both are dropped at that point → **N0102**.
 
-Implementation: standard forward may-analysis, worklist algorithm, bitsets per block.
+Implementation: standard forward may-analysis, worklist algorithm, bitsets per block
+(`nolos-check`: `dataflow`, `paths`, `bitset`). The two "maybe" bits of each path make
+`Unmoved ⊔ Moved = MaybeMoved`. The solver gives each analysis the edge control takes:
+
+- a `Switch` arm, so a variant part exists only on its own arm;
+- `DeferContinue`, where a `defer` moves its captures, and `DeferEntry`, where its arms start
+  from the state at the defer site;
+- lambdas are separate roots, since they capture only Copy values (N0317).
 
 ## 5. Typestate check (G3)
 

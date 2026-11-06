@@ -7,7 +7,7 @@ error[N0317]: a lambda cannot capture `m`, which has non-Copy type `Money<XAF, 0
 6 |   let linear = staff.map(e -> m)
   |                               ^ captured here
   |
-  = help: a function is Copy, so it could use a captured value any number of times; pass the value in, or use a `for` loop
+  = help: a function is Copy, so it could use a captured value any number of times; to use a `@copy` field, bind it to a local before the lambda (e.g. `let a = hold.amount`); otherwise use a `for` loop
 
 
 error[N0317]: a lambda cannot capture `q`, which has non-Copy type `Quote<XAF, USD>`
@@ -16,7 +16,7 @@ error[N0317]: a lambda cannot capture `q`, which has non-Copy type `Quote<XAF, U
 7 |   let affine = staff.map(e -> q)
   |                               ^ captured here
   |
-  = help: a function is Copy, so it could use a captured value any number of times; pass the value in, or use a `for` loop
+  = help: a function is Copy, so it could use a captured value any number of times; to use a `@copy` field, bind it to a local before the lambda (e.g. `let a = hold.amount`); otherwise use a `for` loop
 
 
 error[N0317]: a lambda cannot capture `h`, which has non-Copy type `Hold<XAF>`
@@ -25,7 +25,7 @@ error[N0317]: a lambda cannot capture `h`, which has non-Copy type `Hold<XAF>`
 8 |   let field = staff.map(e -> h.amount)
   |                              ^ captured here
   |
-  = help: a function is Copy, so it could use a captured value any number of times; pass the value in, or use a `for` loop
+  = help: a function is Copy, so it could use a captured value any number of times; to use a `@copy` field, bind it to a local before the lambda (e.g. `let a = hold.amount`); otherwise use a `for` loop
 
 
 error[N0317]: a lambda cannot capture `n`, which has non-Copy type `Money<XAF, 0>`
@@ -34,4 +34,4 @@ error[N0317]: a lambda cannot capture `n`, which has non-Copy type `Money<XAF, 0
 9 |   let nested = staff.map(e -> [e].map(f -> n))
   |                                            ^ captured here
   |
-  = help: a function is Copy, so it could use a captured value any number of times; pass the value in, or use a `for` loop
+  = help: a function is Copy, so it could use a captured value any number of times; to use a `@copy` field, bind it to a local before the lambda (e.g. `let a = hold.amount`); otherwise use a `for` loop

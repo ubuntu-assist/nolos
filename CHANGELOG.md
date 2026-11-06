@@ -3,6 +3,13 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, dataflow framework: `nolos-check` has a generic forward solver over MIR (`Lattice`,
+  `Analysis`, worklist in reverse postorder, per-block `BitSet` state). States are indexed by
+  `MovePaths`, the tree of places with their projections (ADR-0029). Edges carry their meaning
+  (`Switch` arms, `defer` continue and entry), and lambdas are extra roots. A reaching-definitions
+  analysis tests it, and every corpus program is checked to reach a true fixed point, in the
+  new `crates/nolos-tests`, so no phase crate depends on the driver.
+- N0317's help now suggests binding a `@copy` field to a local before the lambda.
 - M3, MIR (ADR-0029): `nolos-mir` lowers typed HIR to a CFG with explicit places and
   projections, `move`/`copy`/`read` operands, `Switch` for `match`, `?` and `Outcome`, `Call`
   and `Defer` terminators, sub-CFGs for `defer` arms and lambdas, a verifier and a debug

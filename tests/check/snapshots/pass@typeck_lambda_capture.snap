@@ -1,0 +1,24 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module typeck_lambda_capture
+  (record Employee (field salary (prelude:Amount cur:XAF int:0)))
+  (fn fees
+    (params
+      (param staff#0 (list typeck_lambda_capture::Employee))
+      (param hold#1 (prelude:Hold cur:XAF)))
+    (ret (list (prelude:Amount cur:XAF int:0)))
+    (block
+      (let a#2 (field hold#1 amount))
+      (let total#4 (method staff#0 map (lambda e#3 (+ (field e#3 salary) a#2))))
+      (method hold#1 void (str "priced only"))
+      (tail total#4))))
+
+(module typeck_lambda_capture
+  (fn fees
+    (fn([Employee], Hold<XAF, ι0>) -> [Amount<XAF, 0>])
+    (staff#0 [Employee])
+    (hold#1 Hold<XAF, ι0>)
+    (a#2 Amount<XAF, 0>)
+    (e#3 Employee)
+    (total#4 [Amount<XAF, 0>])))
