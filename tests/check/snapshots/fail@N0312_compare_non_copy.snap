@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0312]: `==` is not defined for non-Copy `Payout`
+  --> fail/N0312_compare_non_copy.nolos:5:3
+  |
+5 |   a == b
+  |   ^^^^^^ would consume its operands
+  |
+  = help: operands of a comparison are consumed, so a non-Copy value would be lost; compare its `@copy` fields instead
+
+
+error[N0312]: `!=` is not defined for non-Copy `Quote<USD, XAF>`
+  --> fail/N0312_compare_non_copy.nolos:9:3
+  |
+9 |   q != r
+  |   ^^^^^^ would consume its operands
+  |
+  = help: operands of a comparison are consumed, so a non-Copy value would be lost; compare its `@copy` fields instead

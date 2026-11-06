@@ -1,0 +1,11 @@
+// N0312: a comparison consumes its operands, so a non-Copy value would be lost (ADR-0030).
+type Payout = { funds: Money<XAF, 0> }
+
+fn lost(a: Payout, b: Payout) -> Bool {
+  a == b
+}
+
+fn quotes(q: Quote<USD, XAF>, r: Quote<USD, XAF>) -> Bool {
+  q != r
+}
+

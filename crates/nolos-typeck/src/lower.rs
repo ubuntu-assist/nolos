@@ -72,6 +72,12 @@ impl Checker<'_> {
                 _ => {}
             }
         }
+        // After all definitions: a field's kind can depend on a later type.
+        for &id in &defs {
+            if let DefKind::Record { generics, fields } = &self.p.defs[id].kind {
+                self.copy_fields(generics, fields);
+            }
+        }
         for id in defs {
             match &self.p.defs[id].kind {
                 DefKind::Flow(sig) | DefKind::Fn(sig) => {
@@ -157,6 +163,30 @@ impl Checker<'_> {
                     self.out.items.insert(id, f);
                 }
                 _ => {}
+            }
+        }
+    }
+
+    /// N0318 for `@copy` on a field whose type is not Copy: reading it would duplicate the
+    /// value without moving anything. A generic parameter could be linear, so it counts.
+    fn copy_fields(&mut self, generics: &[DefId], fields: &[nolos_hir::Field]) {
+        for f in fields {
+            if !f.annotations.iter().any(|a| self.p.text(*a) == "copy") {
+                continue;
+            }
+            let ty = self.lower(f.ty, Holds::Var, generics, &mut Vec::new());
+            if self.tcx.kind(ty) != nolos_types::Kind::Copy {
+                let shown = self.show(ty);
+                let name = self.p.text(f.name.symbol).to_owned();
+                self.error(
+                    codes::N0318,
+                    f.name.span,
+                    format!("`@copy` on field `{name}` of non-Copy type `{shown}`"),
+                    "not a Copy type",
+                    "`@copy` fields are read without moving the record, so a non-Copy value would \
+                     be duplicated; remove `@copy`, and reading the field moves the record"
+                        .to_owned(),
+                );
             }
         }
     }

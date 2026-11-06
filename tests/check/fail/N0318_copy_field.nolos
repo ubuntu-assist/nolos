@@ -1,0 +1,6 @@
+// N0318: `@copy` on a non-Copy field would duplicate the value on every read (ADR-0030).
+type Payout = { @copy funds: Money<XAF, 0>, @copy to: Msisdn }
+type Holder = { @copy quote: Quote<USD, XAF> }
+type Generic<T> = { @copy value: T }
+type Forward = { @copy later: Later }
+type Later = { funds: Money<XAF, 0> }

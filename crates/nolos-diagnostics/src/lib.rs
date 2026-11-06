@@ -107,6 +107,8 @@ pub mod codes {
     pub const N0316: Code = Code::new(316);
     /// A lambda capturing a linear or affine value (ADR-0029).
     pub const N0317: Code = Code::new(317);
+    /// `@copy` on a field of a non-Copy type (ADR-0030).
+    pub const N0318: Code = Code::new(318);
     /// `assert` outside a `@test` function.
     pub const N0702: Code = Code::new(702);
     /// Adapter hold operation returning a plain `Outcome` (ADR-0022).

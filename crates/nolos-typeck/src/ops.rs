@@ -4,7 +4,7 @@ use nolos_diagnostics::codes;
 use nolos_hir::{ExprId, ExprKind};
 use nolos_span::Span;
 use nolos_syntax::ast::{BinOp, LitKind, UnOp};
-use nolos_types::{Ty, TyId};
+use nolos_types::{Kind, Ty, TyId};
 
 use crate::expr::Bx;
 use crate::Checker;
@@ -44,6 +44,18 @@ impl<'p> Checker<'p> {
                         "`Money` cannot be compared".to_owned(),
                         "compares funds",
                         "compare quantities instead: `m.amount` is a `@copy` read (ADR-0027)"
+                            .to_owned(),
+                    );
+                } else if self.compares_non_copy(l) || self.compares_non_copy(r) {
+                    let shown = if self.compares_non_copy(l) { l } else { r };
+                    let shown = self.show(shown);
+                    self.error(
+                        codes::N0312,
+                        span,
+                        format!("`{}` is not defined for non-Copy `{shown}`", op.as_str()),
+                        "would consume its operands",
+                        "operands of a comparison are consumed, so a non-Copy value would be lost; \
+                         compare its `@copy` fields instead"
                             .to_owned(),
                     );
                 } else if let Some(at) = bare_at {
@@ -159,6 +171,10 @@ impl<'p> Checker<'p> {
                 self.error_ty()
             }
         }
+    }
+
+    fn compares_non_copy(&mut self, t: TyId) -> bool {
+        !matches!(self.tcx.get(t), Ty::Infer(_)) && self.tcx.kind(t) != Kind::Copy
     }
 
     /// The span of the bare number, if one side is an `Amount` and the other a number.

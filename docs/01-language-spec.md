@@ -248,7 +248,10 @@ currency's default scale, so `reserve`, `hold_funds` and `R::expect` take an
   - `GsmaMM_v1_2`: `debit` (a `Collection`) and `credit` (a `Hold`);
   - `Mojaloop_FSPIOP_v1_1`: `transfer` (a `Hold`);
   - `Aggregator_Generic`: no operations yet.
-- **Records.** Reading a field of a Copy record, or an `@copy` field, is a read. Any other
+- **Comparisons** need Copy operands (N0312), because a comparison consumes them. Compare
+  `@copy` fields instead.
+- **Records.** `@copy` is allowed only on a field of a Copy type (**N0318**). Reading a field of a
+  Copy record, or an `@copy` field, is a read. Any other
   field of a non-Copy record moves the whole record: there are no partial moves.
 - **The test prelude** (`simulate`, `ledger`, fixtures) is not type-checked until M4. Each
   `@test` fn that uses it gets the note N0006.

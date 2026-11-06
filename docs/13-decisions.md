@@ -1459,6 +1459,37 @@ strengthen G1 and G2.
 - `tests/mir/` holds MIR snapshots, next to one per example.
 - New codes: N0316 and N0317.
 
+## ADR-0030 — Linearity: closing G1 holes, type-driven move paths, use rules
+**Status:** Accepted
+**Context:** Checking the linearity prompt against the spec found two programs that defeat G1
+whatever the linearity check does, and gaps in the framework and the rules.
+
+**Decision:**
+1. **`@copy` on a non-Copy field is N0318.** A `@copy` read moves nothing, so `@copy funds:
+   Money<XAF, 0>` duplicated money. A generic parameter counts as non-Copy.
+2. **Comparing non-Copy values is N0312.** A comparison consumes its operands, so `a == b` on
+   two records holding money lost the money with no N0102.
+3. **Move paths are expanded from types.** A path with any part has all its parts, and a
+   switched path has every variant's parts, so a part the MIR never mentions (a `_`, the other
+   fields of a moved record) is tracked. `nolos-check` depends on `nolos-types` and `nolos-hir`.
+4. **`Edge::Arm` carries the switched place**, so an analysis can open a value on its arm.
+5. **Use rules:**
+   - a use after a maybe-move is N0101;
+   - using a whole value after moving a part of it is N0101;
+   - an `@copy` read of a moved value is N0101;
+   - affine values are exempt from N0105, as from the drop checks.
+6. **Tests:** diagnostics are tested in `tests/check/fail/`; `tests/ui/` is dropped from `09`,
+   `10` and `/add-diagnostic`. Invalid programs in `tests/mir/` declare their exact expected
+   diagnostics in a header comment, and the harness fails on any other.
+7. **N0111 and N0112** come in a later change, so the roadmap's linearity box stays unticked.
+
+**Guarantees affected:** G1 strengthened. No check is weakened.
+
+**Consequences:**
+- New code: N0318.
+- Programs that only type-checked are corrected where they break a linearity rule, such as
+  `tests/check/pass/reconcile_timeout.nolos`.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

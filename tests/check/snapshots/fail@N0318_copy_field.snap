@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0318]: `@copy` on field `funds` of non-Copy type `Money<XAF, 0>`
+  --> fail/N0318_copy_field.nolos:2:23
+  |
+2 | type Payout = { @copy funds: Money<XAF, 0>, @copy to: Msisdn }
+  |                       ^^^^^ not a Copy type
+  |
+  = help: `@copy` fields are read without moving the record, so a non-Copy value would be duplicated; remove `@copy`, and reading the field moves the record
+
+
+error[N0318]: `@copy` on field `quote` of non-Copy type `Quote<USD, XAF>`
+  --> fail/N0318_copy_field.nolos:3:23
+  |
+3 | type Holder = { @copy quote: Quote<USD, XAF> }
+  |                       ^^^^^ not a Copy type
+  |
+  = help: `@copy` fields are read without moving the record, so a non-Copy value would be duplicated; remove `@copy`, and reading the field moves the record
+
+
+error[N0318]: `@copy` on field `value` of non-Copy type `T0`
+  --> fail/N0318_copy_field.nolos:4:27
+  |
+4 | type Generic<T> = { @copy value: T }
+  |                           ^^^^^ not a Copy type
+  |
+  = help: `@copy` fields are read without moving the record, so a non-Copy value would be duplicated; remove `@copy`, and reading the field moves the record
+
+
+error[N0318]: `@copy` on field `later` of non-Copy type `Later`
+  --> fail/N0318_copy_field.nolos:5:24
+  |
+5 | type Forward = { @copy later: Later }
+  |                        ^^^^^ not a Copy type
+  |
+  = help: `@copy` fields are read without moving the record, so a non-Copy value would be duplicated; remove `@copy`, and reading the field moves the record

@@ -3,6 +3,8 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- G1 fixes (ADR-0030): `@copy` on a non-Copy field is N0318, because it duplicated money, and
+  comparing non-Copy values is N0312, because it lost money silently.
 - M3, dataflow framework: `nolos-check` has a generic forward solver over MIR (`Lattice`,
   `Analysis`, worklist in reverse postorder, per-block `BitSet` state). States are indexed by
   `MovePaths`, the tree of places with their projections (ADR-0029). Edges carry their meaning

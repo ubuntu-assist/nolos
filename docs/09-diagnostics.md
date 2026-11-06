@@ -91,6 +91,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0315 | the type of `{e}` cannot be inferred; annotate it (ADR-0027; also an argument of unknown type at a union parameter, ADR-0028) | typeck |
 | N0316 | {`return`, `?`} cannot be used inside a `defer reconcile` arm (ADR-0029) | typeck |
 | N0317 | a lambda cannot capture `{x}`, which has non-Copy type `{ty}` (ADR-0029) | typeck |
+| N0318 | `@copy` on field `{f}` of non-Copy type `{ty}` (ADR-0030) | typeck |
 | N0401 | `IdemKey::new()` is only allowed in tests | idempotency |
 | N0402 | idempotency key `{k}` used for two rail calls on one path | idempotency |
 | N0403 | rail call requires an idempotency key | idempotency |
