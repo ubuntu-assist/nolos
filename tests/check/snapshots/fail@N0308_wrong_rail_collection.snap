@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0308]: collection `hold` belongs to rail `Orange_Money`, not `MTN_MoMo`
+  --> fail/N0308_wrong_rail_collection.nolos:9:25
+  |
+9 |   match MTN_MoMo::debit(hold, c.msisdn, key) {
+  |                         ^^^^ expected on another rail
+  |
+  = help: a collection is debited through the binding that created it: call `Orange_Money::debit`, or create it with `MTN_MoMo::expect` (ADR-0023)

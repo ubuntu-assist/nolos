@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0310]: `Receipt` is rail evidence and cannot be constructed or converted
+  --> fail/N0310_forged_evidence.nolos:9:31
+  |
+9 |     Aborted(why) => hold.post(Receipt())
+  |                               ^^^^^^^ forged or converted evidence
+  |
+  = help: only rail operations and `p.status()` produce receipts, aborts, probes and hold-bound outcomes; match the rail's outcome instead (ADR-0023)
+
+
+error[N0310]: `Probe` is rail evidence and cannot be constructed or converted
+   --> fail/N0310_forged_evidence.nolos:11:32
+   |
+11 |       let plain: Outcome<()> = Unknown(p)
+   |                                ^^^^^^^^^^ forged or converted evidence
+   |
+   = help: only rail operations and `p.status()` produce receipts, aborts, probes and hold-bound outcomes; match the rail's outcome instead (ADR-0023)

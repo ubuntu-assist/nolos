@@ -1,0 +1,15 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module typeck_plain_outcomes
+  (fn lookup
+    (params (param found#0 prelude:Bool) (param why#1 prelude:Reason))
+    (ret (prelude:Outcome prelude:Int))
+    (block
+      (tail
+        (if found#0
+          (block (tail (call prelude:Committed int:42)))
+          (block (tail (call prelude:Aborted why#1))))))))
+
+(module typeck_plain_outcomes
+  (fn lookup (fn(Bool, Reason) -> Outcome<Int>) (found#0 Bool) (why#1 Reason)))

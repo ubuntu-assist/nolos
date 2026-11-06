@@ -1,0 +1,16 @@
+// N0310: rail evidence has no constructors and never converts (ADR-0023).
+import rails::gsma
+rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
+
+flow forge(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 1m)?
+  match MTN_MoMo::credit(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.post(Receipt())
+    Unknown(p) => {
+      let plain: Outcome<()> = Unknown(p)
+      escalate(hold, p)
+    }
+  }
+  Ok(())
+}

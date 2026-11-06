@@ -388,6 +388,17 @@ impl Resolver<'_> {
         if self.currencies.lookup(&text).is_some() {
             return Some(Res::Currency(head.symbol));
         }
+        // Rail evidence has no constructors: resolve it here, and the type checker reports
+        // N0310 rather than an unknown name (ADR-0023).
+        if let Some(
+            t @ (PreludeType::Receipt
+            | PreludeType::Abort
+            | PreludeType::Probe
+            | PreludeType::Outcome),
+        ) = PreludeType::from_name(&text)
+        {
+            return Some(Res::PreludeType(t));
+        }
         if multi {
             let scope = &self.scopes[cx.m.index()];
             if let Some(b) = scope.types.get(&head.symbol) {

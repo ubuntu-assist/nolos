@@ -1,0 +1,16 @@
+// N0307: a rail's collection account has no money operations, and is not a `Wallet` or
+// `Account` (`01` §11).
+import rails::gsma
+rail Orange_Money : GsmaMM_v1_2 { idempotency = reject }
+
+fn pay(w: Wallet, m: Money<XAF, 0>) { w.credit(m) }
+
+fn skim(m: Money<XAF, 0>) -> Result<(), Insufficient> {
+  let taken = Orange_Money::collection.reserve(5000 XAF, expires = 1m)?
+  Orange_Money::collection.credit(m)
+  Ok(())
+}
+
+fn launder(m: Money<XAF, 0>) {
+  pay(Orange_Money::collection, m)
+}

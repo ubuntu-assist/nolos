@@ -177,6 +177,31 @@ impl<'p> Checker<'p> {
                 self.bind_args(bx, "len", span, args, &[]);
                 self.intern(Ty::Int)
             }
+            (Ty::Handle(Handle::CollectionAccount), _) => {
+                let account = match &bx.b.exprs[receiver].kind {
+                    nolos_hir::ExprKind::Path {
+                        res: nolos_hir::Res::Def(rail),
+                        ..
+                    } => format!(
+                        "{}::collection",
+                        self.p.text(self.p.defs[*rail].name.symbol)
+                    ),
+                    _ => "a rail's collection".to_owned(),
+                };
+                self.error(
+                    nolos_diagnostics::codes::N0307,
+                    method.span,
+                    format!("`{name}` is not available on collection account `{account}`"),
+                    "not a money operation of a collection account",
+                    "money enters a collection account only as deposits for `R::expect`, and \
+                     leaves by `post` or settlement outside flows (`01` §11)"
+                        .to_owned(),
+                );
+                for a in args {
+                    self.infer(bx, a.value, None);
+                }
+                return self.error_ty();
+            }
             _ => {
                 let on = format!("`{}`", self.show(r));
                 self.no_member(method.span, &name, &on);

@@ -82,7 +82,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0306 | money × money is not defined | typeck |
 | N0307 | `{op}` is not available on collection account `{rail}::collection` | typeck |
 | N0308 | collection `{x}` belongs to rail `{r1}`, not `{r2}` | typeck |
-| N0309 | flow `{f}` cannot take or return linear type `{ty}`; flows return `Result<T, Reason>` | typeck |
+| N0309 | flow `{f}` cannot take or return non-Copy type `{ty}`; flows return `Result<T, Reason>` | typeck |
 | N0310 | `{ty}` is rail evidence and cannot be constructed or converted | typeck |
 | N0311 | `Pin` is secret: it cannot be {interpolated, compared, stored in a record, journaled} (ADR-0026) | typeck |
 | N0312 | mismatched types: expected `{a}`, found `{b}` (ADR-0027) | typeck |

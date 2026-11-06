@@ -39,11 +39,11 @@ sensible diagnostics and a full module.
 
 - [x] Name resolution → HIR (N0001–N0004, N0702; N0105 moved to the linearity check, ADR-0026);
       `account` items and the `nolos.toml` account check (N0907, N0908)
-- [ ] Bidirectional type checker with currency/scale (N0301–N0306); rail-bound collections,
+- [x] Bidirectional type checker with currency/scale (N0301–N0306); rail-bound collections,
       Copy flow signatures, abstract evidence (N0308–N0310, ADR-0023); affine `Quote`
       (ADR-0025); secret `Pin` (N0311, ADR-0026: the pending test in `tests/check/pending/`
-      becomes a failure when this box is ticked). *Done so far (ADR-0027):* N0301–N0306,
-      N0107, N0312–N0315, the standard signatures; remaining: N0307–N0311
+      becomes a failure when this box is ticked); general errors N0312–N0315 and the standard
+      signatures (ADR-0027)
 - [ ] MIR/CFG builder
 - [ ] Dataflow framework in `nolos-check`
 - [ ] **Linearity (G1)**: N0101, N0102 (incl. early exit from loops over holds), N0104, N0105

@@ -18,6 +18,7 @@ mod infer;
 mod lower;
 mod members;
 mod ops;
+mod prelude_fns;
 mod print;
 
 use std::collections::HashMap;
@@ -229,7 +230,70 @@ impl Checker<'_> {
                         .to_owned(),
                 )
             }
-            Clash::Type => self.mismatch(span, &e, &f),
+            Clash::Type => {
+                let (et, ft) = (self.resolve(expected), self.resolve(found));
+                match (self.tcx.get(et).clone(), self.tcx.get(ft).clone()) {
+                    // A collection account is not a wallet or an account (N0307, `01` §11).
+                    (
+                        Ty::Handle(nolos_types::Handle::Wallet) | Ty::Account(_),
+                        Ty::Handle(nolos_types::Handle::CollectionAccount),
+                    ) => self.error(
+                        codes::N0307,
+                        span,
+                        format!("use as `{e}` is not available on a collection account"),
+                        "a collection account",
+                        "a rail's collection account is not a `Wallet` or `Account`: money enters \
+                         it only as deposits for `R::expect`, and leaves by `post` or settlement \
+                         (`01` §11)"
+                            .to_owned(),
+                    ),
+                    // Hold-bound evidence never becomes plain (N0310, ADR-0023).
+                    (Ty::Probe, Ty::HoldProbe(_)) | (Ty::Outcome(_), Ty::HoldOutcome(_)) => {
+                        self.evidence_error(span, &f)
+                    }
+                    _ => self.mismatch(span, &e, &f),
+                }
+            }
+        }
+    }
+
+    /// N0310: rail evidence cannot be constructed or converted (ADR-0023).
+    pub(crate) fn evidence_error(&mut self, span: Span, ty: &str) {
+        self.error(
+            codes::N0310,
+            span,
+            format!("`{ty}` is rail evidence and cannot be constructed or converted"),
+            "forged or converted evidence",
+            "only rail operations and `p.status()` produce receipts, aborts, probes and \
+             hold-bound outcomes; match the rail's outcome instead (ADR-0023)"
+                .to_owned(),
+        );
+    }
+
+    /// N0311: a `Pin` is secret (ADR-0026).
+    pub(crate) fn pin_error(&mut self, span: Span, what: &str) {
+        self.error(
+            codes::N0311,
+            span,
+            format!("`Pin` is secret: it cannot be {what}"),
+            "a PIN",
+            "a PIN may only be passed to an operation that declares a `Pin` parameter; it is \
+             never displayed, compared, stored in a record or journaled (`01` §2.2)"
+                .to_owned(),
+        );
+    }
+
+    /// Whether `ty` is or contains a `Pin`.
+    pub(crate) fn mentions_pin(&mut self, ty: TyId) -> bool {
+        let ty = self.resolve(ty);
+        match self.tcx.get(ty).clone() {
+            Ty::Pin => true,
+            Ty::Option(t) | Ty::List(t) | Ty::Exists(t) | Ty::Outcome(t) => self.mentions_pin(t),
+            Ty::Result(a, b) => self.mentions_pin(a) || self.mentions_pin(b),
+            Ty::Tuple(ts) | Ty::Record(_, ts) | Ty::Enum(_, ts) => {
+                ts.into_iter().any(|t| self.mentions_pin(t))
+            }
+            _ => false,
         }
     }
 

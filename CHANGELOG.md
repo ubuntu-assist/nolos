@@ -13,6 +13,16 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
   - general errors N0312–N0315; the note N0006 for the test prelude, unchecked until M4,
     with a tripwire.
 
+  - the rest of the item:
+    - N0307: a collection account has no money operations and is not a `Wallet`;
+    - N0308: a collection used through another rail binding;
+    - N0309: flow signatures are Copy and hold no `Outcome`;
+    - N0310: rail evidence is abstract: no constructors, no hold-bound to plain conversion;
+      plain `Outcome<T>` can still be built;
+    - N0311: a `Pin` is never interpolated, compared or stored in a record.
+
+    The pending N0308 and N0311 tests are now real `fail/` cases. The roadmap item is ticked.
+
   New prelude type `Instant`; `Account<C>`; `times`/`divided_by`. `remittance.nolos` now
   matches on `convert`'s `Result`. `tests/check/{ok,err}` are renamed `pass` and `fail`.
 - M3, types: `nolos-types` has `Ty` for every type of `03` §2.1, with currency and scale as

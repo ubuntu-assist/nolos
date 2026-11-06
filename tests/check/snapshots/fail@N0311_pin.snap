@@ -1,0 +1,46 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0311]: `Pin` is secret: it cannot be stored in a record
+  --> fail/N0311_pin.nolos:2:36
+  |
+2 | type Login = { phone: Msisdn, pin: Pin }
+  |                                    ^^^ a PIN
+  |
+  = help: a PIN may only be passed to an operation that declares a `Pin` parameter; it is never displayed, compared, stored in a record or journaled (`01` §2.2)
+
+
+error[N0311]: `Pin` is secret: it cannot be stored in a record
+  --> fail/N0311_pin.nolos:3:20
+  |
+3 | type Stored = Held(Pin) | Empty
+  |                    ^^^ a PIN
+  |
+  = help: a PIN may only be passed to an operation that declares a `Pin` parameter; it is never displayed, compared, stored in a record or journaled (`01` §2.2)
+
+
+error[N0311]: `Pin` is secret: it cannot be stored in a record
+  --> fail/N0311_pin.nolos:6:15
+  |
+6 | fn smuggle(b: Box<Pin>) { }
+  |               ^^^^^^^^ a PIN
+  |
+  = help: a PIN may only be passed to an operation that declares a `Pin` parameter; it is never displayed, compared, stored in a record or journaled (`01` §2.2)
+
+
+error[N0311]: `Pin` is secret: it cannot be interpolated into a string
+  --> fail/N0311_pin.nolos:9:28
+  |
+9 |   sms(phone, "your PIN is {pin}")
+  |                            ^^^ a PIN
+  |
+  = help: a PIN may only be passed to an operation that declares a `Pin` parameter; it is never displayed, compared, stored in a record or journaled (`01` §2.2)
+
+
+error[N0311]: `Pin` is secret: it cannot be compared
+   --> fail/N0311_pin.nolos:10:14
+   |
+10 |   let same = pin == other
+   |              ^^^^^^^^^^^^ a PIN
+   |
+   = help: a PIN may only be passed to an operation that declares a `Pin` parameter; it is never displayed, compared, stored in a record or journaled (`01` §2.2)

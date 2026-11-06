@@ -6,7 +6,7 @@ use nolos_hir::{
     Arg, Availability, DefId, DefKind, ExprId, ExprKind, Name, PreludeType, PreludeValue as V, Res,
 };
 use nolos_span::Span;
-use nolos_types::{Cur, CurrencyCode, Handle, Kind, Ty, TyId};
+use nolos_types::{Cur, Handle, Kind, Ty, TyId};
 
 use crate::expr::Bx;
 use crate::Checker;
@@ -222,6 +222,7 @@ impl<'p> Checker<'p> {
         bx: &mut Bx<'p>,
         res: Res,
         tail: &[Name],
+        span: Span,
         expected: Option<TyId>,
     ) -> TyId {
         match (res, tail) {
@@ -275,6 +276,11 @@ impl<'p> Checker<'p> {
             }
             (Res::PreludeValue(v), _) if v.availability() == Availability::Test => {
                 bx.used_test_prelude = true;
+                self.error_ty()
+            }
+            // `Receipt`, `Abort`, `Probe`, `Outcome` as values: evidence is abstract.
+            (Res::PreludeType(t), []) => {
+                self.evidence_error(span, t.as_str());
                 self.error_ty()
             }
             (Res::Currency(_), []) => self.intern(Ty::Currency),
@@ -363,6 +369,13 @@ impl<'p> Checker<'p> {
                 })
             }
             (Res::PreludeValue(v), []) => self.call_prelude(bx, v, args, span, expected),
+            (Res::PreludeType(t), []) => {
+                self.evidence_error(bx.b.exprs[callee].span, t.as_str());
+                for a in args {
+                    self.infer(bx, a.value, None);
+                }
+                Some(err)
+            }
             (
                 Res::BuiltinValue {
                     package: "fx",
@@ -476,6 +489,9 @@ impl<'p> Checker<'p> {
                 self.arg(bx, s[0], a);
                 self.intern(Ty::Option(a))
             }
+            V::Committed | V::Aborted | V::Unknown => {
+                self.outcome_value(bx, v, args, span, expected)
+            }
             V::Split => self.split(bx, args, span),
             V::Convert => self.convert(bx, args, span),
             V::Sum => {
@@ -509,132 +525,6 @@ impl<'p> Checker<'p> {
             }
             _ => return None,
         })
-    }
-
-    /// `split(m, [parts], round = R)`: one `Money` per part, then the `Remainder` (`01` §3.3).
-    fn split(&mut self, bx: &mut Bx<'p>, args: &[Arg], span: Span) -> TyId {
-        let s = self.bind_args(
-            bx,
-            "split",
-            span,
-            args,
-            &[P::pos("money"), P::pos("parts"), P::optional("round")],
-        );
-        let m = self.synth_arg(bx, s[0]);
-        let (c, sc) = match self.tcx.get(m).clone() {
-            Ty::Money(c, sc) => (c, sc),
-            Ty::Error => return self.error_ty(),
-            _ => {
-                let found = self.show(m);
-                if let Some(e) = s[0] {
-                    self.mismatch(bx.b.exprs[e].span, "Money<C, S>", &found);
-                }
-                return self.error_ty();
-            }
-        };
-        let amount = self.intern(Ty::Amount(c, sc));
-        let money = self.intern(Ty::Money(c, sc));
-        self.round_arg(bx, s[2]);
-        let Some(parts) = s[1] else {
-            return self.error_ty();
-        };
-        let elems = match &bx.b.exprs[parts].kind {
-            ExprKind::List(es) => es.clone(),
-            _ => {
-                self.infer(bx, parts, None);
-                self.cannot_infer(bx.b.exprs[parts].span, "the number of parts");
-                return self.error_ty();
-            }
-        };
-        let mut percent = false;
-        for &e in &elems {
-            let t = self.infer(bx, e, Some(amount));
-            let t = self.resolve(t);
-            if matches!(self.tcx.get(t), Ty::Percent) {
-                percent = true;
-            } else {
-                self.expect(bx.b.exprs[e].span, amount, t);
-            }
-        }
-        let list_ty = self.intern(Ty::List(amount));
-        bx.types.exprs.insert(parts, list_ty);
-        if percent && s[2].is_none() {
-            self.error(
-                codes::N0304,
-                bx.b.exprs[parts].span,
-                "rounding mode required: a percentage part can lose precision".to_owned(),
-                "a `Percent` part",
-                "add `round = up`, `down`, `half_up` or `half_even` (`01` §3.3, ADR-0024)"
-                    .to_owned(),
-            );
-        }
-        let mut out = vec![money; elems.len()];
-        out.push(self.intern(Ty::Remainder(c)));
-        self.intern(Ty::Tuple(out))
-    }
-
-    /// `convert(m, quote, round = R)` (`01` §3.3, ADR-0024, ADR-0025).
-    fn convert(&mut self, bx: &mut Bx<'p>, args: &[Arg], span: Span) -> TyId {
-        let s = self.bind_args(
-            bx,
-            "convert",
-            span,
-            args,
-            &[P::pos("money"), P::pos("quote"), P::named("round")],
-        );
-        let (c1, s1, c2) = (self.inf.cur_var(), self.inf.scale_var(), self.inf.cur_var());
-        let money = self.intern(Ty::Money(c1, s1));
-        let quote = self.intern(Ty::Quote(c1, c2));
-        self.arg(bx, s[0], money);
-        self.arg(bx, s[1], quote);
-        self.round_arg(bx, s[2]);
-        let out = self.default_money(c2);
-        let ins = self.intern(Ty::Insufficient);
-        let ok = self.intern(Ty::Tuple(vec![out, money]));
-        let err = self.intern(Ty::Tuple(vec![ins, money]));
-        self.intern(Ty::Result(ok, err))
-    }
-
-    /// `fx::quote(FROM, TO, valid = D, max = a)`: the currencies are codes, so they can become
-    /// type-level constants.
-    fn fx_quote(&mut self, bx: &mut Bx<'p>, args: &[Arg], span: Span) -> TyId {
-        let s = self.bind_args(
-            bx,
-            "fx::quote",
-            span,
-            args,
-            &[
-                P::pos("from"),
-                P::pos("to"),
-                P::named("valid"),
-                P::named("max"),
-            ],
-        );
-        let mut curs = [self.inf.cur_var(), self.inf.cur_var()];
-        for (i, slot) in s[..2].iter().enumerate() {
-            let Some(e) = *slot else { continue };
-            let code = match &bx.b.exprs[e].kind {
-                ExprKind::Path {
-                    res: Res::Currency(sym),
-                    tail,
-                } if tail.is_empty() => CurrencyCode::new(self.p.text(*sym), self.currencies),
-                _ => None,
-            };
-            let ty = self.infer(bx, e, None);
-            match code {
-                Some(code) => curs[i] = Cur::Const(code),
-                None => {
-                    let found = self.show(ty);
-                    self.mismatch(bx.b.exprs[e].span, "a currency code, e.g. `USD`", &found);
-                }
-            }
-        }
-        self.duration(bx, s[2]);
-        let sc = self.inf.scale_var();
-        let max = self.intern(Ty::Amount(curs[0], sc));
-        self.arg(bx, s[3], max);
-        let q = self.intern(Ty::Quote(curs[0], curs[1]));
-        self.intern(Ty::Outcome(q))
     }
 
     /// `R::op(…)` on rail binding `rail` (decision 9's adapter table), and `R::expect`.
@@ -697,7 +587,39 @@ impl<'p> Checker<'p> {
             Custody::Outbound => self.intern(Ty::Hold(c, h)),
             Custody::Internal => self.intern(Ty::Collection(rail, c, h)),
         };
-        self.arg(bx, s[0], hold);
+        // A collection of another binding is N0308 (ADR-0023), not a plain mismatch.
+        let found = s[0].map(|e| {
+            let t = self.infer(bx, e, None);
+            (e, self.resolve(t))
+        });
+        let other_rail = match found {
+            Some((e, t)) if custody == Custody::Internal => match self.tcx.get(t) {
+                Ty::Collection(r2, ..) if *r2 != rail => Some((e, *r2)),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some((e, r2)) = other_rail {
+            let x = match &bx.b.exprs[e].kind {
+                ExprKind::Path {
+                    res: Res::Local(l), ..
+                } => self.p.text(bx.b.locals[*l].name.symbol).to_owned(),
+                _ => "this collection".to_owned(),
+            };
+            let r1 = self.p.text(self.p.defs[r2].name.symbol).to_owned();
+            self.error(
+                codes::N0308,
+                bx.b.exprs[e].span,
+                format!("collection `{x}` belongs to rail `{r1}`, not `{rail_name}`"),
+                "expected on another rail",
+                format!(
+                    "a collection is debited through the binding that created it: call \
+                     `{r1}::{op_text}`, or create it with `{rail_name}::expect` (ADR-0023)"
+                ),
+            );
+        } else if let Some((e, t)) = found {
+            self.expect(bx.b.exprs[e].span, hold, t);
+        }
         let (m, k) = (self.intern(Ty::Msisdn), self.intern(Ty::IdemKey));
         self.arg(bx, s[1], m);
         self.arg(bx, s[2], k);

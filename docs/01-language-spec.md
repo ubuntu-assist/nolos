@@ -89,7 +89,8 @@ or escalated, in the body that made the call, either directly or in the arms of 
 `Probe<ι>`, `Outcome<ι>`) follows the same rule. A violation is **N0111**.
 
 **Flow signatures are Copy (ADR-0023).** A `flow` is called by host code, which has no
-linearity checker, so flow parameters and results may not contain a linear type (**N0309**).
+linearity checker, so flow parameters and results must be Copy: no linear or affine type
+(**N0309**).
 A flow that can fail returns `Result<T, Reason>`; a flow whose result type contains `Outcome`
 is also N0309. Helper `fn`s may take and return linear values.
 
@@ -126,7 +127,8 @@ also be written `Enum::Variant`. Methods, fields, the segments of a path after i
 
 A `Pin` (a session input) must never leak. It has no `Display` and cannot be interpolated
 into a string. It has no equality (`==`, `!=`). It cannot be a record field. It is never
-journaled: an `@audit` entry omits it. Only an operation that declares a `Pin` parameter may
+journaled: an `@audit` entry omits it. An enum payload or a generic argument counts as a
+record field. Only an operation that declares a `Pin` parameter may
 consume it. A violation is **N0311**. `Pin` is **affine** (§2): passing one PIN to two
 operations is N0101. So a PIN reaches at most one `Pin`-accepting operation, and it may go
 unused.

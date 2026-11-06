@@ -27,6 +27,13 @@ impl Checker<'_> {
         for &id in &defs {
             match &self.p.defs[id].kind {
                 DefKind::Record { generics, fields } => {
+                    for f in fields {
+                        // N0311: a PIN is never stored in a record (ADR-0026).
+                        let t = self.lower(f.ty, Holds::Var, generics, &mut Vec::new());
+                        if self.mentions_pin(t) {
+                            self.pin_error(self.p.types[f.ty].span, "stored in a record");
+                        }
+                    }
                     let fields: Vec<FieldTy> = fields
                         .iter()
                         .map(|f| FieldTy {
@@ -45,7 +52,15 @@ impl Checker<'_> {
                         let tys: Vec<TyId> = match &self.p.defs[v].kind {
                             DefKind::Variant { fields, .. } => fields
                                 .iter()
-                                .map(|&t| self.lower(t, Holds::Var, generics, &mut Vec::new()))
+                                .map(|&t| {
+                                    let lowered =
+                                        self.lower(t, Holds::Var, generics, &mut Vec::new());
+                                    // N0311: an enum payload would store a PIN like a field.
+                                    if self.mentions_pin(lowered) {
+                                        self.pin_error(self.p.types[t].span, "stored in a record");
+                                    }
+                                    lowered
+                                })
                                 .collect(),
                             _ => Vec::new(),
                         };
@@ -71,6 +86,21 @@ impl Checker<'_> {
                         Some(t) => self.lower(t, Holds::Rigid, &[], &mut holds_out),
                         None => self.unit(),
                     };
+                    if matches!(self.p.defs[id].kind, DefKind::Flow(_)) {
+                        // N0309: the host has no linearity checker (ADR-0023 H4).
+                        let mut written: Vec<(nolos_hir::TyId, TyId)> = sig
+                            .params
+                            .iter()
+                            .copied()
+                            .zip(params.iter().copied())
+                            .collect();
+                        if let Some(t) = sig.ret {
+                            written.push((t, ret));
+                        }
+                        for (hir, ty) in written {
+                            self.flow_signature(id, hir, ty);
+                        }
+                    }
                     let fn_ty = self.intern(Ty::Fn {
                         params: params.clone(),
                         ret,
@@ -128,6 +158,39 @@ impl Checker<'_> {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// N0309 unless `ty`, written at `hir` in the signature of flow `flow`, is Copy and holds
+    /// no `Outcome`.
+    fn flow_signature(&mut self, flow: DefId, hir: nolos_hir::TyId, ty: TyId) {
+        let copy = self.tcx.kind(ty) == nolos_types::Kind::Copy;
+        if copy && !self.mentions_outcome(ty) {
+            return;
+        }
+        let name = self.p.text(self.p.defs[flow].name.symbol).to_owned();
+        let shown = self.show(ty);
+        self.error(
+            codes::N0309,
+            self.p.types[hir].span,
+            format!("flow `{name}` cannot take or return non-Copy type `{shown}`; flows return `Result<T, Reason>`"),
+            "not a Copy type",
+            "flows are called by host code, which has no linearity checker: take Copy values \
+             (amounts, handles, keys) and return `Result<T, Reason>`; move funds inside the flow \
+             (ADR-0023)"
+                .to_owned(),
+        );
+    }
+
+    fn mentions_outcome(&mut self, ty: TyId) -> bool {
+        match self.tcx.get(ty).clone() {
+            Ty::Outcome(_) | Ty::HoldOutcome(_) => true,
+            Ty::Option(t) | Ty::List(t) | Ty::Exists(t) => self.mentions_outcome(t),
+            Ty::Result(a, b) => self.mentions_outcome(a) || self.mentions_outcome(b),
+            Ty::Tuple(ts) | Ty::Record(_, ts) | Ty::Enum(_, ts) => {
+                ts.into_iter().any(|t| self.mentions_outcome(t))
+            }
+            _ => false,
         }
     }
 
@@ -263,8 +326,19 @@ impl Checker<'_> {
                     Some(i) => Ty::Param(i as u32),
                     None => Ty::Error,
                 },
-                DefKind::Record { generics: g, .. } if g.len() == tys.len() => Ty::Record(def, tys),
-                DefKind::Enum { generics: g, .. } if g.len() == tys.len() => Ty::Enum(def, tys),
+                DefKind::Record { generics: g, .. } | DefKind::Enum { generics: g, .. }
+                    if g.len() == tys.len() =>
+                {
+                    // N0311: a generic argument must not smuggle a PIN into a field.
+                    if tys.iter().any(|&t| self.mentions_pin(t)) {
+                        self.pin_error(span, "stored in a record");
+                    }
+                    if matches!(self.p.defs[def].kind, DefKind::Record { .. }) {
+                        Ty::Record(def, tys)
+                    } else {
+                        Ty::Enum(def, tys)
+                    }
+                }
                 _ => {
                     let name = self.p.text(self.p.defs[def].name.symbol).to_owned();
                     return self.bad_args(span, &name);

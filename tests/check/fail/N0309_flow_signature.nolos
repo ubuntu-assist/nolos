@@ -1,0 +1,7 @@
+// N0309: flow signatures are Copy, and flows do not return outcomes (ADR-0023 H4).
+flow refund(m: Money<XAF,0>, to: Wallet) -> Outcome<()> {
+  to.credit(m)
+  Committed(())
+}
+
+flow take(q: Quote<USD, XAF>, h: Hold<XAF>) { }

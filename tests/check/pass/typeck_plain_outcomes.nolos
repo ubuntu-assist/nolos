@@ -1,0 +1,5 @@
+// A plain `Outcome<T>` (not tied to a hold) may be built with `Committed`, `Aborted` and
+// `Unknown`; only hold-bound evidence is abstract (ADR-0023).
+fn lookup(found: Bool, why: Reason) -> Outcome<Int> {
+  if found { Committed(42) } else { Aborted(why) }
+}

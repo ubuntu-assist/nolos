@@ -87,6 +87,12 @@ pub mod codes {
     pub const N0306: Code = Code::new(306);
     /// A money operation on a rail's collection account (ADR-0021 follow-up).
     pub const N0307: Code = Code::new(307);
+    /// A collection used through another rail binding (ADR-0023).
+    pub const N0308: Code = Code::new(308);
+    /// A flow signature with a non-Copy type or an `Outcome` (ADR-0023).
+    pub const N0309: Code = Code::new(309);
+    /// Rail evidence constructed or converted (ADR-0023).
+    pub const N0310: Code = Code::new(310);
     /// A secret `Pin` interpolated, compared, stored or journaled (ADR-0026).
     pub const N0311: Code = Code::new(311);
     /// Mismatched types (ADR-0027).

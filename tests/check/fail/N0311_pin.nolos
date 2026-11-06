@@ -1,0 +1,11 @@
+// N0311: a `Pin` is secret (ADR-0026): never interpolated, compared, or stored in a record.
+type Login = { phone: Msisdn, pin: Pin }
+type Stored = Held(Pin) | Empty
+type Box<T> = { value: T }
+
+fn smuggle(b: Box<Pin>) { }
+
+fn confirm(phone: Msisdn, pin: Pin, other: Pin) {
+  sms(phone, "your PIN is {pin}")
+  let same = pin == other
+}

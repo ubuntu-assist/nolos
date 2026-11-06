@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0309]: flow `refund` cannot take or return non-Copy type `Money<XAF, 0>`; flows return `Result<T, Reason>`
+  --> fail/N0309_flow_signature.nolos:2:16
+  |
+2 | flow refund(m: Money<XAF,0>, to: Wallet) -> Outcome<()> {
+  |                ^^^^^^^^^^^^ not a Copy type
+  |
+  = help: flows are called by host code, which has no linearity checker: take Copy values (amounts, handles, keys) and return `Result<T, Reason>`; move funds inside the flow (ADR-0023)
+
+
+error[N0309]: flow `refund` cannot take or return non-Copy type `Outcome<()>`; flows return `Result<T, Reason>`
+  --> fail/N0309_flow_signature.nolos:2:45
+  |
+2 | flow refund(m: Money<XAF,0>, to: Wallet) -> Outcome<()> {
+  |                                             ^^^^^^^^^^^ not a Copy type
+  |
+  = help: flows are called by host code, which has no linearity checker: take Copy values (amounts, handles, keys) and return `Result<T, Reason>`; move funds inside the flow (ADR-0023)
+
+
+error[N0309]: flow `take` cannot take or return non-Copy type `Quote<USD, XAF>`; flows return `Result<T, Reason>`
+  --> fail/N0309_flow_signature.nolos:7:14
+  |
+7 | flow take(q: Quote<USD, XAF>, h: Hold<XAF>) { }
+  |              ^^^^^^^^^^^^^^^ not a Copy type
+  |
+  = help: flows are called by host code, which has no linearity checker: take Copy values (amounts, handles, keys) and return `Result<T, Reason>`; move funds inside the flow (ADR-0023)
+
+
+error[N0309]: flow `take` cannot take or return non-Copy type `Hold<XAF>`; flows return `Result<T, Reason>`
+  --> fail/N0309_flow_signature.nolos:7:34
+  |
+7 | flow take(q: Quote<USD, XAF>, h: Hold<XAF>) { }
+  |                                  ^^^^^^^^^ not a Copy type
+  |
+  = help: flows are called by host code, which has no linearity checker: take Copy values (amounts, handles, keys) and return `Result<T, Reason>`; move funds inside the flow (ADR-0023)

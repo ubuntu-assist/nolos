@@ -35,7 +35,9 @@ impl<'p> Checker<'p> {
                 bool_ty
             }
             BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge => {
-                if matches!(lt, Ty::Money(..)) || matches!(rt, Ty::Money(..)) {
+                if self.mentions_pin(l) || self.mentions_pin(r) {
+                    self.pin_error(span, "compared");
+                } else if matches!(lt, Ty::Money(..)) || matches!(rt, Ty::Money(..)) {
                     self.error(
                         codes::N0312,
                         span,

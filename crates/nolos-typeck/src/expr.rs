@@ -175,7 +175,10 @@ impl<'p> Checker<'p> {
             ExprKind::Str(parts) => {
                 for part in parts {
                     if let StrPart::Interp(e) = part {
-                        self.infer(bx, *e, None);
+                        let t = self.infer(bx, *e, None);
+                        if self.mentions_pin(t) {
+                            self.pin_error(bx.b.exprs[*e].span, "interpolated into a string");
+                        }
                     }
                 }
                 // A string literal also checks against `Reason` (ADR-0027 decision 2).
@@ -184,7 +187,7 @@ impl<'p> Checker<'p> {
                     _ => self.intern(Ty::String),
                 }
             }
-            ExprKind::Path { res, tail } => self.path_value(bx, *res, tail, expected),
+            ExprKind::Path { res, tail } => self.path_value(bx, *res, tail, span, expected),
             ExprKind::Call { callee, args } => self.call(bx, *callee, args, span, expected),
             ExprKind::Method {
                 receiver,

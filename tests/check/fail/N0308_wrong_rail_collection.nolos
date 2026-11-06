@@ -1,5 +1,5 @@
-// N0308 (pending until the type checker item is complete, ADR-0023): a collection expected
-// on one rail binding cannot be debited through another. Reported as N0312 meanwhile.
+// N0308: a collection expected on one rail binding cannot be debited through another
+// (ADR-0023).
 import rails::gsma
 rail Orange_Money : GsmaMM_v1_2 { idempotency = reject }
 rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }

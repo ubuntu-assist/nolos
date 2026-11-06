@@ -1,0 +1,28 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0307]: `reserve` is not available on collection account `Orange_Money::collection`
+  --> fail/N0307_collection_account.nolos:9:40
+  |
+9 |   let taken = Orange_Money::collection.reserve(5000 XAF, expires = 1m)?
+  |                                        ^^^^^^^ not a money operation of a collection account
+  |
+  = help: money enters a collection account only as deposits for `R::expect`, and leaves by `post` or settlement outside flows (`01` §11)
+
+
+error[N0307]: `credit` is not available on collection account `Orange_Money::collection`
+   --> fail/N0307_collection_account.nolos:10:28
+   |
+10 |   Orange_Money::collection.credit(m)
+   |                            ^^^^^^ not a money operation of a collection account
+   |
+   = help: money enters a collection account only as deposits for `R::expect`, and leaves by `post` or settlement outside flows (`01` §11)
+
+
+error[N0307]: use as `Wallet` is not available on a collection account
+   --> fail/N0307_collection_account.nolos:15:7
+   |
+15 |   pay(Orange_Money::collection, m)
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^ a collection account
+   |
+   = help: a rail's collection account is not a `Wallet` or `Account`: money enters it only as deposits for `R::expect`, and leaves by `post` or settlement (`01` §11)
