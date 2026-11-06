@@ -1,0 +1,9 @@
+// N0312: an interpolated value must be Copy (ADR-0027, ADR-0029). N0311 comes first for a
+// `Pin`, also inside another type.
+fn interpolate(m: Money<XAF, 0>, h: Hold<XAF>, q: Quote<USD, XAF>, pin: Option<Pin>) {
+  sms(+237670000000, "funds {m}")
+  sms(+237670000000, "hold {h}")
+  sms(+237670000000, "quote {q}")
+  sms(+237670000000, "pin {pin}")
+  sms(+237670000000, "amount {m.amount}")
+}

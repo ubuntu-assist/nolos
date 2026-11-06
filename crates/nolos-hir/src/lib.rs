@@ -21,7 +21,7 @@ use nolos_syntax::{Interner, Symbol};
 
 pub use body::*;
 pub use prelude::*;
-pub use print::print;
+pub use print::{print, res_text};
 
 /// Identifies a [`Def`] in its [`Package`].
 pub type DefId = Idx<Def>;

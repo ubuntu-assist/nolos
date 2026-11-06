@@ -1,0 +1,43 @@
+---
+source: crates/nolos-driver/tests/mir.rs
+---
+fn cash_out_survives_late_success() -> () {
+  let _0: ()
+  let _1: {unchecked}  // sim
+  let _2: [{unchecked}]
+  let _3: {unchecked}
+  let _4: {unchecked}  // before
+  let _5: ()
+  let _6: IdemKey
+  let _7: {unchecked}
+  let _8: ()
+  let _9: {unchecked}
+  let _10: {unchecked}
+  let _11: {unchecked}
+  let _12: {unchecked}
+  bb0:
+    call prelude late_success(after = 75s) -> _3, bb1
+  bb1:
+    _2 = [prelude:timeout, copy _3]
+    call prelude simulate(cash_out::Orange_Money, copy _2) -> _1, bb2
+  bb2:
+    call method balance(copy _1, prelude:test_customer) -> _4, bb3
+  bb3:
+    call static IdemKey::new() -> _6, bb4
+  bb4:
+    call cash_out::cash_out(prelude:test_customer, prelude:test_agent, "5000 XAF", copy _6) -> _5, bb5
+  bb5:
+    call method run_until_idle(copy _1) -> _7, bb6
+  bb6:
+    call method balance(copy _1, prelude:test_customer) -> _11, bb7
+  bb7:
+    _10 = copy _11 + "5100 XAF"
+    _9 = copy _10 == copy _4
+    call prelude assert(copy _9) -> _8, bb8
+  bb8:
+    call method balanced(prelude:ledger) -> _12, bb9
+  bb9:
+    call prelude assert(copy _12) -> _0, bb10
+  bb10:
+    return
+}

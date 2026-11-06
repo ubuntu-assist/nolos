@@ -1,0 +1,32 @@
+---
+source: crates/nolos-driver/tests/mir.rs
+---
+fn fields(_1: Payout, _2: Account<XAF>) -> () {
+  let _0: ()
+  let _3: Msisdn  // to
+  let _4: Payout
+  bb0:
+    _3 = read _1.to
+    _4 = move _1
+    call method credit(copy _2, move _4.funds) -> _0, bb1
+  bb1:
+    dead _4
+    dead _1
+    return
+}
+
+fn salaries(_1: [Employee], _2: Amount<XAF, 0>) -> [Amount<XAF, 0>] {
+  let _0: [Amount<XAF, 0>]
+  let _3: fn(Employee) -> Amount<XAF, 0>
+  let _4: Amount<XAF, 0>
+  let _5: Employee  // e
+  closure#0: param _5, captures [copy _2], entry bb1
+  bb0:
+    _3 = closure#0
+    call method map(copy _1, copy _3) -> _0, bb2
+  bb1:
+    _4 = read _5.salary + copy _2
+    closure_end copy _4
+  bb2:
+    return
+}

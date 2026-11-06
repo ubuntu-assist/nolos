@@ -1,0 +1,36 @@
+// `match` is one `Switch` on the top-level variants; nested patterns add tests; a `_` part
+// moves nothing (ADR-0029 decisions 2 and 6).
+type Tier = Low | High(Int) | Pair(Option<Int>, Int)
+
+fn nested(t: Tier) -> Int {
+  match t {
+    Low => 0
+    High(n) => n
+    Pair(Some(a), b) => a + b
+    Pair(None, b) => b
+  }
+}
+
+fn catch_all(t: Tier) -> Int {
+  match t {
+    High(n) => n
+    _ => 0
+  }
+}
+
+fn bind_all(t: Tier) -> Tier {
+  match t {
+    other => other
+  }
+}
+
+fn destructure(m: Money<XAF, 0>, fees: Account<XAF>) {
+  let (part, rest) = split(m, [100 XAF])
+  fees.credit(part)
+  fees.credit(rest)
+}
+
+fn partly_ignored(m: Money<XAF, 0>, fees: Account<XAF>) {
+  let (part, _) = split(m, [100 XAF])       // the `_` part stays live: N0102 later
+  fees.credit(part)
+}

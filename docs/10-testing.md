@@ -11,6 +11,7 @@
 | Docs examples | `crates/nolos-parser/tests/docs_examples.rs` | `insta` | `12-examples.md` blocks equal `examples/`; negative examples parse and cite registered codes |
 | UI (diagnostics) | `tests/ui/` | `insta` | One file per error code, rendered output |
 | Check | `tests/check/{pass,fail,pending}/` | `insta` | Programs that must compile (HIR and type snapshot) / must be rejected (diagnostics); a file or a package directory per case; `pending/` holds negative tests of later phases; every example except those skipped until M8 (ADR-0026) |
+| MIR | `tests/mir/`, `tests/mir/snapshots/` | `insta` | One snapshot per example and per lowering rule; every passing program builds verified MIR (ADR-0029) |
 | IR | `tests/ir/` | `insta` | Lowering output (`.kir`) + verifier |
 | Codegen golden | `tests/codegen/<target>/` | `insta` | Generated source snapshots |
 | Host compile | CI job | `tsc`, `kotlinc`, `go vet` | Generated code compiles cleanly |

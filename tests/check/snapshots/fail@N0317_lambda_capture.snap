@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0317]: a lambda cannot capture `m`, which has non-Copy type `Money<XAF, 0>`
+  --> fail/N0317_lambda_capture.nolos:6:31
+  |
+6 |   let linear = staff.map(e -> m)
+  |                               ^ captured here
+  |
+  = help: a function is Copy, so it could use a captured value any number of times; pass the value in, or use a `for` loop
+
+
+error[N0317]: a lambda cannot capture `q`, which has non-Copy type `Quote<XAF, USD>`
+  --> fail/N0317_lambda_capture.nolos:7:31
+  |
+7 |   let affine = staff.map(e -> q)
+  |                               ^ captured here
+  |
+  = help: a function is Copy, so it could use a captured value any number of times; pass the value in, or use a `for` loop
+
+
+error[N0317]: a lambda cannot capture `h`, which has non-Copy type `Hold<XAF>`
+  --> fail/N0317_lambda_capture.nolos:8:30
+  |
+8 |   let field = staff.map(e -> h.amount)
+  |                              ^ captured here
+  |
+  = help: a function is Copy, so it could use a captured value any number of times; pass the value in, or use a `for` loop
+
+
+error[N0317]: a lambda cannot capture `n`, which has non-Copy type `Money<XAF, 0>`
+  --> fail/N0317_lambda_capture.nolos:9:44
+  |
+9 |   let nested = staff.map(e -> [e].map(f -> n))
+  |                                            ^ captured here
+  |
+  = help: a function is Copy, so it could use a captured value any number of times; pass the value in, or use a `for` loop

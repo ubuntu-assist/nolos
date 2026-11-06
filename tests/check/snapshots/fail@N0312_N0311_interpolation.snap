@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0312]: mismatched types: expected `a Copy value`, found `Money<XAF, 0>`
+  --> fail/N0312_N0311_interpolation.nolos:4:30
+  |
+4 |   sms(+237670000000, "funds {m}")
+  |                              ^ this has the wrong type
+  |
+  = help: this needs a value of type `a Copy value`
+
+
+error[N0312]: mismatched types: expected `a Copy value`, found `Hold<XAF>`
+  --> fail/N0312_N0311_interpolation.nolos:5:29
+  |
+5 |   sms(+237670000000, "hold {h}")
+  |                             ^ this has the wrong type
+  |
+  = help: this needs a value of type `a Copy value`
+
+
+error[N0312]: mismatched types: expected `a Copy value`, found `Quote<USD, XAF>`
+  --> fail/N0312_N0311_interpolation.nolos:6:30
+  |
+6 |   sms(+237670000000, "quote {q}")
+  |                              ^ this has the wrong type
+  |
+  = help: this needs a value of type `a Copy value`
+
+
+error[N0311]: `Pin` is secret: it cannot be interpolated into a string
+  --> fail/N0312_N0311_interpolation.nolos:7:28
+  |
+7 |   sms(+237670000000, "pin {pin}")
+  |                            ^^^ a PIN
+  |
+  = help: a PIN may only be passed to an operation that declares a `Pin` parameter; it is never displayed, compared, stored in a record or journaled (`01` §2.2)

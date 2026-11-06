@@ -1,0 +1,14 @@
+// N0316: an arm runs after the flow has returned, so there is nothing to return to (ADR-0029).
+fn exits(p: Probe, h: Hold<XAF>, w: Wallet, a: Amount<XAF, 0>) -> Result<(), Insufficient> {
+  defer reconcile(p, every = 30s, until = h.expiry) {
+    Committed(r) => {
+      let other = w.reserve(a, expires = 1m)?
+      other.void("not needed")
+    }
+    Aborted(why) => {
+      return Err(why)
+    }
+    Timeout => escalate(h)
+  }
+  Ok(())
+}

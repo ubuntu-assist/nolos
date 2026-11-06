@@ -3,11 +3,11 @@
 
 use nolos_diagnostics::{codes, Diagnostic, Label};
 use nolos_hir::{
-    Arm, Block, BlockId, Body, BodyId, DefId, DefKind, ExprId, ExprKind, PatId, PatKind,
+    Arm, Block, BlockId, Body, BodyId, DefId, DefKind, ExprId, ExprKind, LocalId, PatId, PatKind,
     PreludeValue as V, Res, StmtKind, StrPart,
 };
 use nolos_span::Span;
-use nolos_types::{Ty, TyId};
+use nolos_types::{Kind, Ty, TyId};
 
 use crate::lower::Holds;
 use crate::{BodyTypes, Checker};
@@ -19,6 +19,12 @@ pub(crate) struct Bx<'p> {
     pub(crate) ret: TyId,
     /// Whether a test-prelude value was used, for the N0006 note.
     pub(crate) used_test_prelude: bool,
+    /// How many `defer` arms enclose this point (N0316).
+    pub(crate) defer_depth: u32,
+    /// The parameter of the innermost lambda: a local older than it is a capture.
+    pub(crate) lambda_param: Option<LocalId>,
+    /// The locals lambdas capture, first use only, checked once all types are known (N0317).
+    pub(crate) captures: Vec<(LocalId, Span)>,
     pub(crate) types: BodyTypes,
 }
 
@@ -41,6 +47,9 @@ impl<'p> Checker<'p> {
             b,
             ret,
             used_test_prelude: false,
+            defer_depth: 0,
+            lambda_param: None,
+            captures: Vec::new(),
             types: BodyTypes::default(),
         };
         for (&local, &ty) in b.params.iter().zip(&sig.params) {
@@ -49,6 +58,7 @@ impl<'p> Checker<'p> {
         let found = self.block(&mut bx, b.root, Some(ret));
         let span = b.blocks[b.root].span;
         self.expect_at_tail(&bx, b.root, span, ret, found);
+        self.check_captures(&bx);
         if bx.used_test_prelude {
             let name = p.text(p.defs[owner].name.symbol).to_owned();
             self.out.diagnostics.push(Diagnostic::note(
@@ -119,6 +129,13 @@ impl<'p> Checker<'p> {
                     self.block(bx, *body, None);
                 }
                 StmtKind::Return(value) => {
+                    if bx.defer_depth > 0 {
+                        self.exit_in_defer(stmt.span, "`return`");
+                        if let Some(v) = value {
+                            self.infer(bx, *v, None);
+                        }
+                        continue;
+                    }
                     let ret = bx.ret;
                     match value {
                         Some(v) => {
@@ -176,9 +193,7 @@ impl<'p> Checker<'p> {
                 for part in parts {
                     if let StrPart::Interp(e) = part {
                         let t = self.infer(bx, *e, None);
-                        if self.mentions_pin(t) {
-                            self.pin_error(bx.b.exprs[*e].span, "interpolated into a string");
-                        }
+                        self.interpolated(bx.b.exprs[*e].span, t);
                     }
                 }
                 // A string literal also checks against `Reason` (ADR-0027 decision 2).
@@ -193,7 +208,7 @@ impl<'p> Checker<'p> {
                 receiver,
                 method,
                 args,
-            } => self.method(bx, *receiver, *method, args, span),
+            } => self.method(bx, id, *receiver, *method, args, span),
             ExprKind::Field { base, field } => self.field(bx, id, *base, *field),
             ExprKind::Binary { op, lhs, rhs } => self.binary(bx, *op, *lhs, *rhs, span),
             ExprKind::Unary { op, operand } => self.unary(bx, *op, *operand, span),
@@ -264,7 +279,8 @@ impl<'p> Checker<'p> {
             }
             ExprKind::Lambda { param, body } => {
                 let shape = expected.map(|t| self.tcx.get(t).clone());
-                match shape {
+                let enclosing = bx.lambda_param.replace(*param);
+                let ty = match shape {
                     Some(Ty::Fn { params, ret, .. }) if params.len() == 1 => {
                         bx.types.locals.insert(*param, params[0]);
                         self.check(bx, *body, ret);
@@ -277,7 +293,9 @@ impl<'p> Checker<'p> {
                         self.infer(bx, *body, None);
                         err
                     }
-                }
+                };
+                bx.lambda_param = enclosing;
+                ty
             }
             ExprKind::Escalate { value, evidence } => {
                 let v = self.infer(bx, *value, None);
@@ -290,6 +308,60 @@ impl<'p> Checker<'p> {
             }
             ExprKind::Defer { probe, args, arms } => self.defer(bx, *probe, args, arms, span),
             ExprKind::Error => self.error_ty(),
+        }
+    }
+
+    /// An interpolated value must be Copy, and never a `Pin`, which N0311 reports first
+    /// (ADR-0027 decision 2, ADR-0029).
+    fn interpolated(&mut self, span: Span, t: TyId) {
+        if self.mentions_pin(t) {
+            self.pin_error(span, "interpolated into a string");
+            return;
+        }
+        let t = self.resolve(t);
+        if matches!(self.tcx.get(t), Ty::Infer(_)) {
+            self.cannot_infer(span, "this interpolated value");
+        } else if self.tcx.kind(t) != Kind::Copy {
+            let found = self.show(t);
+            self.mismatch(span, "a Copy value", &found);
+        }
+    }
+
+    /// N0316: the flow has already returned when an arm runs (ADR-0029).
+    pub(crate) fn exit_in_defer(&mut self, span: Span, what: &str) {
+        self.error(
+            codes::N0316,
+            span,
+            format!("{what} cannot be used inside a `defer reconcile` arm"),
+            "nothing to return to",
+            "an arm runs after the flow has returned, so its result would be lost; settle the \
+             hold or `escalate` here instead"
+                .to_owned(),
+        );
+    }
+
+    /// N0317 for each local a lambda captured, now that all types are known. A function type
+    /// is Copy, which holds only if no lambda captures a non-Copy value (ADR-0026 (h)).
+    fn check_captures(&mut self, bx: &Bx<'_>) {
+        for &(local, span) in &bx.captures {
+            let Some(&t) = bx.types.locals.get(local) else {
+                continue;
+            };
+            let t = self.resolve(t);
+            if self.tcx.kind(t) == Kind::Copy {
+                continue;
+            }
+            let name = self.p.text(bx.b.locals[local].name.symbol).to_owned();
+            let shown = self.show(t);
+            self.error(
+                codes::N0317,
+                span,
+                format!("a lambda cannot capture `{name}`, which has non-Copy type `{shown}`"),
+                "captured here",
+                "a function is Copy, so it could use a captured value any number of times; pass \
+                 the value in, or use a `for` loop"
+                    .to_owned(),
+            );
         }
     }
 
@@ -403,10 +475,12 @@ impl<'p> Checker<'p> {
             self.duration_or_instant(bx, e);
         }
         let unit = self.unit();
+        bx.defer_depth += 1;
         for arm in arms {
             self.pat(bx, arm.pat, outcome);
             self.check(bx, arm.body, unit);
         }
+        bx.defer_depth -= 1;
         unit
     }
 

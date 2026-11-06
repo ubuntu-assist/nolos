@@ -1,8 +1,8 @@
 //! Orchestrates the compiler pipeline (`docs/04-compiler-architecture.md` §1, §4).
 //!
 //! Until milestone M5 the driver is a plain function pipeline. [`discover`] finds a package
-//! on disk; [`check`] lexes, parses, resolves and type-checks every module of it, and checks
-//! the house accounts against `nolos.toml` (ADR-0026).
+//! on disk; [`check`] lexes, parses, resolves and type-checks every module of it, checks the
+//! house accounts against `nolos.toml` (ADR-0026), and builds MIR if there are no errors.
 
 #![deny(unsafe_code)]
 
@@ -13,6 +13,7 @@ mod prelude;
 use nolos_currency::CurrencyTable;
 use nolos_diagnostics::Diagnostic;
 use nolos_hir::Package;
+use nolos_mir::Mir;
 use nolos_resolve::ModuleInput;
 use nolos_span::{FileId, SourceMap};
 use nolos_typeck::Typeck;
@@ -40,6 +41,8 @@ pub struct Checked {
     pub tcx: TyCtxt,
     /// The type checker's results.
     pub types: Typeck,
+    /// The MIR, if the package has no errors (ADR-0029).
+    pub mir: Option<Mir>,
     /// Every diagnostic of every phase, in phase order, then source order.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -85,10 +88,13 @@ pub fn check(
             config,
         ));
     }
+    let mir = (!diagnostics.iter().any(Diagnostic::is_error))
+        .then(|| nolos_mir::build(&resolved.package, &types, &mut tcx));
     Ok(Checked {
         package: resolved.package,
         tcx,
         types,
+        mir,
         diagnostics,
     })
 }

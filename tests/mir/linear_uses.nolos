@@ -1,0 +1,23 @@
+// How linear values are used: `move` into calls, `read` for `@copy` fields and borrows, and
+// what a discarded value looks like (ADR-0024 M-5, ADR-0029 decisions 1-3).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+account fees: Account<XAF>
+
+fn take(m: Money<XAF, 0>) -> Money<XAF, 0> { m }
+
+fn uses(m: Money<XAF, 0>, n: Money<XAF, 0>, q: Quote<USD, XAF>, a: Amount<USD, 2>) {
+  let read = m.amount                       // read: `m` stays usable
+  let priced = q.apply(a, round = down)     // borrow: `q` stays usable
+  let _ = n                                 // `_` moves nothing: `n` stays live
+  take(m)                                   // a linear temporary, dead at once
+  ()
+}
+
+fn rail_call_borrows(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => escalate(hold, p)
+  }
+}

@@ -1,0 +1,11 @@
+// N0317: a function is Copy, so a lambda cannot capture a linear or affine value
+// (ADR-0026 (h), ADR-0029). Reading a `@copy` field of one still captures it.
+type Employee = { salary: Amount<XAF, 0> }
+
+fn captures(staff: [Employee], m: Money<XAF, 0>, n: Money<XAF, 0>, q: Quote<XAF, USD>, h: Hold<XAF>, base: Amount<XAF, 0>) {
+  let linear = staff.map(e -> m)
+  let affine = staff.map(e -> q)
+  let field = staff.map(e -> h.amount)
+  let nested = staff.map(e -> [e].map(f -> n))
+  let fine = staff.map(e -> e.salary + base)
+}

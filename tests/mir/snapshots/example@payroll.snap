@@ -1,0 +1,136 @@
+---
+source: crates/nolos-driver/tests/mir.rs
+---
+flow payroll(_1: Wallet, _2: [Employee], _3: IdemKey) -> Result<(), Insufficient> {
+  let _0: Result<(), Insufficient>
+  let _4: Amount<XAF, 0>  // total
+  let _5: [Amount<XAF, 0>]
+  let _6: fn(Employee) -> Amount<XAF, 0>
+  let _7: Amount<XAF, 0>
+  let _8: Employee  // e
+  let _9: Hold<XAF, ι4>  // pool
+  let _10: Result<Hold<XAF, ι4>, Insufficient>
+  let _11: [∃ι*.(Employee, Hold<XAF, ι*>)]  // parts
+  let _12: fn(Employee) -> Amount<XAF, 0>
+  let _13: Amount<XAF, 0>
+  let _14: Employee  // e
+  let _15: [∃ι*.(Employee, Hold<XAF, ι*>)]
+  let _16: Option<(Employee, Hold<XAF, ι5>)>
+  let _17: Employee  // e
+  let _18: Hold<XAF, ι5>  // part
+  let _19: ()
+  let _20: IdemKey
+  let _21: ()
+  closure#0: param _8, captures [], entry bb1
+  closure#1: param _14, captures [], entry bb7
+  bb0:
+    _6 = closure#0
+    call method map(copy _2, copy _6) -> _5, bb2
+  bb1:
+    _7 = read _8.salary
+    closure_end copy _7
+  bb2:
+    call prelude sum(copy _5) -> _4, bb3
+  bb3:
+    call method reserve(copy _1, copy _4, expires = 2h) -> _10, bb4
+  bb4:
+    switch _10 [Ok: bb5, Err: bb6]
+  bb5:
+    _9 = move _10.Ok.0
+    _12 = closure#1
+    call method split_by(move _9, copy _2, copy _12) -> _11, bb8
+  bb6:
+    _0 = Err(copy _10.Err.0)
+    return
+  bb7:
+    _13 = read _14.salary
+    closure_end copy _13
+  bb8:
+    _15 = move _11
+    goto bb9
+  bb9:
+    call list.next(read _15) -> _16, bb10
+  bb10:
+    switch _16 [Some: bb11, None: bb12]
+  bb11:
+    _17 = copy _16.Some.0.0
+    _18 = move _16.Some.0.1
+    call method derive(copy _3, read _18.id) -> _20, bb13
+  bb12:
+    use move _15
+    _21 = ()
+    _0 = Ok(copy _21)
+    dead _15
+    dead _11
+    dead _10
+    dead _9
+    return
+  bb13:
+    call payroll::pay_one(copy _17, move _18, copy _20) -> _19, bb14
+  bb14:
+    dead _18
+    dead _16
+    goto bb9
+}
+
+fn pay_one(_1: Employee, _2: Hold<XAF, ι0>, _3: IdemKey) -> () {
+  let _0: ()
+  let _4: Outcome<ι0>
+  let _5: Receipt<ι0>  // r
+  let _6: Abort<ι0>  // why
+  let _7: Probe<ι0>  // p
+  let _8: Outcome<ι0>
+  let _9: ()
+  let _10: ()
+  let _11: Receipt<ι0>  // r
+  let _12: Abort<ι0>  // r
+  defer#0: probe move _7, header [every = 1m, until = read _2.expiry], captures [move _2], outcome _8, entry bb8
+  bb0:
+    call rail payroll::MTN_MoMo::credit(read _2, read _1.msisdn, copy _3) -> _4, bb1
+  bb1:
+    switch _4 [Committed: bb3, Aborted: bb4, Unknown: bb5]
+  bb2:
+    dead _4
+    dead _2
+    return
+  bb3:
+    _5 = move _4.Committed.0
+    call method post(move _2, move _5) -> _0, bb6
+  bb4:
+    _6 = move _4.Aborted.0
+    call method void(move _2, move _6) -> _0, bb7
+  bb5:
+    _7 = move _4.Unknown.0
+    defer#0 -> bb16
+  bb6:
+    dead _5
+    goto bb2
+  bb7:
+    dead _6
+    goto bb2
+  bb8:
+    switch _8 [Committed: bb10, Aborted: bb11, Timeout: bb12]
+  bb9:
+    dead _8
+    defer_end
+  bb10:
+    _11 = move _8.Committed.0
+    call method post(move _2, move _11) -> _10, bb13
+  bb11:
+    _12 = move _8.Aborted.0
+    call method void(move _2, move _12) -> _10, bb14
+  bb12:
+    call escalate(move _2) -> _10, bb15
+  bb13:
+    dead _11
+    goto bb9
+  bb14:
+    dead _12
+    goto bb9
+  bb15:
+    goto bb9
+  bb16:
+    _0 = ()
+    dead _7
+    goto bb2
+}

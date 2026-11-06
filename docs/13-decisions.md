@@ -1406,6 +1406,59 @@ readable `.nolos` file that the driver loads. The language cannot express that f
 - `nolos_driver::check` returns `Result`: a broken prelude is an internal compiler error, and
   `nolos check` exits 2.
 
+## ADR-0029 — MIR shape
+**Status:** Accepted
+**Context:** `03` §3 gives an outline of the MIR. The linearity, typestate and budget checks
+need decisions it leaves open.
+
+**Decision:**
+1. **Uses are operands.** `Operand ::= move place | copy place | read place | const`. A use
+   appears where it happens: in an rvalue, a call argument or a `Branch`. The statement
+   `Use(place, mode)` remains for a use with no value, such as the end of a loop. The mode
+   follows the kind: Copy is `copy`, Linear and Affine are `move`, and `@copy` fields and
+   borrowing methods are `read`.
+2. **Places have projections:** `.field`, `.0` and `.Variant.0`. Destructuring moves each part
+   (`a = move t.0`), and a `_` moves nothing. So the linearity check tracks move paths: a part
+   never moved is still live at `StorageDead` or `Return`, which is N0102. A variant part exists
+   only on its own arm of a `Switch`. A move of a non-`@copy` field moves the whole record first
+   (ADR-0027 decision 10).
+3. **`StorageDead` is emitted only for non-Copy locals**, at scope end. An expression statement
+   has its own scope, so a linear value left there is dead at once (ADR-0024 M-5).
+4. **Calls are terminators**, all of them: flows, fns, tariffs, rail operations, methods and
+   prelude functions. `R::op` reads its hold argument (rail calls borrow), and a method's
+   receiver follows its prelude mode (ADR-0028). `escalate` is a call that moves its arguments.
+   Variant constructors are rvalues.
+5. **Loops:** `for` lowers to `o = list.next(read iter)` and a `Switch` on `Some`/`None`.
+   `iter` is moved only on the `None` arm, so `return` or `?` inside the loop leaves it live,
+   which is exactly N0102 (ADR-0023). The back edge is the CFG's only cycle.
+6. **`match`** is one `Switch` on the top-level variants, with an `otherwise` for a catch-all.
+   Nested patterns add further `Switch`es. Which arms are missing is not MIR's concern (`03`
+   §6 runs on HIR), so a failed test with no next arm goes to `Unreachable`.
+7. **`Defer(id)`** has the block's control continue at its target. The defer's record holds the
+   moved probe, the header operands (evaluated first), the captures and an `entry` block that
+   `Switch`es on a fresh `outcome` local. Arms are blocks of the same body ending in `DeferEnd`,
+   which keeps their dataflow in one CFG.
+8. **Lambdas** are sub-CFGs ending in `ClosureEnd`, built by `Rvalue::Closure`, with captures.
+9. **MIR is built only for a package with no errors**, because later checks need its types.
+
+**Settled points** (language questions the spec did not answer):
+- **(a) `return` or `?` inside a `defer` arm is a new error, N0316.** The flow has already
+  returned, so there is nobody to return to, and a discarded `Err` would hide a failure.
+- **(b) A lambda capturing a linear or affine value is a new type-checker error, N0317.** This
+  makes ADR-0026 (h) true: a function can be Copy because it holds nothing that must not be
+  duplicated. Reading a `@copy` field of such a value still captures it.
+- **(c) Interpolating a non-Copy value is N0312**, as ADR-0027 decision 2 implies. N0311 still
+  takes priority for a `Pin`, also inside another type. A value of unknown type is N0315.
+
+**Guarantees affected:** none weakened. MIR adds no check of its own, and N0316 and N0317
+strengthen G1 and G2.
+
+**Consequences:**
+- `03` §3 is updated, `nolos-typeck` records each method's receiver mode, and the driver builds
+  MIR after type checking.
+- `tests/mir/` holds MIR snapshots, next to one per example.
+- New codes: N0316 and N0317.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

@@ -1,0 +1,63 @@
+---
+source: crates/nolos-driver/tests/mir.rs
+---
+fn take(_1: Money<XAF, 0>) -> Money<XAF, 0> {
+  let _0: Money<XAF, 0>
+  bb0:
+    _0 = move _1
+    dead _1
+    return
+}
+
+fn uses(_1: Money<XAF, 0>, _2: Money<XAF, 0>, _3: Quote<USD, XAF>, _4: Amount<USD, 2>) -> () {
+  let _0: ()
+  let _5: Amount<XAF, 0>  // read
+  let _6: Amount<XAF, 0>  // priced
+  let _7: Money<XAF, 0>
+  bb0:
+    _5 = read _1.amount
+    call method apply(read _3, copy _4, round = round:down) -> _6, bb1
+  bb1:
+    call linear_uses::take(move _1) -> _7, bb2
+  bb2:
+    dead _7
+    _0 = ()
+    dead _3
+    dead _2
+    dead _1
+    return
+}
+
+fn rail_call_borrows(_1: Hold<XAF, ι0>, _2: Msisdn, _3: IdemKey) -> () {
+  let _0: ()
+  let _4: Outcome<ι0>
+  let _5: Receipt<ι0>  // r
+  let _6: Abort<ι0>  // why
+  let _7: Probe<ι0>  // p
+  bb0:
+    call rail linear_uses::Switch::transfer(read _1, copy _2, copy _3) -> _4, bb1
+  bb1:
+    switch _4 [Committed: bb3, Aborted: bb4, Unknown: bb5]
+  bb2:
+    dead _4
+    dead _1
+    return
+  bb3:
+    _5 = move _4.Committed.0
+    call method post(move _1, move _5) -> _0, bb6
+  bb4:
+    _6 = move _4.Aborted.0
+    call method void(move _1, move _6) -> _0, bb7
+  bb5:
+    _7 = move _4.Unknown.0
+    call escalate(move _1, move _7) -> _0, bb8
+  bb6:
+    dead _5
+    goto bb2
+  bb7:
+    dead _6
+    goto bb2
+  bb8:
+    dead _7
+    goto bb2
+}

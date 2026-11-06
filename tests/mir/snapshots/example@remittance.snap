@@ -1,0 +1,134 @@
+---
+source: crates/nolos-driver/tests/mir.rs
+---
+flow remit(_1: Sender, _2: Msisdn, _3: Amount<USD, 2>, _4: IdemKey) -> Result<(), Reason> {
+  let _0: Result<(), Reason>
+  let _5: Quote<USD, XAF>  // quote
+  let _6: Outcome<Quote<USD, XAF>>
+  let _7: Hold<USD, ι6>  // src
+  let _8: Result<Hold<USD, ι6>, Insufficient>
+  let _9: Money<USD, 2>  // funds
+  let _10: (Money<XAF, 0>, Money<USD, 2>)
+  let _11: Result<(Money<XAF, 0>, Money<USD, 2>), (Insufficient, Money<USD, 2>)>
+  let _12: (Money<XAF, 0>, Money<USD, 2>)  // converted
+  let _13: Insufficient  // why
+  let _14: Money<USD, 2>  // back
+  let _15: ()
+  let _16: Money<XAF, 0>  // xaf
+  let _17: Money<USD, 2>  // dust
+  let _18: ()
+  let _19: Hold<XAF, ι7>  // out
+  let _20: ()
+  let _21: Outcome<ι7>
+  let _22: Receipt<ι7>  // rc
+  let _23: Abort<ι7>  // why
+  let _24: Probe<ι7>  // p
+  let _25: Outcome<ι7>
+  let _26: ()
+  let _27: ()
+  let _28: Receipt<ι7>  // rc
+  let _29: Abort<ι7>  // rc
+  let _30: ()
+  defer#0: probe move _24, header [every = 30s, until = read _19.expiry], captures [move _19], outcome _25, entry bb23
+  bb0:
+    call builtin fx::quote(cur:USD, cur:XAF, valid = 60s, max = copy _3) -> _6, bb1
+  bb1:
+    switch _6 [Committed: bb2, Aborted: bb3, Unknown: bb4]
+  bb2:
+    _5 = move _6.Committed.0
+    call method reserve(read _1.wallet, copy _3, expires = 5m) -> _8, bb5
+  bb3:
+    _0 = Err(copy _6.Aborted.0)
+    return
+  bb4:
+    unreachable
+  bb5:
+    switch _8 [Ok: bb6, Err: bb7]
+  bb6:
+    _7 = move _8.Ok.0
+    call method capture(move _7) -> _9, bb8
+  bb7:
+    _0 = Err(read _8.Err.0.reason)
+    return
+  bb8:
+    call prelude convert(move _9, move _5, round = round:down) -> _11, bb9
+  bb9:
+    switch _11 [Ok: bb11, Err: bb12]
+  bb10:
+    _16 = move _10.0
+    _17 = move _10.1
+    call method credit(remittance::fx_dust, move _17) -> _18, bb14
+  bb11:
+    _12 = move _11.Ok.0
+    _10 = move _12
+    dead _12
+    goto bb10
+  bb12:
+    _13 = copy _11.Err.0.0
+    _14 = move _11.Err.0.1
+    call method credit(read _1.wallet, move _14) -> _15, bb13
+  bb13:
+    _0 = Err(read _13.reason)
+    return
+  bb14:
+    call method hold_funds(remittance::payout_pool, move _16, expires = 10m) -> _19, bb15
+  bb15:
+    call rail remittance::MTN_MoMo::credit(read _19, copy _2, copy _4) -> _21, bb16
+  bb16:
+    switch _21 [Committed: bb18, Aborted: bb19, Unknown: bb20]
+  bb17:
+    dead _21
+    _30 = ()
+    _0 = Ok(copy _30)
+    dead _19
+    dead _17
+    dead _16
+    dead _11
+    dead _10
+    dead _9
+    dead _8
+    dead _7
+    dead _6
+    dead _5
+    return
+  bb18:
+    _22 = move _21.Committed.0
+    call method post(move _19, move _22) -> _20, bb21
+  bb19:
+    _23 = move _21.Aborted.0
+    call method void(move _19, move _23) -> _20, bb22
+  bb20:
+    _24 = move _21.Unknown.0
+    defer#0 -> bb31
+  bb21:
+    dead _22
+    goto bb17
+  bb22:
+    dead _23
+    goto bb17
+  bb23:
+    switch _25 [Committed: bb25, Aborted: bb26, Timeout: bb27]
+  bb24:
+    dead _25
+    defer_end
+  bb25:
+    _28 = move _25.Committed.0
+    call method post(move _19, move _28) -> _27, bb28
+  bb26:
+    _29 = move _25.Aborted.0
+    call method void(move _19, move _29) -> _27, bb29
+  bb27:
+    call escalate(move _19) -> _27, bb30
+  bb28:
+    dead _28
+    goto bb24
+  bb29:
+    dead _29
+    goto bb24
+  bb30:
+    goto bb24
+  bb31:
+    _20 = ()
+    dead _24
+    goto bb17
+}

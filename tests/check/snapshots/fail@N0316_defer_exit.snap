@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0316]: `?` cannot be used inside a `defer reconcile` arm
+  --> fail/N0316_defer_exit.nolos:5:19
+  |
+5 |       let other = w.reserve(a, expires = 1m)?
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ nothing to return to
+  |
+  = help: an arm runs after the flow has returned, so its result would be lost; settle the hold or `escalate` here instead
+
+
+error[N0316]: `return` cannot be used inside a `defer reconcile` arm
+  --> fail/N0316_defer_exit.nolos:9:7
+  |
+9 |       return Err(why)
+  |       ^^^^^^^^^^^^^^^ nothing to return to
+  |
+  = help: an arm runs after the flow has returned, so its result would be lost; settle the hold or `escalate` here instead

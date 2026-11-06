@@ -103,6 +103,10 @@ pub mod codes {
     pub const N0314: Code = Code::new(314);
     /// A type that cannot be inferred (ADR-0027).
     pub const N0315: Code = Code::new(315);
+    /// `return` or `?` inside a `defer` arm (ADR-0029).
+    pub const N0316: Code = Code::new(316);
+    /// A lambda capturing a linear or affine value (ADR-0029).
+    pub const N0317: Code = Code::new(317);
     /// `assert` outside a `@test` function.
     pub const N0702: Code = Code::new(702);
     /// Adapter hold operation returning a plain `Outcome` (ADR-0022).

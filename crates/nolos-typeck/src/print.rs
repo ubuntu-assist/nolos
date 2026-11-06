@@ -60,6 +60,11 @@ pub fn print(package: &Package, results: &Typeck, tcx: &TyCtxt) -> String {
     out
 }
 
+/// `ty` as source-like text, with hold names (`Hold<XAF, ι0>`), for debug printers.
+pub fn type_text(tcx: &TyCtxt, package: &Package, ty: TyId) -> String {
+    display(tcx, package, ty, true)
+}
+
 fn cur(c: Cur) -> String {
     match c {
         Cur::Const(code) => code.as_str().to_owned(),

@@ -1,0 +1,20 @@
+// `defer`: the header is evaluated first, the hold is moved into the arms, and Copy values are
+// copied. The arms are blocks of the same body (ADR-0029 decision 7).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+account fees: Account<XAF>
+
+fn settle(hold: Hold<XAF>, to: Msisdn, note: String, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => {
+        hold.post(r)
+        sms(to, note)
+      }
+      Aborted(a) => hold.void(a)
+      Timeout => escalate(hold)
+    }
+  }
+}

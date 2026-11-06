@@ -3,6 +3,14 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, MIR (ADR-0029): `nolos-mir` lowers typed HIR to a CFG with explicit places and
+  projections, `move`/`copy`/`read` operands, `Switch` for `match`, `?` and `Outcome`, `Call`
+  and `Defer` terminators, sub-CFGs for `defer` arms and lambdas, a verifier and a debug
+  printer. The driver builds it for a package with no errors. `tests/mir/` has a snapshot per
+  example and per lowering rule. `nolos-typeck` now records each method's receiver mode. New
+  type-checker rules: `return` or `?` in a `defer` arm is N0316, a lambda capturing a linear
+  or affine value is N0317, and interpolating a non-Copy value is N0312 (N0311 first for a
+  `Pin`).
 - M3, prelude file (ADR-0028): the standard signatures moved from Rust match arms to
   `crates/nolos-driver/prelude/prelude.sig.nolos`, embedded in the compiler:
   - a signature dialect chosen by extension (`02` §7), with its own parser entry point, so

@@ -213,12 +213,20 @@ impl<'p> Checker<'p> {
         expected: Option<TyId>,
     ) -> TyId {
         match (res, tail) {
-            (Res::Local(l), []) => bx
-                .types
-                .locals
-                .get(l)
-                .copied()
-                .unwrap_or_else(|| self.error_ty()),
+            (Res::Local(l), []) => {
+                // Locals are numbered in binding order, so an older one is a capture.
+                let older = bx
+                    .lambda_param
+                    .is_some_and(|p| l.into_raw().into_u32() < p.into_raw().into_u32());
+                if older && !bx.captures.iter().any(|(c, _)| *c == l) {
+                    bx.captures.push((l, span));
+                }
+                bx.types
+                    .locals
+                    .get(l)
+                    .copied()
+                    .unwrap_or_else(|| self.error_ty())
+            }
             (Res::Def(d), []) => match &self.p.defs[d].kind {
                 DefKind::Flow(_) | DefKind::Fn(_) => match self.sigs.get(&d).cloned() {
                     Some(sig) => {
@@ -625,6 +633,13 @@ impl<'p> Checker<'p> {
     pub(crate) fn try_op(&mut self, bx: &mut Bx<'p>, e: ExprId, span: Span) -> TyId {
         let t = self.infer(bx, e, None);
         let t = self.resolve(t);
+        if bx.defer_depth > 0 {
+            self.exit_in_defer(span, "`?`");
+            return match self.tcx.get(t).clone() {
+                Ty::Result(ok, _) | Ty::Outcome(ok) => ok,
+                _ => self.error_ty(),
+            };
+        }
         let ret = self.resolve(bx.ret);
         let ret_err = match self.tcx.get(ret).clone() {
             Ty::Result(_, err) => Some(err),

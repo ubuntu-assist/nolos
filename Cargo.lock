@@ -418,6 +418,7 @@ dependencies = [
  "nolos-diagnostics",
  "nolos-hir",
  "nolos-lexer",
+ "nolos-mir",
  "nolos-parser",
  "nolos-resolve",
  "nolos-span",
@@ -462,6 +463,14 @@ version = "0.0.0"
 [[package]]
 name = "nolos-mir"
 version = "0.0.0"
+dependencies = [
+ "la-arena",
+ "nolos-hir",
+ "nolos-span",
+ "nolos-syntax",
+ "nolos-typeck",
+ "nolos-types",
+]
 
 [[package]]
 name = "nolos-opt"

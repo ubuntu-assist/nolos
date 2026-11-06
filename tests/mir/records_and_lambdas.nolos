@@ -1,0 +1,13 @@
+// A non-`@copy` field of a non-Copy record moves the whole record (ADR-0027 decision 10), and
+// a lambda is a sub-CFG with captures (ADR-0029 decision 8).
+type Payout = { @copy to: Msisdn, funds: Money<XAF, 0>, other: Money<XAF, 0> }
+type Employee = { id: String, salary: Amount<XAF, 0> }
+
+fn fields(p: Payout, fees: Account<XAF>) {
+  let to = p.to
+  fees.credit(p.funds)
+}
+
+fn salaries(staff: [Employee], bonus: Amount<XAF, 0>) -> [Amount<XAF, 0>] {
+  staff.map(e -> e.salary + bonus)
+}

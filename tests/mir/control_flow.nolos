@@ -1,0 +1,11 @@
+// `if`, short-circuit operators, `return` and dead code.
+fn branches(a: Bool, b: Bool) -> Int {
+  let c = a && b
+  let d = a || b
+  if c { return 1 }
+  if d { 2 } else { 3 }
+}
+
+fn unit_if(a: Bool) {
+  if a { sms(+237670000000, "yes {a}") }
+}

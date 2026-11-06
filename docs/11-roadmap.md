@@ -45,7 +45,7 @@ sensible diagnostics and a full module.
       becomes a failure when this box is ticked); general errors N0312–N0315 and the standard
       signatures (ADR-0027)
 - [x] Prelude member signatures in the embedded `prelude.sig.nolos` (ADR-0028, N0910)
-- [ ] MIR/CFG builder
+- [x] MIR/CFG builder (ADR-0029); N0316 and N0317
 - [ ] Dataflow framework in `nolos-check`
 - [ ] **Linearity (G1)**: N0101, N0102 (incl. early exit from loops over holds), N0104, N0105
       (from `Local::shadows`, ADR-0026), N0106, N0111, N0112 (ADR-0023)

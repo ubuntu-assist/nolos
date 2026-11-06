@@ -280,6 +280,7 @@ impl<'p> Checker<'p> {
     pub(crate) fn method(
         &mut self,
         bx: &mut Bx<'p>,
+        id: ExprId,
         receiver: ExprId,
         method: Name,
         args: &[Arg],
@@ -330,6 +331,7 @@ impl<'p> Checker<'p> {
         if let Some((block, mut env)) = self.receiver_block(&t) {
             if let Some(m) = block.methods.get(&name) {
                 if m.receiver != SigReceiver::Static {
+                    bx.types.receivers.insert(id, m.receiver);
                     return self.call_signature(bx, &name, m, &mut env, args, span);
                 }
             }

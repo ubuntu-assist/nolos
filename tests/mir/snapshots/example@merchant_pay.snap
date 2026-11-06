@@ -1,0 +1,109 @@
+---
+source: crates/nolos-driver/tests/mir.rs
+---
+flow pay(_1: Customer, _2: Merchant, _3: Amount<XAF, 0>, _4: IdemKey) -> () {
+  let _0: ()
+  let _5: Amount<XAF, 0>  // fee
+  let _6: Collection<MTN_MoMo, XAF, ι2>  // hold
+  let _7: Amount<XAF, 0>
+  let _8: Outcome<ι2>
+  let _9: Receipt<ι2>  // r
+  let _10: ()
+  let _11: Money<XAF, 0>
+  let _12: String
+  let _13: Abort<ι2>  // why
+  let _14: Probe<ι2>  // p
+  let _15: Outcome<ι2>
+  let _16: ()
+  let _17: ()
+  let _18: Receipt<ι2>  // r
+  let _19: Money<XAF, 0>
+  let _20: Abort<ι2>  // r
+  defer#0: probe move _14, header [every = 30s, until = read _6.expiry], captures [copy _2, copy _3, move _6], outcome _15, entry bb12
+  bb0:
+    call method percent(copy _3, 1%, round = round:up) -> _5, bb1
+  bb1:
+    _7 = copy _3 + copy _5
+    call rail merchant_pay::MTN_MoMo::expect(copy _7, expires = 120s) -> _6, bb2
+  bb2:
+    call rail merchant_pay::MTN_MoMo::debit(read _6, read _1.msisdn, copy _4) -> _8, bb3
+  bb3:
+    switch _8 [Committed: bb5, Aborted: bb6, Unknown: bb7]
+  bb4:
+    dead _8
+    dead _6
+    return
+  bb5:
+    _9 = move _8.Committed.0
+    call method post(move _6, move _9) -> _11, bb8
+  bb6:
+    _13 = move _8.Aborted.0
+    call method void(move _6, move _13) -> _0, bb11
+  bb7:
+    _14 = move _8.Unknown.0
+    defer#0 -> bb21
+  bb8:
+    call merchant_pay::pay_out(move _11, copy _2, copy _3) -> _10, bb9
+  bb9:
+    dead _11
+    _12 = str["Paid ", {copy _3}, " to ", {read _2.name}]
+    call prelude sms(read _1.msisdn, copy _12) -> _0, bb10
+  bb10:
+    dead _9
+    goto bb4
+  bb11:
+    dead _13
+    goto bb4
+  bb12:
+    switch _15 [Committed: bb14, Aborted: bb15, Timeout: bb16]
+  bb13:
+    dead _15
+    defer_end
+  bb14:
+    _18 = move _15.Committed.0
+    call method post(move _6, move _18) -> _19, bb17
+  bb15:
+    _20 = move _15.Aborted.0
+    call method void(move _6, move _20) -> _17, bb19
+  bb16:
+    call escalate(move _6) -> _17, bb20
+  bb17:
+    call merchant_pay::pay_out(move _19, copy _2, copy _3) -> _17, bb18
+  bb18:
+    dead _19
+    dead _18
+    goto bb13
+  bb19:
+    dead _20
+    goto bb13
+  bb20:
+    goto bb13
+  bb21:
+    _0 = ()
+    dead _14
+    goto bb4
+}
+
+fn pay_out(_1: Money<XAF, 0>, _2: Merchant, _3: Amount<XAF, 0>) -> () {
+  let _0: ()
+  let _4: (Money<XAF, 0>, Remainder<XAF>)
+  let _5: [Amount<XAF, 0>]
+  let _6: Money<XAF, 0>  // to_m
+  let _7: Remainder<XAF>  // fee
+  let _8: ()
+  bb0:
+    _5 = [copy _3]
+    call prelude split(move _1, copy _5) -> _4, bb1
+  bb1:
+    _6 = move _4.0
+    _7 = move _4.1
+    call method credit(read _2.wallet, move _6) -> _8, bb2
+  bb2:
+    call method credit(merchant_pay::fees, move _7) -> _0, bb3
+  bb3:
+    dead _7
+    dead _6
+    dead _4
+    dead _1
+    return
+}

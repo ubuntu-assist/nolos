@@ -154,8 +154,8 @@ record/enum/tuple/list has the greatest kind of its components.
   contains a linear one.
 - **Linear** values must be used exactly once.
 
-Function types are Copy: no closure captures a linear value. That must be revisited if
-closures are added (ADR-0026 (h)).
+Function types are Copy, because no lambda captures a linear or affine value: that is
+**N0317** (ADR-0026 (h), ADR-0029). Reading a `@copy` field of such a value still captures it.
 
 `Outcome<T>` and `Outcome<ι>` are Linear (because of `Probe`). `Receipt<ι>` and `Abort<ι>` are
 Linear: rail evidence must be used exactly once, by `post`, `void` or `escalate(hold, e)`
@@ -164,15 +164,31 @@ and `Result<T, Reason>` with `T` Copy are Copy.
 
 ## 3. MIR (control-flow graph)
 
-Each `flow`/`fn` body is lowered into a CFG of basic blocks with explicit places:
+Each `flow`/`fn` body is lowered into a CFG of basic blocks with explicit places
+(`nolos-mir`, ADR-0029), if the package has no errors:
 
 ```
 BasicBlock { stmts: [MirStmt], terminator }
 MirStmt ::= place = rvalue | Use(place, Move|Copy|Read) | StorageDead(local)
 Terminator ::= Goto | Branch(cond) | Switch(place, arms) | Return | Defer(id) | Call(..)
+             | DeferEnd | ClosureEnd(value) | Unreachable
+Operand ::= Move place | Copy place | Read place | constant
+place ::= local { .field | .0 | .Variant.0 }
 ```
 
-Every linear use is recorded as `Move`. `@copy` field reads are `Read`.
+Every linear use is recorded as `Move`. `@copy` field reads are `Read`. A use is an operand
+where it happens; the `Use` statement is for a use with no value.
+
+- **Move paths.** Destructuring moves each part, and `_` moves nothing, so a part never moved
+  is live at `StorageDead` or `Return`. A variant part exists only on its own `Switch` arm.
+- `StorageDead` is emitted only for non-Copy locals, at scope end. An expression statement has
+  its own scope.
+- All calls are terminators. A rail call `Read`s its hold, and a method's receiver follows its
+  prelude mode.
+- `for` lowers to `list.next` and a `Switch`; the list is moved only on `None`, so leaving the
+  loop early leaves it live (§4).
+- `Defer(id)` continues in the flow. Its arms are blocks of the same body, entered by a `Switch`
+  on a fresh outcome local, and they end in `DeferEnd`. Lambdas are sub-CFGs too.
 
 ## 4. Linearity check (G1)
 

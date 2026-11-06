@@ -29,6 +29,11 @@ pub fn print(package: &Package) -> String {
     modules.iter().map(render_sexp).collect::<Vec<_>>().join("")
 }
 
+/// `res` as snapshots print it, for a resolution outside any body.
+pub fn res_text(package: &Package, res: Res) -> String {
+    Printer { p: package }.res_text(res, None)
+}
+
 struct Printer<'p> {
     p: &'p Package,
 }

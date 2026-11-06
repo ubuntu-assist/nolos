@@ -8,3 +8,11 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+la-arena = "0.3.1"
+nolos-hir = { version = "0.0.0", path = "../nolos-hir" }
+nolos-span = { version = "0.0.0", path = "../nolos-span" }
+nolos-syntax = { version = "0.0.0", path = "../nolos-syntax" }
+nolos-typeck = { version = "0.0.0", path = "../nolos-typeck" }
+nolos-types = { version = "0.0.0", path = "../nolos-types" }

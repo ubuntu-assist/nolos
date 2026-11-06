@@ -29,11 +29,12 @@ use nolos_currency::CurrencyTable;
 use nolos_diagnostics::{codes, Code, Diagnostic, Label};
 use nolos_hir::{BodyId, DefId, DefKind, ExprId, LocalId, Package, PatId};
 use nolos_span::Span;
+use nolos_syntax::sig::SigReceiver;
 use nolos_types::{Cur, HoldName, Scale, Ty, TyCtxt, TyId};
 
 use infer::{Clash, Infer};
 
-pub use print::print;
+pub use print::{print, type_text};
 pub use signatures::Signatures;
 
 /// How a field or method access uses its base (for the MIR builder, `03` §3).
@@ -57,6 +58,8 @@ pub struct BodyTypes {
     pub locals: ArenaMap<LocalId, TyId>,
     /// For each field access, whether it reads or moves its base.
     pub access: HashMap<ExprId, Access>,
+    /// For each method call, what it does with its receiver (ADR-0028).
+    pub receivers: HashMap<ExprId, SigReceiver>,
 }
 
 /// The result of [`typeck`].

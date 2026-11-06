@@ -1,0 +1,18 @@
+// `?` is a `Switch` with an early return. Into `Result<_, Reason>`, an error with a `.reason`
+// propagates that (`01` §4).
+fn same_error(w: Wallet, a: Amount<XAF, 0>) -> Result<(), Insufficient> {
+  let h = w.reserve(a, expires = 1m)?
+  h.void("done")
+  Ok(())
+}
+
+fn to_reason(w: Wallet, a: Amount<XAF, 0>) -> Result<(), Reason> {
+  let h = w.reserve(a, expires = 1m)?
+  h.void("done")
+  Ok(())
+}
+
+fn outcome(o: Outcome<Int>) -> Result<Int, Reason> {
+  let n = o?
+  Ok(n)
+}

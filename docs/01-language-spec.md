@@ -252,6 +252,9 @@ currency's default scale, so `reserve`, `hold_funds` and `R::expect` take an
   field of a non-Copy record moves the whole record: there are no partial moves.
 - **The test prelude** (`simulate`, `ledger`, fixtures) is not type-checked until M4. Each
   `@test` fn that uses it gets the note N0006.
+- **Strings.** An interpolated value must be Copy (N0312), and a `Pin` is N0311 first.
+- **Lambdas** cannot capture a linear or affine value (**N0317**), which is why a function type
+  can be Copy (ADR-0026 (h), ADR-0029).
 - **General type errors:**
   - N0312 mismatched types;
   - N0313 no such method, field or rail operation;
@@ -449,6 +452,8 @@ Semantics:
 - Captured variables: linear values used in the arms are **moved into** the deferred block.
   They are unusable after the `defer` statement (N0104 if used). Once scheduled, they are owned
   by the runtime scheduler, not by the flow (ADR-0023).
+- `return` and `?` inside an arm are **N0316** (ADR-0029): an arm runs after the flow has
+  returned, so there is nothing to return to.
 - Inside the block, only effects allowed in reconciliation context may be used: no `session`
   steps, and no `reserve`, `hold_funds` or `expect` (N0603, `03-type-system.md` §7.1).
 

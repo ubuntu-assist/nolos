@@ -1,0 +1,67 @@
+---
+source: crates/nolos-driver/tests/mir.rs
+---
+fn settle(_1: Hold<XAF, ι0>, _2: Msisdn, _3: String, _4: IdemKey) -> () {
+  let _0: ()
+  let _5: Outcome<ι0>
+  let _6: Receipt<ι0>  // r
+  let _7: Abort<ι0>  // why
+  let _8: Probe<ι0>  // p
+  let _9: Outcome<ι0>
+  let _10: ()
+  let _11: ()
+  let _12: Receipt<ι0>  // r
+  let _13: ()
+  let _14: Abort<ι0>  // a
+  defer#0: probe move _8, header [every = 30s, until = read _1.expiry], captures [move _1, copy _2, copy _3], outcome _9, entry bb8
+  bb0:
+    call rail defer_captures::Switch::transfer(read _1, copy _2, copy _4) -> _5, bb1
+  bb1:
+    switch _5 [Committed: bb3, Aborted: bb4, Unknown: bb5]
+  bb2:
+    dead _5
+    dead _1
+    return
+  bb3:
+    _6 = move _5.Committed.0
+    call method post(move _1, move _6) -> _0, bb6
+  bb4:
+    _7 = move _5.Aborted.0
+    call method void(move _1, move _7) -> _0, bb7
+  bb5:
+    _8 = move _5.Unknown.0
+    defer#0 -> bb17
+  bb6:
+    dead _6
+    goto bb2
+  bb7:
+    dead _7
+    goto bb2
+  bb8:
+    switch _9 [Committed: bb10, Aborted: bb11, Timeout: bb12]
+  bb9:
+    dead _9
+    defer_end
+  bb10:
+    _12 = move _9.Committed.0
+    call method post(move _1, move _12) -> _13, bb13
+  bb11:
+    _14 = move _9.Aborted.0
+    call method void(move _1, move _14) -> _11, bb15
+  bb12:
+    call escalate(move _1) -> _11, bb16
+  bb13:
+    call prelude sms(copy _2, copy _3) -> _11, bb14
+  bb14:
+    dead _12
+    goto bb9
+  bb15:
+    dead _14
+    goto bb9
+  bb16:
+    goto bb9
+  bb17:
+    _0 = ()
+    dead _8
+    goto bb2
+}

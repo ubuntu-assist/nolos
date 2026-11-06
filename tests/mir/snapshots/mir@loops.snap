@@ -1,0 +1,98 @@
+---
+source: crates/nolos-driver/tests/mir.rs
+---
+fn void_all(_1: [∃ι*.Hold<XAF, ι*>]) -> () {
+  let _0: ()
+  let _2: [∃ι*.Hold<XAF, ι*>]
+  let _3: Option<Hold<XAF, ι0>>
+  let _4: Hold<XAF, ι0>  // part
+  let _5: ()
+  let _6: Reason
+  bb0:
+    _2 = move _1
+    goto bb1
+  bb1:
+    call list.next(read _2) -> _3, bb2
+  bb2:
+    switch _3 [Some: bb3, None: bb4]
+  bb3:
+    _4 = move _3.Some.0
+    _6 = str["not needed"]
+    call method void(move _4, copy _6) -> _5, bb5
+  bb4:
+    use move _2
+    _0 = ()
+    dead _2
+    dead _1
+    return
+  bb5:
+    dead _4
+    dead _3
+    goto bb1
+}
+
+fn leaves_early(_1: [∃ι*.Hold<XAF, ι*>], _2: Bool) -> () {
+  let _0: ()
+  let _3: [∃ι*.Hold<XAF, ι*>]
+  let _4: Option<Hold<XAF, ι1>>
+  let _5: Hold<XAF, ι1>  // part
+  let _6: ()
+  let _7: ()
+  let _8: Reason
+  bb0:
+    _3 = move _1
+    goto bb1
+  bb1:
+    call list.next(read _3) -> _4, bb2
+  bb2:
+    switch _4 [Some: bb3, None: bb4]
+  bb3:
+    _5 = move _4.Some.0
+    _8 = str["not needed"]
+    call method void(move _5, copy _8) -> _7, bb5
+  bb4:
+    use move _3
+    _0 = ()
+    dead _3
+    dead _1
+    return
+  bb5:
+    branch copy _2 [true: bb6, false: bb7]
+  bb6:
+    _0 = ()
+    return
+  bb7:
+    _6 = ()
+    goto bb8
+  bb8:
+    dead _5
+    dead _4
+    goto bb1
+}
+
+fn copy_list(_1: [Int]) -> Int {
+  let _0: Int
+  let _2: Int  // total
+  let _3: [Int]
+  let _4: Option<Int>
+  let _5: Int  // x
+  let _6: ()
+  let _7: Int  // y
+  bb0:
+    _2 = 0
+    _3 = copy _1
+    goto bb1
+  bb1:
+    call list.next(read _3) -> _4, bb2
+  bb2:
+    switch _4 [Some: bb3, None: bb4]
+  bb3:
+    _5 = copy _4.Some.0
+    _7 = copy _5 + copy _2
+    _6 = ()
+    goto bb1
+  bb4:
+    use copy _3
+    _0 = copy _2
+    return
+}
