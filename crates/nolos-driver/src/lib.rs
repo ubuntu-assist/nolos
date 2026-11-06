@@ -32,6 +32,19 @@ pub struct SourceModule {
     pub file: FileId,
 }
 
+/// The verified IR of a package that passed [`check`], or an internal compiler error: the
+/// checks should have rejected anything lowering or the verifier cannot accept.
+pub fn lower_ir(checked: &Checked, currencies: &CurrencyTable) -> Result<nolos_ir::Module, Ice> {
+    let mir = checked
+        .mir
+        .as_ref()
+        .ok_or_else(|| Ice("the IR needs a package with no errors".to_owned()))?;
+    let module =
+        nolos_ir::lower(&checked.package, mir, &checked.tcx, currencies, "package").map_err(Ice)?;
+    nolos_ir::verify::verify(&module).map_err(|e| Ice(e.join("\n")))?;
+    Ok(module)
+}
+
 /// The result of [`check`].
 #[derive(Debug)]
 pub struct Checked {

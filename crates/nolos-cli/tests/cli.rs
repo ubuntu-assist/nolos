@@ -108,7 +108,6 @@ fn other_commands_are_not_implemented_with_exit_2() {
             "timeout,late_success",
         ],
         &["fmt", "examples", "--check"],
-        &["ir", "examples/p2p.nolos"],
         &["lsp"],
     ];
     for args in cases {
@@ -116,6 +115,16 @@ fn other_commands_are_not_implemented_with_exit_2() {
         assert_eq!(out.status.code(), Some(2), "nolos {args:?}");
         assert!(stderr(&out).contains("not implemented"), "nolos {args:?}");
     }
+}
+
+/// `nolos ir` prints the verified `.kir` of a file.
+#[test]
+fn ir_prints_a_file() {
+    let out = nolos(&["ir", "examples/p2p.nolos"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.starts_with("module p2p"), "{text}");
+    assert!(text.contains("checkpoint #seg_1"), "{text}");
 }
 
 #[test]

@@ -1,0 +1,9 @@
+; expect: rule 1
+module t
+
+fn @t::f() -> Int effects{} {
+bb0:
+  %a: Int = const.int 1
+  %a: Int = const.int 2
+  return %a
+}

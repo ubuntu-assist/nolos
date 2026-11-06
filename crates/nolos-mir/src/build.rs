@@ -1,6 +1,6 @@
 //! The builder's state: locals, blocks, scopes and sub-CFGs.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use la_arena::{Arena, ArenaMap, Idx, RawIdx};
 use nolos_hir as hir;
@@ -70,6 +70,7 @@ fn lower_body(
             entry,
             defers: Vec::new(),
             closures: Vec::new(),
+            field_tys: HashMap::new(),
         },
         cur: entry,
         map: ArenaMap::default(),

@@ -1,0 +1,10 @@
+; expect: rule 11
+module t
+
+flow @t::f(%p: Probe<Int>, %m: Money<XAF, 0>, %w: Wallet) -> Outcome<Int> effects{} durable {
+bb0:
+  checkpoint #seg_1, live=[]
+  %o: Outcome<Int> = probe.status %p
+  ledger.credit %w, %m
+  return %o
+}

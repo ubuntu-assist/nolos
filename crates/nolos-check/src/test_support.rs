@@ -49,6 +49,7 @@ impl TestBody {
                 entry,
                 defers: Vec::new(),
                 closures: Vec::new(),
+                field_tys: std::collections::HashMap::new(),
             },
             cur: entry,
             span,

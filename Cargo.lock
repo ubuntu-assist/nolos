@@ -390,6 +390,7 @@ dependencies = [
  "nolos-currency",
  "nolos-diagnostics",
  "nolos-driver",
+ "nolos-ir",
  "nolos-span",
 ]
 
@@ -427,6 +428,7 @@ dependencies = [
  "nolos-currency",
  "nolos-diagnostics",
  "nolos-hir",
+ "nolos-ir",
  "nolos-lexer",
  "nolos-mir",
  "nolos-parser",
@@ -454,6 +456,15 @@ dependencies = [
 [[package]]
 name = "nolos-ir"
 version = "0.0.0"
+dependencies = [
+ "nolos-currency",
+ "nolos-hir",
+ "nolos-mir",
+ "nolos-span",
+ "nolos-syntax",
+ "nolos-typeck",
+ "nolos-types",
+]
 
 [[package]]
 name = "nolos-lexer"

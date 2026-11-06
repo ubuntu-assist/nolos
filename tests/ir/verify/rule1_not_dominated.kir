@@ -1,0 +1,14 @@
+; expect: rule 1
+module t
+
+fn @t::f(%c: Bool) -> Int effects{} {
+bb0:
+  br %c, bb1, bb2
+bb1:
+  %a: Int = const.int 1
+  jump bb3
+bb2:
+  jump bb3
+bb3:
+  return %a
+}

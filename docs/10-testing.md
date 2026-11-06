@@ -12,7 +12,7 @@
 | Check | `tests/check/{pass,fail,pending}/` | `insta` | Programs that must compile (HIR and type snapshot) / must be rejected (diagnostics); a file or a package directory per case; each `fail/` case names its codes, so every diagnostic has a test there; `pending/` holds negative tests of later phases; every example except those skipped until M8 (ADR-0026) |
 | MIR | `tests/mir/`, `tests/mir/snapshots/` | `insta` | One snapshot per example and per lowering rule; every passing program builds verified MIR (ADR-0029); invalid programs declare `// expect: N0102 line 14`, and any other diagnostic fails (ADR-0030) |
 | Phases on programs | `crates/nolos-tests/tests/` | `cargo test` | A phase run on compiled programs, e.g. dataflow fixed points; a separate crate so that no phase crate depends on `nolos-driver` |
-| IR | `tests/ir/` | `insta` | Lowering output (`.kir`) + verifier |
+| IR | `tests/ir/`, `tests/ir/snapshots/` | `insta` | One `.kir` snapshot per example and per lowering rule; every program that compiles lowers to verified IR and round-trips through `.kir`; `tests/ir/verify/*.kir` break one rule each, named in `; expect: rule 3`; a tripwire per deferred rule (ADR-0033) |
 | Codegen golden | `tests/codegen/<target>/` | `insta` | Generated source snapshots |
 | Host compile | CI job | `tsc`, `kotlinc`, `go vet` | Generated code compiles cleanly |
 | Simulation | `tests/sim/` | `nolos test --simulate` | Fault scenarios per example |

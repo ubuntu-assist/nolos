@@ -1,0 +1,8 @@
+; expect: rule 2
+module t
+
+fn @t::f(%a: Int) -> Int effects{} {
+bb0:
+  %b: Int = call @t::missing(%a)
+  return %b
+}

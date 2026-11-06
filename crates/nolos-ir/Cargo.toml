@@ -8,3 +8,12 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+nolos-currency = { version = "0.0.0", path = "../nolos-currency" }
+nolos-hir = { version = "0.0.0", path = "../nolos-hir" }
+nolos-mir = { version = "0.0.0", path = "../nolos-mir" }
+nolos-span = { version = "0.0.0", path = "../nolos-span" }
+nolos-syntax = { version = "0.0.0", path = "../nolos-syntax" }
+nolos-typeck = { version = "0.0.0", path = "../nolos-typeck" }
+nolos-types = { version = "0.0.0", path = "../nolos-types" }

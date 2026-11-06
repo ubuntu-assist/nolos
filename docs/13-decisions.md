@@ -1580,7 +1580,7 @@ specified but enforced nowhere, and that HIR dropped annotation arguments.
 5. **`@audit` covers every body with ledger effects**, `fn`s and defer arms as well as flows.
    Before this, `part.post(r)` in `pay_one` would never have been journaled.
    - The audited operations are `reserve`, `post`, `void`, `credit`, `capture`, `convert`,
-     `escalate`, `hold_funds`, `expect`, `split_by` and rail calls.
+     `escalate`, `hold_funds`, `expect`, `split_by`, `absorb_into` and rail calls.
    - `@audit(off, "reason")` turns it off for one item and its arms. HIR keeps the arguments
      (`Def::audit`). Anything else after `@audit(`, such as `off` with no reason or an empty
      reason, is the new error **N0703**.

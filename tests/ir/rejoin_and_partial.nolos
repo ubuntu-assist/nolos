@@ -1,0 +1,31 @@
+// A nested test that fails rebuilds what earlier tests took apart, with a linear payload:
+// `other` is `Some(m)` when the second test fails.
+fn nested_failure(a: Option<Money<XAF, 0>>, b: Option<Int>, w: Wallet) {
+  match (a, b) {
+    (Some(m), Some(n)) => w.credit(m)
+    (other, _) => keep(other, w)
+  }
+}
+
+fn keep(o: Option<Money<XAF, 0>>, w: Wallet) {
+  match o {
+    Some(m) => w.credit(m)
+    None => ()
+  }
+}
+
+fn loop_over_copies(xs: [Int]) -> Int {
+  let count = 0
+  for x in xs {
+    let y = x + 1
+  }
+  count
+}
+
+fn branches(flag: Bool, a: Amount<XAF, 0>, b: Amount<XAF, 0>) -> Amount<XAF, 0> {
+  if flag && a > b {
+    a
+  } else {
+    b
+  }
+}

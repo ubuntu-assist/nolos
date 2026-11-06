@@ -1,0 +1,9 @@
+; expect: rule 11
+module t
+extern @t::durable() -> () durable
+
+flow @t::f() -> () effects{} durable {
+bb0:
+  call @t::durable()
+  return ()
+}

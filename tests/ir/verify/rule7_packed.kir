@@ -1,0 +1,8 @@
+; expect: rule 7
+module t
+
+fn @t::f(%l: [∃ι*.Hold<XAF, ι*>], %g: fn(Int) -> Int) -> () effects{} {
+bb0:
+  %m: [Int] = list.map %l, %g
+  return ()
+}

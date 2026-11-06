@@ -158,7 +158,10 @@ impl Builder<'_> {
                 ExprKind::Field { base, field } => {
                     let base = self.place_of(*base);
                     let name = self.p.text(field.symbol).to_owned();
-                    return base.project(Projection::Field(name));
+                    let place = base.project(Projection::Field(name));
+                    let ty = self.expr_ty(e);
+                    self.body.field_tys.insert(place.clone(), ty);
+                    return place;
                 }
                 _ => {}
             }
@@ -201,13 +204,15 @@ impl Builder<'_> {
                     self.expr_into(*base, &Place::local(whole));
                     let ty = self.expr_ty(e);
                     let mode = self.mode(ty);
-                    return Operand::Place(
-                        Place::local(whole).project(Projection::Field(name)),
-                        mode,
-                    );
+                    let place = Place::local(whole).project(Projection::Field(name));
+                    self.body.field_tys.insert(place.clone(), ty);
+                    return Operand::Place(place, mode);
                 }
                 let base = self.place_of(*base);
-                Operand::Place(base.project(Projection::Field(name)), UseMode::Read)
+                let place = base.project(Projection::Field(name));
+                let ty = self.expr_ty(e);
+                self.body.field_tys.insert(place.clone(), ty);
+                Operand::Place(place, UseMode::Read)
             }
             _ => {
                 let ty = self.expr_ty(e);
@@ -511,6 +516,7 @@ impl Builder<'_> {
         // Into a `Result<_, Reason>`, an error with a `.reason` propagates that (`01` §4).
         let value = if self.ret_err == Some(reason) && err_ty != reason {
             let field = payload.project(Projection::Field("reason".to_owned()));
+            self.body.field_tys.insert(field.clone(), reason);
             Operand::Place(field, UseMode::Read)
         } else {
             let mode = self.mode(err_ty);

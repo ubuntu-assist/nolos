@@ -1,0 +1,8 @@
+; expect: rule 6
+module t
+
+fn @t::f(%h: Hold<XAF, ι0>, %r: Receipt<ι1>) -> () effects{ledger} {
+bb0:
+  ledger.post %h, %r
+  return ()
+}

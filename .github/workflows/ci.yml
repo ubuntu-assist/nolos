@@ -57,6 +57,18 @@ jobs:
           mkdir -p corpus/parser
           cargo +nightly fuzz run parser corpus/parser ../examples ../tests/parser/ok ../tests/parser/err \
             -- -dict=parser.dict -max_total_time=300
+      - name: kir parser
+        working-directory: fuzz
+        run: |
+          mkdir -p corpus/kir_parser
+          cargo +nightly fuzz run kir_parser corpus/kir_parser ../tests/ir/verify \
+            -- -dict=kir.dict -max_total_time=300
+      - name: verifier
+        working-directory: fuzz
+        run: |
+          mkdir -p corpus/verifier
+          cargo +nightly fuzz run verifier corpus/verifier ../tests/ir/verify \
+            -- -dict=kir.dict -max_total_time=300
       - name: upload crash artifacts
         if: failure()
         uses: actions/upload-artifact@v4

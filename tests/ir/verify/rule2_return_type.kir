@@ -1,0 +1,7 @@
+; expect: rule 2
+module t
+
+fn @t::f(%a: Int) -> Bool effects{} {
+bb0:
+  return %a
+}

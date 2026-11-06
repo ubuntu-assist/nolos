@@ -32,6 +32,7 @@ flows(invocation_id PK, flow, args_hash, state, result_json, created_at, finishe
 checkpoints(id, invocation_id, defer_id NULL, segment_index, continuation_json, owned_json,
             binding NULL, idem_key NULL, hold_id NULL, request_hash NULL, sent_at NULL,
             created_at)                                 -- deleted when the flow or arm is aborted
+    -- continuation_json is a stack of frames (function, segment, live values), ADR-0033
 holds(id, kind, account_id, binding NULL, idem_key NULL, amount_minor, deposited_minor,
       state, expires_at, version)                      -- kind ∈ {hold, collection}
 defers(id, invocation_id, defer_id, state, arm NULL, segment_index, next_run_at, until_at,

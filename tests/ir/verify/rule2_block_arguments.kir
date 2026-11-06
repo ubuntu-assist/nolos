@@ -1,0 +1,9 @@
+; expect: rule 2
+module t
+
+fn @t::f(%a: Int) -> Int effects{} {
+bb0:
+  jump bb1
+bb1(%b: Int):
+  return %b
+}

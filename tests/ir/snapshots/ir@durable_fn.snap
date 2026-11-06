@@ -1,0 +1,76 @@
+---
+source: crates/nolos-driver/tests/ir.rs
+---
+module package
+rail durable_fn::Switch : rails::mojaloop::Mojaloop_FSPIOP_v1_1
+
+fn @durable_fn::inner(%hold: Hold<XAF, ι0>, %to: Msisdn, %key: IdemKey) -> () effects{journal,ledger,rail(durable_fn::Switch),reconcile} durable audit {
+bb0:
+  journal.emit rail_call, [%hold, %to, %key]
+  checkpoint #seg_1, live=[%hold], key=%key, hold=%hold, request=[%hold, %to]
+  %t4: Outcome<ι0> = rail.call durable_fn::Switch::transfer(%hold, %to), key=%key
+  switch.outcome %t4, committed: bb1, aborted: bb2, unknown: bb3
+bb1(%r: Receipt<ι0>):
+  journal.emit post, [%hold, %r]
+  ledger.post %hold, %r
+  jump bb8
+bb2(%why: Abort<ι0>):
+  journal.emit void, [%hold, %why]
+  ledger.void %hold, %why
+  jump bb8
+bb3(%p: Probe<ι0>):
+  checkpoint #seg_2, live=[%hold]
+  %t8: Outcome<ι0> = probe.status %p
+  switch.outcome %t8, committed: bb4, aborted: bb5, unknown: bb6
+bb4(%r.1: Receipt<ι0>):
+  journal.emit post, [%hold, %r.1]
+  ledger.post %hold, %r.1
+  jump bb7
+bb5(%why.1: Abort<ι0>):
+  journal.emit void, [%hold, %why.1]
+  ledger.void %hold, %why.1
+  jump bb7
+bb6(%q: Probe<ι0>):
+  journal.emit escalate, [%hold, %q]
+  escalate %hold, %q
+  jump bb7
+bb7:
+  jump bb8
+bb8:
+  return ()
+}
+
+fn @durable_fn::outer(%hold: Hold<XAF, ι1>, %to: Msisdn, %key: IdemKey, %again: Msisdn) -> Msisdn effects{journal,ledger,rail(durable_fn::Switch),reconcile} durable audit {
+bb0:
+  call @durable_fn::inner(%hold, %to, %key), frame=#seg_1, live=[%again]
+  return %again
+}
+
+flow @durable_fn::run(%w: Wallet, %to: Msisdn, %amt: Amount<XAF, 0>, %key: IdemKey) -> Result<(), Insufficient> effects{journal,ledger,notify,rail(durable_fn::Switch),reconcile} durable audit {
+bb0:
+  %t6: Result<Hold<XAF, ι2>, Insufficient> = ledger.reserve %w, %amt, expires=1m
+  journal.emit reserve, [%w, %amt, %t6]
+  switch.result %t6, ok: bb1, err: bb2
+bb1(%hold: Hold<XAF, ι2>):
+  %kept: Msisdn = call @durable_fn::outer(%hold, %to, %key, %to), frame=#seg_1, live=[]
+  %t9: String = const.str "sent"
+  notify.sms %kept, %t9
+  %t0.1: Result<(), Insufficient> = enum.make Ok, ()
+  return %t0.1
+bb2(%payload: Insufficient):
+  %t0: Result<(), Insufficient> = enum.make Err, %payload
+  return %t0
+}
+
+fn @durable_fn::audited(%a: Wallet, %m: Money<XAF, 0>) -> () effects{journal,ledger} audit {
+bb0:
+  journal.emit credit, [%a, %m]
+  ledger.credit %a, %m
+  return ()
+}
+
+fn @durable_fn::silent(%a: Wallet, %m: Money<XAF, 0>) -> () effects{ledger} {
+bb0:
+  ledger.credit %a, %m
+  return ()
+}

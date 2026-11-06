@@ -105,10 +105,33 @@ dependencies = [
  "libfuzzer-sys",
  "nolos-currency",
  "nolos-diagnostics",
+ "nolos-ir",
  "nolos-lexer",
  "nolos-parser",
  "nolos-span",
  "nolos-syntax",
+]
+
+[[package]]
+name = "nolos-hir"
+version = "0.0.0"
+dependencies = [
+ "la-arena",
+ "nolos-span",
+ "nolos-syntax",
+]
+
+[[package]]
+name = "nolos-ir"
+version = "0.0.0"
+dependencies = [
+ "nolos-currency",
+ "nolos-hir",
+ "nolos-mir",
+ "nolos-span",
+ "nolos-syntax",
+ "nolos-typeck",
+ "nolos-types",
 ]
 
 [[package]]
@@ -119,6 +142,18 @@ dependencies = [
  "nolos-diagnostics",
  "nolos-span",
  "nolos-syntax",
+]
+
+[[package]]
+name = "nolos-mir"
+version = "0.0.0"
+dependencies = [
+ "la-arena",
+ "nolos-hir",
+ "nolos-span",
+ "nolos-syntax",
+ "nolos-typeck",
+ "nolos-types",
 ]
 
 [[package]]
@@ -140,6 +175,27 @@ version = "0.0.0"
 dependencies = [
  "la-arena",
  "nolos-span",
+]
+
+[[package]]
+name = "nolos-typeck"
+version = "0.0.0"
+dependencies = [
+ "la-arena",
+ "nolos-currency",
+ "nolos-diagnostics",
+ "nolos-hir",
+ "nolos-span",
+ "nolos-syntax",
+ "nolos-types",
+]
+
+[[package]]
+name = "nolos-types"
+version = "0.0.0"
+dependencies = [
+ "nolos-currency",
+ "nolos-hir",
 ]
 
 [[package]]

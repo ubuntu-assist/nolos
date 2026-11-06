@@ -1,0 +1,38 @@
+// A `fn` that reaches a rail call is durable, and so is one that calls it: a caller names the
+// frame that resumes it (ADR-0033 decision 1). `audited` journals in a `fn`, and `silent` has
+// its reason.
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn inner(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => match p.status() {
+      Committed(r) => hold.post(r)
+      Aborted(why) => hold.void(why)
+      Unknown(q) => escalate(hold, q)
+    }
+  }
+}
+
+fn outer(hold: Hold<XAF>, to: Msisdn, key: IdemKey, again: Msisdn) -> Msisdn {
+  inner(hold, to, key)
+  again
+}
+
+flow run(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 1m)?
+  let kept = outer(hold, to, key, to)
+  sms(kept, "sent")
+  Ok(())
+}
+
+fn audited(a: Wallet, m: Money<XAF, 0>) {
+  a.credit(m)
+}
+
+@audit(off, "the settlement batch journals this")
+fn silent(a: Wallet, m: Money<XAF, 0>) {
+  a.credit(m)
+}

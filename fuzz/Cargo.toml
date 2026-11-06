@@ -12,6 +12,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 nolos-currency = { path = "../crates/nolos-currency" }
 nolos-diagnostics = { path = "../crates/nolos-diagnostics" }
+nolos-ir = { path = "../crates/nolos-ir" }
 nolos-lexer = { path = "../crates/nolos-lexer" }
 nolos-parser = { path = "../crates/nolos-parser" }
 nolos-span = { path = "../crates/nolos-span" }
@@ -31,6 +32,20 @@ bench = false
 [[bin]]
 name = "parser"
 path = "fuzz_targets/parser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kir_parser"
+path = "fuzz_targets/kir_parser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "verifier"
+path = "fuzz_targets/verifier.rs"
 test = false
 doc = false
 bench = false

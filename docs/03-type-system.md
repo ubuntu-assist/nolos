@@ -315,7 +315,7 @@ Each function has an effect row:
 ```
 
 - `flow` may have any effects. `fn` effects are inferred and must be a subset of the caller's
-  allowed effects.
+  allowed effects. A `fn` that reaches a rail call is durable (ADR-0033).
 - Inside `defer reconcile` arms: `session(_)`, `reserve`, `hold_funds` and `expect` are
   forbidden (N0603, ADR-0023).
 - The function given to `split_by` must have no effects → **N0606** (ADR-0023).

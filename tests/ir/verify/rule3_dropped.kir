@@ -1,0 +1,7 @@
+; expect: rule 3
+module t
+
+fn @t::f(%m: Money<XAF, 0>) -> () effects{} {
+bb0:
+  return ()
+}

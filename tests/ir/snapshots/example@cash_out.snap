@@ -1,0 +1,69 @@
+---
+source: crates/nolos-driver/tests/ir.rs
+---
+module cash_out
+rail cash_out::Orange_Money : rails::gsma::GsmaMM_v1_2
+extern @cash_out::cash_out_fee(Amount<XAF, 0>) -> Amount<XAF, 0>
+defer #0 (Agent, Amount<XAF, 0>, Collection<Orange_Money, XAF, ι1>) committed=@cash_out::cash_out$d0$committed, aborted=@cash_out::cash_out$d0$aborted, timeout=@cash_out::cash_out$d0$timeout
+
+flow @cash_out::cash_out(%c: Customer, %a: Agent, %amt: Amount<XAF, 0>, %key: IdemKey) -> () effects{journal,ledger,rail(cash_out::Orange_Money),reconcile} durable audit {
+bb0:
+  %fee: Amount<XAF, 0> = call @cash_out::cash_out_fee(%amt)
+  %t7: Amount<XAF, 0> = add.amount %amt, %fee
+  journal.emit expect, [%t7, cash_out::Orange_Money]
+  %hold: Collection<Orange_Money, XAF, ι1> = ledger.expect cash_out::Orange_Money, %t7, expires=90s
+  %msisdn: Msisdn = read %c, field=msisdn
+  journal.emit rail_call, [%hold, %msisdn, %key]
+  checkpoint #seg_1, live=[%a, %amt, %hold], key=%key, hold=%hold, request=[%hold, %msisdn]
+  %t8: Outcome<ι1> = rail.call cash_out::Orange_Money::debit(%hold, %msisdn), key=%key
+  switch.outcome %t8, committed: bb1, aborted: bb2, unknown: bb3
+bb1(%r: Receipt<ι1>):
+  journal.emit post, [%hold, %r]
+  %t10: Money<XAF, 0> = ledger.post %hold, %r
+  call @cash_out::settle(%t10, %a, %amt)
+  jump bb4
+bb2(%why: Abort<ι1>):
+  journal.emit void, [%hold, %why]
+  ledger.void %hold, %why
+  jump bb4
+bb3(%p: Probe<ι1>):
+  %expiry: Instant = read %hold, field=expiry
+  defer.schedule #0, probe=%p, every=20s, until=%expiry, captured=[%a, %amt, %hold]
+  jump bb4
+bb4:
+  return ()
+}
+
+fn @cash_out::settle(%funds: Money<XAF, 0>, %a: Agent, %amt: Amount<XAF, 0>) -> () effects{journal,ledger} audit {
+bb0:
+  %t5: [Amount<XAF, 0>] = list.make %amt
+  %part: Money<XAF, 0>, %part.1: Remainder<XAF> = split %funds, [%t5], owned=[]
+  %float: Wallet = read %a, field=float
+  journal.emit credit, [%float, %part]
+  ledger.credit %float, %part
+  journal.emit credit, [%part.1, cash_out::revenue]
+  ledger.credit cash_out::revenue, %part.1
+  return ()
+}
+
+arm @cash_out::cash_out$d0$committed(%a: Agent, %amt: Amount<XAF, 0>, %hold: Collection<Orange_Money, XAF, ι1>, %payload: Receipt<ι1>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit post, [%hold, %payload]
+  %t17: Money<XAF, 0> = ledger.post %hold, %payload
+  call @cash_out::settle(%t17, %a, %amt)
+  return ()
+}
+
+arm @cash_out::cash_out$d0$aborted(%a: Agent, %amt: Amount<XAF, 0>, %hold: Collection<Orange_Money, XAF, ι1>, %payload: Abort<ι1>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit void, [%hold, %payload]
+  ledger.void %hold, %payload
+  return ()
+}
+
+arm @cash_out::cash_out$d0$timeout(%a: Agent, %amt: Amount<XAF, 0>, %hold: Collection<Orange_Money, XAF, ι1>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit escalate, [%hold]
+  escalate %hold
+  return ()
+}

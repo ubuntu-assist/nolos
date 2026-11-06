@@ -1,0 +1,9 @@
+; expect: rule 5
+module t
+
+fn @t::f(%o: Outcome<ι0>) -> (Outcome<ι0>, Int) effects{} {
+bb0:
+  %n: Int = const.int 1
+  %t: (Outcome<ι0>, Int) = tuple.make %o, %n
+  return %t
+}

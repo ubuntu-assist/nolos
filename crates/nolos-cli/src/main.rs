@@ -111,7 +111,7 @@ fn main() -> ExitCode {
         Command::Test { .. } => not_implemented("test"),
         Command::Fmt { .. } => not_implemented("fmt"),
         Command::Explain { code } => explain(&code),
-        Command::Ir { .. } => not_implemented("ir"),
+        Command::Ir { file } => ir(&file),
         Command::Lsp => not_implemented("lsp"),
     };
     ExitCode::from(code)
@@ -194,6 +194,95 @@ impl From<String> for Failure {
     fn from(message: String) -> Self {
         Failure::Read(message)
     }
+}
+
+/// Prints the IR of `file`, or its diagnostics. A debugging command: another module's errors
+/// should not stop it, so if the package does not compile it tries the file alone.
+fn ir(file: &Path) -> u8 {
+    let currencies = CurrencyTable::iso();
+    let Ok(canonical) = file.canonicalize() else {
+        eprintln!("error: cannot read `{}`: no such file", file.display());
+        return EXIT_ERRORS;
+    };
+    let package = match discover(file) {
+        Ok(package) => package,
+        Err(e) => {
+            eprintln!(
+                "error: cannot read the package of `{}`: {e}",
+                file.display()
+            );
+            return EXIT_ERRORS;
+        }
+    };
+    let alone: Vec<(String, PathBuf)> = package
+        .modules
+        .iter()
+        .filter(|(_, f)| f.canonicalize().ok().as_ref() == Some(&canonical))
+        .cloned()
+        .collect();
+    let Some((path, _)) = alone.first().cloned() else {
+        eprintln!("error: `{}` is not a module", file.display());
+        return EXIT_ERRORS;
+    };
+    let mut result = ir_of(&package.modules, &path, &canonical, &currencies);
+    if matches!(result, Ok(None)) {
+        result = ir_of(&alone, &path, &canonical, &currencies);
+    }
+    match result {
+        Ok(Some(text)) => {
+            print!("{text}");
+            EXIT_OK
+        }
+        Ok(None) => EXIT_ERRORS,
+        Err(Failure::Read(message)) => {
+            eprintln!("error: {message}");
+            EXIT_ERRORS
+        }
+        Err(Failure::Ice(ice)) => {
+            eprintln!("{ice}");
+            EXIT_ICE
+        }
+    }
+}
+
+/// The `.kir` of module `path`, or `None` after printing the errors of `file`, if any.
+fn ir_of(
+    modules: &[(String, PathBuf)],
+    path: &str,
+    file: &Path,
+    currencies: &CurrencyTable,
+) -> Result<Option<String>, Failure> {
+    let mut sources = SourceMap::new();
+    let mut inputs = Vec::new();
+    let mut shown = Vec::new();
+    for (name, source) in modules {
+        let text = fs::read_to_string(source)
+            .map_err(|e| format!("cannot read `{}`: {e}", source.display()))?;
+        let id = sources
+            .add(source.display().to_string(), text)
+            .map_err(|e| format!("cannot read `{}`: {e}", source.display()))?;
+        if source.canonicalize().ok().as_deref() == Some(file) {
+            shown.push(id);
+        }
+        inputs.push(SourceModule {
+            path: name.clone(),
+            file: id,
+        });
+    }
+    let checked = nolos_driver::check(&sources, &inputs, None, currencies).map_err(Failure::Ice)?;
+    if checked.diagnostics.iter().any(|d| d.is_error()) {
+        for d in &checked.diagnostics {
+            if shown.contains(&d.primary.span.file) && d.is_error() {
+                match d.render(&sources) {
+                    Ok(text) => eprint!("{text}"),
+                    Err(e) => eprintln!("error: {e}"),
+                }
+            }
+        }
+        return Ok(None);
+    }
+    let module = nolos_driver::lower_ir(&checked, currencies).map_err(Failure::Ice)?;
+    Ok(Some(nolos_ir::print(&module.only(path))))
 }
 
 /// Runs the pipeline on one package and prints the relevant diagnostics; returns the number

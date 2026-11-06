@@ -71,6 +71,9 @@ cargo run -p nolos-cli -- test examples/p2p.nolos --simulate timeout,late_succes
 cargo clippy --workspace --all-targets -- -D warnings   # exactly as CI runs it
 cargo +nightly fuzz run lexer corpus/lexer ../examples ../tests/lexer -- -dict=lexer.dict -max_total_time=300   # from fuzz/
 cargo +nightly fuzz run parser corpus/parser ../examples ../tests/parser/ok ../tests/parser/err -- -dict=parser.dict -max_total_time=300   # from fuzz/
+cargo +nightly fuzz run kir_parser corpus/kir_parser ../tests/ir/verify -- -dict=kir.dict -max_total_time=300   # from fuzz/
+cargo +nightly fuzz run verifier corpus/verifier ../tests/ir/verify -- -dict=kir.dict -max_total_time=300   # from fuzz/
+cargo run -p nolos-cli -- ir examples/p2p.nolos         # print verified IR
 cargo fmt --all
 ```
 

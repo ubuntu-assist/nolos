@@ -1,0 +1,12 @@
+; expect: rule 3
+module t
+
+fn @t::f(%c: Bool, %m: Money<XAF, 0>, %w: Wallet) -> () effects{ledger} {
+bb0:
+  br %c, bb1, bb2
+bb1:
+  ledger.credit %w, %m
+  jump bb2
+bb2:
+  return ()
+}

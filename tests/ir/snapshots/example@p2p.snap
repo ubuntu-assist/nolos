@@ -1,0 +1,57 @@
+---
+source: crates/nolos-driver/tests/ir.rs
+---
+module p2p
+rail p2p::Switch : rails::mojaloop::Mojaloop_FSPIOP_v1_1
+defer #2 (Hold<XAF, ι3>) committed=@p2p::p2p$d2$committed, aborted=@p2p::p2p$d2$aborted, timeout=@p2p::p2p$d2$timeout
+
+flow @p2p::p2p(%from: Wallet, %to: Msisdn, %amt: Amount<XAF, 0>, %key: IdemKey) -> Result<(), Insufficient> effects{journal,ledger,rail(p2p::Switch),reconcile} durable audit {
+bb0:
+  %t6: Result<Hold<XAF, ι3>, Insufficient> = ledger.reserve %from, %amt, expires=120s
+  journal.emit reserve, [%from, %amt, %t6]
+  switch.result %t6, ok: bb1, err: bb2
+bb1(%hold: Hold<XAF, ι3>):
+  journal.emit rail_call, [%hold, %to, %key]
+  checkpoint #seg_1, live=[%hold], key=%key, hold=%hold, request=[%hold, %to]
+  %t8: Outcome<ι3> = rail.call p2p::Switch::transfer(%hold, %to), key=%key
+  switch.outcome %t8, committed: bb3, aborted: bb4, unknown: bb5
+bb2(%payload: Insufficient):
+  %t0: Result<(), Insufficient> = enum.make Err, %payload
+  return %t0
+bb3(%r: Receipt<ι3>):
+  journal.emit post, [%hold, %r]
+  ledger.post %hold, %r
+  jump bb6
+bb4(%why: Abort<ι3>):
+  journal.emit void, [%hold, %why]
+  ledger.void %hold, %why
+  jump bb6
+bb5(%p: Probe<ι3>):
+  %expiry: Instant = read %hold, field=expiry
+  defer.schedule #2, probe=%p, every=30s, until=%expiry, captured=[%hold]
+  jump bb6
+bb6:
+  %t0.1: Result<(), Insufficient> = enum.make Ok, ()
+  return %t0.1
+}
+
+arm @p2p::p2p$d2$committed(%hold: Hold<XAF, ι3>, %payload: Receipt<ι3>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit post, [%hold, %payload]
+  ledger.post %hold, %payload
+  return ()
+}
+
+arm @p2p::p2p$d2$aborted(%hold: Hold<XAF, ι3>, %payload: Abort<ι3>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit void, [%hold, %payload]
+  ledger.void %hold, %payload
+  return ()
+}
+
+arm @p2p::p2p$d2$timeout(%hold: Hold<XAF, ι3>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit escalate, [%hold]
+  escalate %hold
+  return ()
+}

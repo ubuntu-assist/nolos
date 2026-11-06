@@ -1,0 +1,9 @@
+; expect: rule 11
+module t
+
+closure @t::c(%p: Probe<Int>) -> Outcome<Int> effects{} {
+bb0:
+  checkpoint #seg_1, live=[]
+  %o: Outcome<Int> = probe.status %p
+  return %o
+}

@@ -627,7 +627,7 @@ otherwise pass a collection account's ID as a `Wallet`.
 ## 13. Audit
 
 Every ledger effect (`reserve`, `post`, `void`, `credit`, `capture`, `convert`, `escalate`,
-`hold_funds`, `expect`, `split_by`) and every rail call emits a journal entry automatically, in
+`hold_funds`, `expect`, `split_by`, `absorb_into`) and every rail call emits a journal entry automatically, in
 any flow, `fn` or `defer` arm (ADR-0033). `@audit` is the default. `@audit(off, "reason")` turns
 this off for one item and its arms, and a missing or empty reason is **N0703**. An entry never
 contains a `Pin` (ADR-0026).

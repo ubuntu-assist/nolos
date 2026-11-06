@@ -51,7 +51,9 @@ sensible diagnostics and a full module.
       (from `Local::shadows`, ADR-0026), N0106, N0111, N0112 (ADR-0023). *Done (ADR-0030):*
       N0101, N0102, N0104, N0105, N0106; remaining: N0111, N0112
 - [x] **Exhaustiveness (G2)**: N0201–N0208 (ADR-0032)
-- [ ] Nolos IR + lowering + verifier (linearity, outcome totality)
+- [x] Nolos IR + lowering + `.kir` + verifier (ADR-0033): N0701, N0703; rules 1, 2, 3, 5, 6, 7,
+      11, 12 run. Rule 8 waits for the linearity item above, rules 4 and 10 for M4 and rule 9 for
+      M5, each with a tripwire test
 - [ ] TypeScript backend for flows, match, rail calls, defers
 - [ ] `@nolos/runtime` (TS): Money, in-memory ledger, Postgres ledger, scheduler, journal;
       write-ahead before rail requests; per-binding collection accounts (ADR-0023); flow

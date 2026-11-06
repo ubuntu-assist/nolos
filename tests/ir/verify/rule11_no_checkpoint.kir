@@ -1,0 +1,17 @@
+; expect: rule 11
+module t
+
+flow @t::f(%h: Hold<XAF, ι0>, %k: IdemKey) -> () effects{} durable {
+bb0:
+  %o: Outcome<ι0> = rail.call t::R::send(%h), key=%k
+  switch.outcome %o, committed: bb1, aborted: bb2, unknown: bb3
+bb1(%r: Receipt<ι0>):
+  ledger.post %h, %r
+  return ()
+bb2(%a: Abort<ι0>):
+  ledger.void %h, %a
+  return ()
+bb3(%p: Probe<ι0>):
+  escalate %h, %p
+  return ()
+}

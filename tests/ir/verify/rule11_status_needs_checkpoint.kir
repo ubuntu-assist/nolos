@@ -1,0 +1,8 @@
+; expect: rule 11
+module t
+
+flow @t::f(%p: Probe<Int>) -> Outcome<Int> effects{} durable {
+bb0:
+  %o: Outcome<Int> = probe.status %p
+  return %o
+}

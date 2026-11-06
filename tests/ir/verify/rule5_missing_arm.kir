@@ -1,0 +1,9 @@
+; expect: rule 5
+module t
+
+fn @t::f(%o: Outcome<Int>) -> () effects{} {
+bb0:
+  switch.outcome %o, committed: bb1
+bb1(%n: Int):
+  return ()
+}

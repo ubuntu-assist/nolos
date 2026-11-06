@@ -12,6 +12,8 @@ mod lower;
 mod pattern;
 mod print;
 
+use std::collections::HashMap;
+
 use la_arena::{Arena, ArenaMap, Idx};
 use nolos_hir::{BodyId, DefId, Res, ScalarLit};
 use nolos_span::Span;
@@ -52,6 +54,9 @@ pub struct Body {
     pub defers: Vec<Defer>,
     /// Lambdas; [`Rvalue::Closure`] names them by index.
     pub closures: Vec<Closure>,
+    /// The type of each place with a `.name` projection. Built-in fields such as
+    /// `Receipt::amount` depend on inference, so a later phase cannot work them out.
+    pub field_tys: HashMap<Place, TyId>,
 }
 
 /// A local variable or temporary.

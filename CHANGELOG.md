@@ -3,6 +3,15 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, Nolos IR (ADR-0033): `nolos-ir` holds SSA with block parameters, lowering from MIR, the
+  verifier, and the `.kir` printer and parser. `nolos ir <file>` prints verified IR. Every
+  example has a snapshot, and every program that compiles lowers, verifies and round-trips.
+  `fn`s that reach a rail call are durable, with a frame stack in each checkpoint. `journal.emit`
+  covers every body with ledger effects and never holds a `Pin`. Verifier rules 4, 8, 9 and 10
+  are deferred, each with a tripwire on its roadmap item. Two new fuzz targets: `kir_parser` and
+  `verifier`.
+- N0701 is enforced from the call graph (ADR-0006). HIR keeps `@audit`'s arguments and a flow's
+  `within`, and `@audit(off)` without a reason is the new error N0703.
 - M3, exhaustiveness (G2, ADR-0032): `nolos-check` runs the usefulness algorithm on typed HIR.
   It reports N0201 (also for refutable `let` and `for`), N0202 alone for a covered `Unknown`,
   N0203 for `?` on any plain `Outcome`, N0204, N0205, and the new warning N0208 for an arm that

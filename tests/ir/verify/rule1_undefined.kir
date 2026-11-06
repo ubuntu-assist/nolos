@@ -1,0 +1,7 @@
+; expect: rule 1
+module t
+
+fn @t::f() -> Int effects{} {
+bb0:
+  return %nowhere
+}

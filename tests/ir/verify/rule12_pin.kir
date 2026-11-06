@@ -1,0 +1,9 @@
+; expect: rule 12
+module t
+type Input = { pin: Pin }
+
+fn @t::f(%i: Input) -> () effects{journal} {
+bb0:
+  journal.emit reserve, [%i]
+  return ()
+}
