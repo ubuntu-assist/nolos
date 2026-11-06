@@ -124,6 +124,7 @@ fn scalars_and_handles_are_copy_money_and_evidence_linear_quotes_affine() {
     });
     assert_eq!(cx.kind(f), Kind::Copy);
     let k = HoldName::Rigid(1);
+    let unit = cx.unit();
     for ty in [
         Ty::Money(xaf(), scale(0)),
         Ty::Hold(xaf(), k),
@@ -132,7 +133,7 @@ fn scalars_and_handles_are_copy_money_and_evidence_linear_quotes_affine() {
         Ty::Receipt(k),
         Ty::Abort(k),
         Ty::HoldProbe(k),
-        Ty::Probe,
+        Ty::Probe(unit),
         Ty::Infer(0),
     ] {
         let id = cx.intern(ty.clone());

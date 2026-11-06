@@ -27,7 +27,7 @@ source: crates/nolos-driver/tests/check.rs
     (amt#0 Amount<XAF, 0>)
     (quote#1 Quote<USD, XAF>)
     (why#2 Reason)
-    (p#3 Probe))
+    (p#3 Probe<Quote<USD, XAF>>))
   (fn simulated (fn() -> ()) (sim#0 {unchecked})))
 
 note[N0006]: the test prelude in `simulated` is not type-checked until M4

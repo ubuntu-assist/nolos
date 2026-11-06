@@ -2,18 +2,23 @@
 source: crates/nolos-driver/tests/check.rs
 ---
 error[N0102]: `hold` of type `Hold<XAF>` is moved on some paths only
-   --> fail/N0102_defer_arm.nolos:10:19
-   |  
- 6 |     let hold = from.reserve(amt, expires = 120s)?
-   |         ---- created here
-   .  
-10 |       Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
-   | /-------------------^
-11 | |       Committed(r) => hold.post(r)
-12 | |       Aborted(r) => hold.void(r)
-13 | |       Timeout => sms(to, "still pending")
-14 | |     }
-   | \-----^ dropped at the end of this path
-   |  
+   --> fail/N0102_defer_arm.nolos:14:7
+   |
+ 7 |   let hold = from.reserve(amt, expires = 120s)?
+   |       ---- created here
+   .
+14 |       Timeout => sms(to, "still pending")
+   |       ^^^^^^^ on this path `hold` is never used
+   |
    = path: Switch::transfer → Unknown → reconcile → Timeout
    = help: `post`, `void` or `escalate` it on every path
+
+
+error[N0102]: linear value `r` of type `Receipt` is dropped
+   --> fail/N0102_defer_arm.nolos:25:7
+   |
+25 |       Committed(r) => escalate(hold)
+   |       ^^^^^^^^^^^^ on this path `r` is never used
+   |
+   = path: reconcile → Committed
+   = help: settle the hold with this evidence, or pass it to `escalate`

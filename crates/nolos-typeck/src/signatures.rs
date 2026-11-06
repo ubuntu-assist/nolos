@@ -35,6 +35,7 @@ pub(crate) enum Tpl {
     Receipt(String),
     Abort(String),
     HoldProbe(String),
+    Probe(Box<Tpl>),
     HoldOutcome(String),
     Outcome(Box<Tpl>),
     Result(Box<Tpl>, Box<Tpl>),
@@ -101,6 +102,7 @@ pub(crate) struct Method {
 /// The members of one type.
 #[derive(Clone, Debug)]
 pub(crate) struct Block {
+    name: String,
     pub(crate) params: Vec<String>,
     pub(crate) fields: BTreeMap<String, (Tpl, String)>,
     pub(crate) methods: BTreeMap<String, Method>,
@@ -132,7 +134,7 @@ const BLOCK_TYPES: &[(&str, usize)] = &[
     ("Receipt", 1),
     ("Abort", 1),
     ("Probe", 1),
-    ("Probe", 0),
+    ("HoldProbe", 1),
     ("Insufficient", 0),
     ("List", 1),
 ];
@@ -161,7 +163,6 @@ fn plain(name: &str) -> Option<Ty> {
         "Reason" => Ty::Reason,
         "Insufficient" => Ty::Insufficient,
         "IdemKey" => Ty::IdemKey,
-        "Probe" => Ty::Probe,
         "Wallet" => Ty::Handle(Handle::Wallet),
         _ => return None,
     })
@@ -215,7 +216,10 @@ fn tpl(t: &SigTy) -> Result<Tpl, String> {
             ("Quote", [a, b]) => Tpl::Quote(cur(a)?, cur(b)?),
             ("Receipt", [h]) => Tpl::Receipt(hold(h)?),
             ("Abort", [h]) => Tpl::Abort(hold(h)?),
-            ("Probe", [h]) => Tpl::HoldProbe(hold(h)?),
+            ("Probe", [a]) => match hold(a) {
+                Ok(h) => Tpl::HoldProbe(h),
+                Err(_) => Tpl::Probe(boxed(a)?),
+            },
             ("Outcome", [a]) => match hold(a) {
                 Ok(h) => Tpl::HoldOutcome(h),
                 Err(_) => Tpl::Outcome(boxed(a)?),
@@ -290,8 +294,15 @@ impl Signatures {
     pub fn load(file: &SigFile) -> Result<Signatures, String> {
         let mut out = Signatures::default();
         for b in &file.blocks {
-            let key = (b.name.clone(), b.params.len());
-            if !BLOCK_TYPES.contains(&(b.name.as_str(), b.params.len())) {
+            // A hold name in the header makes it the hold-bound probe (ADR-0031).
+            let hold_bound = b.name == "Probe" && b.params.iter().any(|p| is_hold_var(p));
+            let name = if hold_bound {
+                "HoldProbe"
+            } else {
+                b.name.as_str()
+            };
+            let key = (name.to_owned(), b.params.len());
+            if !BLOCK_TYPES.contains(&(name, b.params.len())) {
                 return Err(format!(
                     "`sig {}` with {} name(s) is not a compiler-known type",
                     b.name,
@@ -299,6 +310,7 @@ impl Signatures {
                 ));
             }
             let mut block = Block {
+                name: b.name.clone(),
                 params: b.params.clone(),
                 fields: BTreeMap::new(),
                 methods: BTreeMap::new(),
@@ -340,11 +352,11 @@ impl Signatures {
     /// for a field, otherwise `consume`, `borrow` or `static` (ADR-0028 decision 7).
     pub fn print(&self) -> String {
         let mut out = String::new();
-        for ((name, _), block) in &self.blocks {
+        for block in self.blocks.values() {
             let header = if block.params.is_empty() {
-                name.clone()
+                block.name.clone()
             } else {
-                format!("{name}<{}>", block.params.join(", "))
+                format!("{}<{}>", block.name, block.params.join(", "))
             };
             for (field, (_, ty)) in &block.fields {
                 let _ = writeln!(out, "{header}.{field}: {ty} [read]");

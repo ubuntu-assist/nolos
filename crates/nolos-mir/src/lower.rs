@@ -554,12 +554,17 @@ impl Builder<'_> {
         self.pop_scope(span);
         self.terminate(TerminatorKind::DeferEnd, span);
         let captures = self.leave(saved);
+        let arm_names = arms
+            .iter()
+            .map(|a| (self.pattern_name(a.pat), self.h.pats[a.pat].span))
+            .collect();
         self.body.defers.push(Defer {
             probe,
             header,
             captures,
             outcome,
             entry,
+            arms: arm_names,
             span,
         });
         let id = self.body.defers.len() - 1;

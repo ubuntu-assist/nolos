@@ -302,6 +302,8 @@ pub struct Defer {
     pub outcome: Local,
     /// The block that `Switch`es on `outcome`.
     pub entry: BlockId,
+    /// Each arm's variant and pattern, for diagnostics.
+    pub arms: Vec<(String, Span)>,
     /// The whole expression.
     pub span: Span,
 }

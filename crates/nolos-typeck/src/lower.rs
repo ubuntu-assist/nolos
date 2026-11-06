@@ -395,7 +395,6 @@ impl Checker<'_> {
                     P::MerchantCode => Some(Ty::MerchantCode),
                     P::Pin => Some(Ty::Pin),
                     P::IdemKey => Some(Ty::IdemKey),
-                    P::Probe => Some(Ty::Probe),
                     P::Wallet => Some(Ty::Handle(Handle::Wallet)),
                     P::Customer => Some(Ty::Handle(Handle::Customer)),
                     P::Merchant => Some(Ty::Handle(Handle::Merchant)),
@@ -428,6 +427,7 @@ impl Checker<'_> {
                     (None, P::Result) if shape(0, 0, 2) => Ty::Result(tys[0], tys[1]),
                     (None, P::Option) if shape(0, 0, 1) => Ty::Option(tys[0]),
                     (None, P::Outcome) if shape(0, 0, 1) => Ty::Outcome(tys[0]),
+                    (None, P::Probe) if shape(0, 0, 1) => Ty::Probe(tys[0]),
                     (None, P::Collection | P::Receipt | P::Abort) => {
                         self.error(
                             codes::N0312,
@@ -457,6 +457,7 @@ impl Checker<'_> {
             "Hold" | "Remainder" | "Account" => "write the currency, e.g. `Hold<XAF>`",
             "Quote" => "write both currencies, e.g. `Quote<USD, XAF>`",
             "Result" => "write both types, e.g. `Result<(), Reason>`",
+            "Probe" => "write the type its outcome carries, e.g. `Probe<Int>` (ADR-0031)",
             _ => "check the generic arguments of this type",
         };
         self.error(
@@ -490,6 +491,7 @@ impl Checker<'_> {
             Ty::HoldOutcome(h) => Ty::HoldOutcome(f(h)),
             Ty::Exists(t) => Ty::Exists(self.map_holds(t, f)),
             Ty::Outcome(t) => Ty::Outcome(self.map_holds(t, f)),
+            Ty::Probe(t) => Ty::Probe(self.map_holds(t, f)),
             Ty::Option(t) => Ty::Option(self.map_holds(t, f)),
             Ty::List(t) => Ty::List(self.map_holds(t, f)),
             Ty::Result(a, b) => {

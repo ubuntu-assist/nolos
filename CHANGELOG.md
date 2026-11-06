@@ -3,6 +3,9 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- ADR-0031: a plain `Outcome<T>` yields `Probe<T>`, so `status()` and reconciled arms know the
+  payload type. N0102 inside a `defer` points at the arm, with the path note kept. `CLAUDE.md`
+  gains a rule: never commit or push unless the full test run has just passed.
 - M3, linearity (G1, ADR-0030): `nolos-check` reports N0101, N0102 (with the branch path), N0104,
   N0105 and N0106 over type-expanded move paths, for linear and affine values. All checked
   examples pass, and the `Remainder` negative example is N0102. The pending `Pin` test is now a

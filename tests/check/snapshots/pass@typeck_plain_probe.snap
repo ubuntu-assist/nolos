@@ -1,0 +1,64 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module typeck_plain_probe
+  (account fees (prelude:Account cur:XAF))
+  (fn reconciled
+    (params (param p#0 (prelude:Probe (prelude:Money cur:XAF int:0))))
+    (block
+      (tail
+        (defer p#0
+          (= every duration:30s)
+          (= until duration:60s)
+          (arm (variant prelude:Committed funds#1) (method typeck_plain_probe::fees credit funds#1))
+          (arm (variant prelude:Aborted why#2) ())
+          (arm (variant prelude:Timeout) ())))))
+  (fn from_an_outcome
+    (params (param o#0 (prelude:Outcome prelude:Int)) (param phone#1 prelude:Msisdn))
+    (block
+      (tail
+        (match o#0
+          (arm (variant prelude:Committed n#2) (call prelude:sms phone#1 (str "got " (interp n#2))))
+          (arm (variant prelude:Aborted why#3) ())
+          (arm
+            (variant prelude:Unknown p#4)
+            (defer p#4
+              (= every duration:30s)
+              (= until duration:60s)
+              (arm
+                (variant prelude:Committed n#5)
+                (call prelude:sms phone#1 (str "got " (interp n#5) " later")))
+              (arm (variant prelude:Aborted why#6) ())
+              (arm (variant prelude:Timeout) ())))))))
+  (fn asked_again
+    (params (param p#0 (prelude:Probe prelude:Int)))
+    (ret prelude:Int)
+    (block
+      (tail
+        (match
+          (method p#0 status)
+          (arm (variant prelude:Committed n#1) (+ n#1 int:1))
+          (arm (variant prelude:Aborted why#2) int:0)
+          (arm (variant prelude:Unknown q#3) (block (escalate q#3) (tail int:0))))))))
+
+(module typeck_plain_probe
+  (fn reconciled
+    (fn(Probe<Money<XAF, 0>>) -> ())
+    (p#0 Probe<Money<XAF, 0>>)
+    (funds#1 Money<XAF, 0>)
+    (why#2 Reason))
+  (fn from_an_outcome
+    (fn(Outcome<Int>, Msisdn) -> ())
+    (o#0 Outcome<Int>)
+    (phone#1 Msisdn)
+    (n#2 Int)
+    (why#3 Reason)
+    (p#4 Probe<Int>)
+    (n#5 Int)
+    (why#6 Reason))
+  (fn asked_again
+    (fn(Probe<Int>) -> Int)
+    (p#0 Probe<Int>)
+    (n#1 Int)
+    (why#2 Reason)
+    (q#3 Probe<Int>)))

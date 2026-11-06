@@ -1,17 +1,15 @@
 // N0315: at a parameter that accepts several types, the argument's own type chooses, so it
-// must be known (ADR-0028). What a plain probe's `status()` commits to is not known here.
-fn credit_unknown(p: Probe, w: Wallet) {
-  match p.status() {
-    Committed(x) => w.credit(x)
-    Aborted(why) => ()
-    Unknown(q) => escalate(q)
+// must be known (ADR-0028). Nothing says what this `None` could have held.
+fn credit_unknown(w: Wallet) {
+  match None {
+    Some(x) => w.credit(x)
+    None => ()
   }
 }
 
-fn void_unknown(p: Probe, h: Hold<XAF>) {
-  match p.status() {
-    Committed(x) => h.void(x)
-    Aborted(why) => h.void(why)
-    Unknown(q) => escalate(h)
+fn void_unknown(h: Hold<XAF>) {
+  match None {
+    Some(x) => h.void(x)
+    None => h.void("nothing")
   }
 }

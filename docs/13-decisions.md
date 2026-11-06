@@ -1490,6 +1490,25 @@ whatever the linearity check does, and gaps in the framework and the rules.
 - Programs that only type-checked are corrected where they break a linearity rule, such as
   `tests/check/pass/reconcile_timeout.nolos`.
 
+## ADR-0031 — A plain probe knows its payload: `Probe<T>`
+**Status:** Accepted
+**Context:** A plain `Outcome<T>` yielded a `Probe` with no type. `p.status()` and `defer` arms
+then had a payload of unknown type, so a `Committed(r)` could not be used: `r` was N0315 or
+N0313 when used, and N0102 with type `_` when not.
+
+**Decision:**
+1. `Outcome<T>` is `Committed(T) | Aborted(Reason) | Unknown(Probe<T>)`.
+2. `Probe<T>` is written with its payload type, and `Probe` alone is N0312. `p.status()` returns
+   `Outcome<T>`, and a `defer` on it binds `Committed(r)` with `r: T`.
+3. `Probe<T>` and hold-bound `Probe<ι>` stay different types. Hold names are never written, so
+   `Probe<X>` in a program is always the plain one. In the signature dialect, a lowercase header
+   name is a hold name: `sig Probe<h>` is hold-bound and `sig Probe<T>` is plain.
+
+**Guarantees affected:** none weakened. `Probe<T>` is linear and carries no money itself, as
+before; what `T` holds arrives only through the rail's answer.
+
+**Consequences:** changes to `01` §3.6 and §4, `03` §2.1, and the prelude.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

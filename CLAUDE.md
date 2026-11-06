@@ -44,6 +44,10 @@ Read this file first in every session. Then read the doc relevant to your curren
    `int64`/`big.Int` in Go).
 7. **Keep phases separate.** Lexer knows nothing about types; the type checker never emits
    code; backends consume only verified Nolos IR, never the AST.
+8. **Never commit or push unless the full test run has just passed:** `cargo fmt --all --check`,
+   `cargo clippy --workspace --all-targets -- -D warnings` and
+   `cargo test --workspace --no-fail-fast`, with the result read before `git commit`. Never chain
+   a commit after a test command.
 
 ## Tech stack
 

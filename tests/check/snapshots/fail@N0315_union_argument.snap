@@ -2,18 +2,18 @@
 source: crates/nolos-driver/tests/check.rs
 ---
 error[N0315]: the type of this argument cannot be inferred
-  --> fail/N0315_union_argument.nolos:5:30
+  --> fail/N0315_union_argument.nolos:5:25
   |
-5 |     Committed(x) => w.credit(x)
-  |                              ^ type needed here
+5 |     Some(x) => w.credit(x)
+  |                         ^ type needed here
   |
   = help: annotate it, e.g. `let parts: [Amount<XAF, 0>] = []`, or use it where its type is known
 
 
 error[N0315]: the type of this argument cannot be inferred
-   --> fail/N0315_union_argument.nolos:13:28
+   --> fail/N0315_union_argument.nolos:12:23
    |
-13 |     Committed(x) => h.void(x)
-   |                            ^ type needed here
+12 |     Some(x) => h.void(x)
+   |                       ^ type needed here
    |
    = help: annotate it, e.g. `let parts: [Amount<XAF, 0>] = []`, or use it where its type is known

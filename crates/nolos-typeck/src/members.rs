@@ -57,8 +57,8 @@ impl<'p> Checker<'p> {
             Ty::IdemKey => ("IdemKey".into(), Vec::new()),
             Ty::Receipt(h) => ("Receipt".into(), vec![Bound::Hold(*h)]),
             Ty::Abort(h) => ("Abort".into(), vec![Bound::Hold(*h)]),
-            Ty::HoldProbe(h) => ("Probe".into(), vec![Bound::Hold(*h)]),
-            Ty::Probe => ("Probe".into(), Vec::new()),
+            Ty::HoldProbe(h) => ("HoldProbe".into(), vec![Bound::Hold(*h)]),
+            Ty::Probe(t) => ("Probe".into(), vec![Bound::Ty(*t)]),
             Ty::Insufficient => ("Insufficient".into(), Vec::new()),
             Ty::List(elem) => ("List".into(), vec![Bound::Ty(*elem)]),
             _ => return None,
@@ -152,6 +152,7 @@ impl<'p> Checker<'p> {
             Tpl::Receipt(h) => Ty::Receipt(self.env_hold(h, env)),
             Tpl::Abort(h) => Ty::Abort(self.env_hold(h, env)),
             Tpl::HoldProbe(h) => Ty::HoldProbe(self.env_hold(h, env)),
+            Tpl::Probe(t) => Ty::Probe(self.instantiate_tpl(t, env)),
             Tpl::HoldOutcome(h) => Ty::HoldOutcome(self.env_hold(h, env)),
             Tpl::Outcome(t) => Ty::Outcome(self.instantiate_tpl(t, env)),
             Tpl::Result(a, b) => {

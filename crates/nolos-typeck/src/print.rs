@@ -140,7 +140,7 @@ pub(crate) fn display(tcx: &TyCtxt, p: &Package, ty: TyId, holds: bool) -> Strin
         Ty::Receipt(n) => h(n, "Receipt"),
         Ty::Abort(n) => h(n, "Abort"),
         Ty::HoldProbe(n) => h(n, "Probe"),
-        Ty::Probe => "Probe".into(),
+        Ty::Probe(t) => format!("Probe<{}>", d(t)),
         Ty::HoldOutcome(n) => h(n, "Outcome"),
         Ty::Outcome(t) => format!("Outcome<{}>", d(t)),
         Ty::Result(a, b) => format!("Result<{}, {}>", d(a), d(b)),

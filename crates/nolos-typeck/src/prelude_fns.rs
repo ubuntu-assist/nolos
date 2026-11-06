@@ -48,7 +48,7 @@ impl<'p> Checker<'p> {
             let want = match v {
                 V::Committed => inner,
                 V::Aborted => self.intern(Ty::Reason),
-                _ => self.intern(Ty::Probe),
+                _ => self.intern(Ty::Probe(inner)),
             };
             self.expect(espan, want, x);
         }

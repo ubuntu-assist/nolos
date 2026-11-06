@@ -121,6 +121,7 @@ impl Infer {
             Ty::HoldOutcome(h) => Ty::HoldOutcome(self.hold(h)),
             Ty::Exists(t) => Ty::Exists(r(self, tcx, t)),
             Ty::Outcome(t) => Ty::Outcome(r(self, tcx, t)),
+            Ty::Probe(t) => Ty::Probe(r(self, tcx, t)),
             Ty::Option(t) => Ty::Option(r(self, tcx, t)),
             Ty::List(t) => Ty::List(r(self, tcx, t)),
             Ty::Result(a, b) => {
@@ -226,6 +227,7 @@ impl Infer {
             | (Ty::HoldOutcome(h1), Ty::HoldOutcome(h2)) => self.unify_hold(h1, h2),
             (Ty::Exists(x), Ty::Exists(y))
             | (Ty::Outcome(x), Ty::Outcome(y))
+            | (Ty::Probe(x), Ty::Probe(y))
             | (Ty::Option(x), Ty::Option(y))
             | (Ty::List(x), Ty::List(y)) => self.unify(tcx, x, y),
             (Ty::Result(a1, b1), Ty::Result(a2, b2)) => {

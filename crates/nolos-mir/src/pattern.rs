@@ -20,6 +20,14 @@ impl Builder<'_> {
         }
     }
 
+    /// The variant a pattern tests, or `_` for any other pattern.
+    pub(crate) fn pattern_name(&self, pat: hir::PatId) -> String {
+        match &self.h.pats[pat].kind {
+            PatKind::Variant { res, .. } => self.variant_name(*res),
+            _ => "_".to_owned(),
+        }
+    }
+
     /// Tests `pat` against `place` in the current block, which continues on success. On
     /// failure control goes to `fail`. Bindings are collected in `binds`.
     pub(crate) fn test(

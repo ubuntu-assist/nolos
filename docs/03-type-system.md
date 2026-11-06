@@ -55,7 +55,7 @@ Passes 4–8 run on the **MIR CFG**, not on the tree, because they are path-sens
     | Instant | Account<C>                             (ADR-0027)
     | Amount<C,S> | Money<C,S> | Hold<C,ι> | Collection<R,C,ι> | Remainder<C> | Allowance<C>
     | IdemKey | Quote<C,C> | ∃ι.τ                                  (∃ only as list elements, ADR-0022)
-    | Receipt<ι> | Abort<ι> | Probe<ι> | Probe
+    | Receipt<ι> | Abort<ι> | Probe<ι> | Probe<τ>             (Probe<τ>: ADR-0031)
     | Outcome<ι> | Outcome<τ> | Result<τ,τ> | Option<τ> | [τ] | (τ, …) | ()
     | Record(DefId, [τ]) | Enum(DefId, [τ])
     | Handle(Wallet|Customer|Merchant|Agent|Device|Sender|CollectionAccount)
@@ -86,13 +86,13 @@ their rail bindings `R` are equal; an operation of binding `R'` applied to a
 `Outcome<ι>` is the result of a rail operation on hold `ι`:
 `Committed(Receipt<ι>) | Aborted(Abort<ι>) | Unknown(Probe<ι>)`. The rail's data are `@copy`
 fields of `Receipt<ι>`. The plain `Outcome<τ>` is `Committed(τ) | Aborted(Reason) |
-Unknown(Probe)`, for outcomes not tied to a hold. A rail operation that takes a `Hold` or
+Unknown(Probe<τ>)`, for outcomes not tied to a hold. A rail operation that takes a `Hold` or
 `Collection` can never return a plain `Outcome<τ>`: the adapter loader rejects it (N0902,
 ADR-0022, review R7).
 
 **Evidence is abstract (ADR-0023).** `Receipt<ι>`, `Abort<ι>`, `Probe<ι>` and `Outcome<ι>`
 have no constructors in programs; only rail operations and `p.status()` produce them.
-`Probe<ι>` never unifies with or coerces to plain `Probe`, so `escalate(p)` cannot bypass
+`Probe<ι>` never unifies with or coerces to plain `Probe<τ>`, so `escalate(p)` cannot bypass
 N0108. Writing `Committed(x)` at type `Outcome<ι>`, or any conversion, is **N0310**.
 
 ### 2.2 Inference

@@ -121,7 +121,7 @@ sig Probe<h> {
   fn status() -> Outcome<h>
 }
 
-sig Probe {
+sig Probe<T> {
   fn status() -> Outcome<T>
 }
 

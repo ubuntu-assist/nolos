@@ -126,9 +126,60 @@ impl<'a> Report<'a> {
         }
     }
 
+    /// The variant and pattern of the `defer` arm that `block` belongs to: the arm on the
+    /// `chain` that led there, or else the only arm that reaches `block`.
+    fn arm_of(&self, block: BlockId, chain: &[(BlockId, Edge)]) -> Option<(String, Span)> {
+        for defer in &self.body().defers {
+            let spans = |variant: &str| {
+                defer
+                    .arms
+                    .iter()
+                    .find(|(name, _)| name == variant)
+                    .map(|(name, span)| (name.clone(), *span))
+            };
+            for (from, edge) in chain {
+                if let (true, Edge::Arm { variant, .. }) = (*from == defer.entry, edge) {
+                    return spans(variant);
+                }
+            }
+            let TerminatorKind::Switch { arms, .. } =
+                &self.body().blocks[defer.entry].terminator.kind
+            else {
+                continue;
+            };
+            let containing: Vec<&str> = arms
+                .iter()
+                .filter(|(_, head)| self.reaches(*head, block))
+                .map(|(name, _)| name.as_str())
+                .collect();
+            if let [variant] = containing.as_slice() {
+                return spans(variant);
+            }
+        }
+        None
+    }
+
+    fn reaches(&self, from: BlockId, to: BlockId) -> bool {
+        let mut seen = vec![from];
+        let mut i = 0;
+        while let Some(&b) = seen.get(i) {
+            i += 1;
+            if b == to {
+                return true;
+            }
+            for next in self.body().blocks[b].terminator.kind.successors() {
+                if !seen.contains(&next) {
+                    seen.push(next);
+                }
+            }
+        }
+        false
+    }
+
     /// The branches that lead to `block` with `path` still live: a walk backwards from `block`
-    /// along edges that carry it, to where it was created.
-    fn witness(&self, path: PathId, block: BlockId) -> Vec<String> {
+    /// along edges that carry it, to where it was created. Gives each step's label and the
+    /// edges walked.
+    fn witness(&self, path: PathId, block: BlockId) -> (Vec<String>, Vec<(BlockId, Edge)>) {
         let body = self.body();
         let mut preds: HashMap<BlockId, Vec<(BlockId, Edge)>> = HashMap::new();
         for b in body.reachable() {
@@ -166,12 +217,14 @@ impl<'a> Report<'a> {
             }
         }
         let mut steps = Vec::new();
+        let mut chain = Vec::new();
         let mut cur = start;
         while let Some((next, edge)) = next_on_path.get(&cur) {
             steps.extend(self.step(cur, edge));
+            chain.push((cur, edge.clone()));
             cur = *next;
         }
-        steps
+        (steps, chain)
     }
 
     fn advice(&self, path: PathId) -> String {
@@ -192,7 +245,7 @@ impl<'a> Report<'a> {
                 "`credit` it, add it to a part with `into_money()`, or `absorb_into` an account"
                     .to_owned()
             }
-            Some(Ty::Receipt(_) | Ty::Abort(_) | Ty::HoldProbe(_) | Ty::Probe) => {
+            Some(Ty::Receipt(_) | Ty::Abort(_) | Ty::HoldProbe(_) | Ty::Probe(_)) => {
                 "settle the hold with this evidence, or pass it to `escalate`".to_owned()
             }
             _ => "use it on every path; a linear value cannot be dropped".to_owned(),
@@ -251,10 +304,27 @@ impl<'a> Report<'a> {
                     (false, false) => format!("this linear value of type `{ty}` is dropped"),
                 };
                 let binding = self.body().locals[self.check.paths.place(*path).local].span;
+                let (mut steps, chain) = self.witness(*path, *block);
                 // A scope's end covers the whole block, so point at the value itself. An arm's
                 // end or a `return` does not contain it, and says more.
                 let scope_end = span.start <= binding.start && binding.end <= span.end;
-                let d = if scope_end {
+                let d = if let Some((variant, arm)) = self.arm_of(*block, &chain) {
+                    // A value created in the arm has no earlier branch to show.
+                    if steps.is_empty() {
+                        steps = vec!["reconcile".to_owned(), variant];
+                    }
+                    let d = Diagnostic::error(
+                        codes::N0102,
+                        message,
+                        Label::new(arm, format!("on this path {name} is never used")),
+                        self.advice(*path),
+                    );
+                    if arm.start <= binding.start && binding.end <= arm.end {
+                        d
+                    } else {
+                        d.with_secondary(Label::new(binding, "created here"))
+                    }
+                } else if scope_end {
                     Diagnostic::error(
                         codes::N0102,
                         message,
@@ -270,7 +340,7 @@ impl<'a> Report<'a> {
                     )
                     .with_secondary(Label::new(binding, "created here"))
                 };
-                d.with_path(self.witness(*path, *block))
+                d.with_path(steps)
             }
             Finding::Shadowed { local, hidden } => {
                 let data = &self.body().locals[*local];

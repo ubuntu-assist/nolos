@@ -169,8 +169,9 @@ pub enum Ty {
     Abort(HoldName),
     /// `Probe<ι>`: lets the program ask the rail again about hold `ι`.
     HoldProbe(HoldName),
-    /// `Probe`: a probe not tied to a hold; carries no money.
-    Probe,
+    /// `Probe<T>`: a probe not tied to a hold, for an outcome of `T` (ADR-0031); carries no
+    /// money itself.
+    Probe(TyId),
     /// `Outcome<ι>`: the result of a rail operation on hold `ι`.
     HoldOutcome(HoldName),
     /// `Outcome<τ>`: a plain outcome.

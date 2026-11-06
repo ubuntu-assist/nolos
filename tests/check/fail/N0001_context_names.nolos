@@ -1,5 +1,5 @@
 // N0001: `Timeout` outside reconcile arms, and the test prelude outside `@test` fns.
-fn f(p: Probe) {
+fn f(p: Probe<Int>) {
   let t = Timeout
   let sim = simulate(test_wallet, [timeout])
 }

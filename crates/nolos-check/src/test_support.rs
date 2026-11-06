@@ -138,6 +138,7 @@ impl TestBody {
             captures: Vec::new(),
             outcome,
             entry,
+            arms: Vec::new(),
             span: self.span,
         });
         let id = self.body.defers.len() - 1;

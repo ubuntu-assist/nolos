@@ -54,7 +54,7 @@ fn parts_of(package: &Package, tcx: &mut TyCtxt, ty: TyId) -> Vec<(Projection, T
         Ty::Option(t) => vec![variant("Some", 0, t)],
         Ty::Result(a, b) => vec![variant("Ok", 0, a), variant("Err", 0, b)],
         Ty::Outcome(t) => {
-            let (reason, probe) = (tcx.intern(Ty::Reason), tcx.intern(Ty::Probe));
+            let (reason, probe) = (tcx.intern(Ty::Reason), tcx.intern(Ty::Probe(t)));
             vec![
                 variant("Committed", 0, t),
                 variant("Aborted", 0, reason),

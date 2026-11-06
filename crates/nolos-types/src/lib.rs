@@ -95,6 +95,7 @@ impl TyCtxt {
             Ty::Param(i) => return args.get(i as usize).copied().unwrap_or(ty),
             Ty::Exists(b) => Ty::Exists(s(self, b)),
             Ty::Outcome(t) => Ty::Outcome(s(self, t)),
+            Ty::Probe(t) => Ty::Probe(s(self, t)),
             Ty::Result(a, b) => {
                 let a = s(self, a);
                 Ty::Result(a, s(self, b))

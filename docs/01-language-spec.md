@@ -44,7 +44,7 @@ Every type has a **kind**:
   records of Copy fields.
 - **Linear** — must be used **exactly once**: `Money<C,S>`, `Hold<C,ι>`, `Collection<R,C,ι>`,
   `Remainder<C>`, `Probe` / `Probe<ι>`, the rail evidence `Receipt<ι>` and `Abort<ι>`
-  (ADR-0021, ADR-0022), and any record or enum containing a linear field. A plain `Probe` (from
+  (ADR-0021, ADR-0022), and any record or enum containing a linear field. A plain `Probe<T>` (from
   an outcome not tied to a hold) carries **no money**; it only lets the program ask again.
   (`Allowance<C>` returns with M8 and its own ADR; ADR-0024.)
 - **Affine** — may be used **at most once**, and may be dropped unused: `Quote<C1,C2>`
@@ -224,7 +224,7 @@ currency's default scale, so `reserve`, `hold_funds` and `R::expect` take an
 | `Quote<C1,C2>` | `apply(a: Amount<C1,S>, round = R)` | `Amount<C2, default_scale(C2)>` |
 | `Quote<C1,C2>` | `.expiry: Instant`, `.max: Amount<C1, default_scale(C1)>` (`@copy`) | |
 | `IdemKey` | `IdemKey::from(x)`, `IdemKey::new()`, `k.derive(x)`; `x` Copy | `IdemKey` |
-| `Probe<ι>` / `Probe` | `status()` | `Outcome<ι>` / `Outcome<T>` |
+| `Probe<ι>` / `Probe<T>` | `status()` | `Outcome<ι>` / `Outcome<T>` |
 | `[T]` | `map(f: T -> U)` | `[U]` |
 | `[T]` | `len()` | `Int` |
 | | `split(m: Money<C,S>, [parts], round = R)`; parts are `Amount<C,S>` or `Percent`, written as a list | `(Money<C,S>, …, Remainder<C>)`, one `Money` per part |
@@ -268,7 +268,7 @@ currency's default scale, so `reserve`, `hold_funds` and `R::expect` take an
 
 ```
 enum Outcome<ι> { Committed(Receipt<ι>), Aborted(Abort<ι>), Unknown(Probe<ι>) }   // rail op on hold ι
-enum Outcome<T> { Committed(T),          Aborted(Reason),   Unknown(Probe) }      // everything else
+enum Outcome<T> { Committed(T),          Aborted(Reason),   Unknown(Probe<T>) }   // everything else
 ```
 
 - `Committed`, `Aborted` and `Unknown` are prelude names for `Outcome`'s variants, not
@@ -282,7 +282,7 @@ enum Outcome<T> { Committed(T),          Aborted(Reason),   Unknown(Probe) }    
   outcomes: they return `Result<T, Reason>` (§2, ADR-0023).
 - **Evidence is abstract (ADR-0023).** `Receipt<ι>`, `Abort<ι>`, `Probe<ι>` and `Outcome<ι>`
   have no constructors: only rail operations and `p.status()` produce them. A `Probe<ι>`
-  never converts to a plain `Probe`. Constructing or converting one is **N0310**.
+  never converts to a plain `Probe<T>`. Constructing or converting one is **N0310**.
 - A `match` on an `Outcome` must cover all three variants (N0201). Wildcards `_` are **not**
   allowed to cover `Unknown` (N0202) — it must be named.
 - `Probe` is linear. It can be consumed only by:
@@ -292,7 +292,9 @@ enum Outcome<T> { Committed(T),          Aborted(Reason),   Unknown(Probe) }    
     `max_status_polls`). A probe carries its rail binding. `R::status(p)` with a probe from
     another binding is **N0207** (ADR-0024). Or
   - escalation: a hold-bound `Probe<ι>` only together with its hold, `escalate(hold, probe)`
-    (N0108 otherwise). A plain `Probe` can be escalated alone, `escalate(probe)`.
+    (N0108 otherwise). A plain `Probe<T>` can be escalated alone, `escalate(probe)`.
+- A plain `Probe<T>` knows what its outcome carries (ADR-0031): `p.status()` returns
+  `Outcome<T>`, and in a `defer` on it, `Committed(r)` binds `r: T`.
 - **Rail honesty (assumption A1), per key (ADR-0024).** Every report a rail makes about the
   operation bound to an idempotency key (immediate result, callback, status, retry, lookup)
   agrees with one fate that never changes once reported as final.

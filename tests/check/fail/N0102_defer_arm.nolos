@@ -1,4 +1,5 @@
-// N0102: every arm must settle what the `defer` captured, with the arm in the path note.
+// N0102: every arm must settle what the `defer` captured. The error points at the arm, with
+// the branch path in the note.
 import rails::mojaloop
 rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
 
@@ -14,4 +15,16 @@ flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<
     }
   }
   Ok(())
+}
+
+fn evidence_unused(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => escalate(hold)
+      Aborted(a) => hold.void(a)
+      Timeout => escalate(hold)
+    }
+  }
 }

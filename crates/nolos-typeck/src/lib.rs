@@ -261,7 +261,7 @@ impl Checker<'_> {
                             .to_owned(),
                     ),
                     // Hold-bound evidence never becomes plain (N0310, ADR-0023).
-                    (Ty::Probe, Ty::HoldProbe(_)) | (Ty::Outcome(_), Ty::HoldOutcome(_)) => {
+                    (Ty::Probe(_), Ty::HoldProbe(_)) | (Ty::Outcome(_), Ty::HoldOutcome(_)) => {
                         self.evidence_error(span, &f)
                     }
                     _ => self.mismatch(span, &e, &f),
@@ -301,7 +301,9 @@ impl Checker<'_> {
         let ty = self.resolve(ty);
         match self.tcx.get(ty).clone() {
             Ty::Pin => true,
-            Ty::Option(t) | Ty::List(t) | Ty::Exists(t) | Ty::Outcome(t) => self.mentions_pin(t),
+            Ty::Option(t) | Ty::List(t) | Ty::Exists(t) | Ty::Outcome(t) | Ty::Probe(t) => {
+                self.mentions_pin(t)
+            }
             Ty::Result(a, b) => self.mentions_pin(a) || self.mentions_pin(b),
             Ty::Tuple(ts) | Ty::Record(_, ts) | Ty::Enum(_, ts) => {
                 ts.into_iter().any(|t| self.mentions_pin(t))

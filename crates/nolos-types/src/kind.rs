@@ -61,7 +61,7 @@ impl TyCtxt {
             | Ty::Receipt(_)
             | Ty::Abort(_)
             | Ty::HoldProbe(_)
-            | Ty::Probe
+            | Ty::Probe(_)
             | Ty::HoldOutcome(_)
             | Ty::Outcome(_)
             | Ty::Param(_)

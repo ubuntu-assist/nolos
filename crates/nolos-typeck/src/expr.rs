@@ -452,10 +452,7 @@ impl<'p> Checker<'p> {
         let pt = self.inf.shallow(self.tcx, pt);
         let outcome = match self.tcx.get(pt).clone() {
             Ty::HoldProbe(h) => self.intern(Ty::HoldOutcome(h)),
-            Ty::Probe => {
-                let v = self.inf.ty_var(self.tcx);
-                self.intern(Ty::Outcome(v))
-            }
+            Ty::Probe(t) => self.intern(Ty::Outcome(t)),
             Ty::Error | Ty::Infer(_) => self.error_ty(),
             _ => {
                 let found = self.show(pt);
@@ -580,7 +577,7 @@ impl<'p> Checker<'p> {
                 Ty::Outcome(inner) => vec![match v {
                     V::Committed => inner,
                     V::Aborted => self.intern(Ty::Reason),
-                    _ => self.intern(Ty::Probe),
+                    _ => self.intern(Ty::Probe(inner)),
                 }],
                 _ => {
                     self.pattern_mismatch(span, ty, "Outcome");
