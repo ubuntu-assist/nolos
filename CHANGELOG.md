@@ -3,6 +3,20 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, prelude file (ADR-0028): the standard signatures moved from Rust match arms to
+  `crates/nolos-driver/prelude/prelude.sig.nolos`, embedded in the compiler:
+  - a signature dialect chosen by extension (`02` §7), with its own parser entry point, so
+    the program parser cannot accept it;
+  - `Signatures::load` validates the file, and a broken prelude is an internal compiler
+    error (exit 2);
+  - the file declares members only; `escalate`, `split`, `fx::quote`, variant constructors
+    and rail operations stay in the compiler;
+  - N0910 reports a `.sig.nolos` file in a package;
+  - an argument of unknown type at a union parameter (`credit`, `void`) is N0315;
+  - `quote.apply` borrows (it only prices), while `convert` consumes the quote and enforces
+    its expiry and `max`;
+  - a snapshot pins every member with its receiver mode. All earlier `tests/check`
+    snapshots stayed byte-identical.
 - M3, type checker (ADR-0027): `nolos-typeck` checks bidirectionally:
   - literals, paths, calls, methods, fields (`@copy` reads, moves of non-Copy records),
     tuples, lists, lambdas, `if`, `match`, `defer`, `escalate` and `?`;

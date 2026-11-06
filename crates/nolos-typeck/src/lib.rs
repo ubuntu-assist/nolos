@@ -20,6 +20,7 @@ mod members;
 mod ops;
 mod prelude_fns;
 mod print;
+mod signatures;
 
 use std::collections::HashMap;
 
@@ -33,6 +34,7 @@ use nolos_types::{Cur, HoldName, Scale, Ty, TyCtxt, TyId};
 use infer::{Clash, Infer};
 
 pub use print::print;
+pub use signatures::Signatures;
 
 /// How a field or method access uses its base (for the MIR builder, `03` §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,10 +70,17 @@ pub struct Typeck {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Type-checks every body of `package`. Types are interned in `tcx`.
-pub fn typeck(package: &Package, tcx: &mut TyCtxt, currencies: &CurrencyTable) -> Typeck {
+/// Type-checks every body of `package` against the prelude's signatures. Types are interned
+/// in `tcx`.
+pub fn typeck(
+    package: &Package,
+    prelude: &Signatures,
+    tcx: &mut TyCtxt,
+    currencies: &CurrencyTable,
+) -> Typeck {
     let mut cx = Checker {
         p: package,
+        prelude,
         tcx,
         currencies,
         inf: Infer::default(),
@@ -118,6 +127,7 @@ pub(crate) struct FieldTy {
 
 pub(crate) struct Checker<'a> {
     pub(crate) p: &'a Package,
+    pub(crate) prelude: &'a Signatures,
     pub(crate) tcx: &'a mut TyCtxt,
     pub(crate) currencies: &'a CurrencyTable,
     pub(crate) inf: Infer,

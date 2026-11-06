@@ -521,6 +521,8 @@ dependencies = [
  "nolos-currency",
  "nolos-diagnostics",
  "nolos-hir",
+ "nolos-lexer",
+ "nolos-parser",
  "nolos-span",
  "nolos-syntax",
  "nolos-types",

@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0001]: unknown name `h`
+  --> fail/N0001_hold_name_in_program.nolos:3:25
+  |
+3 | fn take(part: Hold<XAF, h>) { }
+  |                         ^ no type with this name
+  |
+  = help: declare it with `type`, import it, or check the spelling

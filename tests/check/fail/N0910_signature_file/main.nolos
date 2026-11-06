@@ -1,0 +1,2 @@
+// N0910: a package cannot bring its own signature file (ADR-0028).
+fn ok() { }

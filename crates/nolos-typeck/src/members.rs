@@ -1,15 +1,280 @@
-//! Methods and fields: the receiver-based part of the standard signatures (`01` §3.6,
-//! ADR-0027), and whether a field access reads or moves its base.
+//! Methods and fields, from the prelude's signatures (`01` §3.6, ADR-0028), and whether a
+//! field access reads or moves its base. A signature is a template: each use fills its
+//! variables from the receiver and the arguments.
+
+use std::collections::HashMap;
 
 use nolos_hir::{Arg, ExprId, Name};
 use nolos_span::Span;
-use nolos_types::{Cur, Handle, HoldName, Kind, Ty, TyId};
+use nolos_syntax::sig::{SigParamMode, SigReceiver};
+use nolos_types::{Cur, Handle, HoldName, Kind, Scale, Ty, TyId};
 
 use crate::builtins::P;
 use crate::expr::Bx;
+use crate::signatures::{Accepts, Block, Method, ScaleTpl, Tpl};
 use crate::{Access, Checker};
 
+/// What the variables of a signature mean at one use.
+#[derive(Debug, Default)]
+pub(crate) struct Env {
+    curs: HashMap<String, Cur>,
+    scales: HashMap<String, Scale>,
+    holds: HashMap<String, HoldName>,
+    tys: HashMap<String, TyId>,
+    /// A `D(C)` met a currency not known yet, so it became a variable.
+    unresolved_default: bool,
+    /// Instantiating a result: an unbound hold name is a fresh rigid one.
+    pub(crate) in_result: bool,
+}
+
+/// A receiver's type-level argument, for the block header's name in that position.
+enum Bound {
+    Cur(Cur),
+    Scale(Scale),
+    Hold(HoldName),
+    Ty(TyId),
+    /// Not used by members (a collection's rail binding).
+    Skip,
+}
+
 impl<'p> Checker<'p> {
+    // --- signatures -------------------------------------------------------------------------
+
+    /// The prelude block of a receiver of type `t`, with its header names bound.
+    pub(crate) fn receiver_block(&self, t: &Ty) -> Option<(&'p Block, Env)> {
+        let (name, bound): (String, Vec<Bound>) = match t {
+            Ty::Handle(h) => (format!("{h:?}"), Vec::new()),
+            Ty::Account(c) => ("Account".into(), vec![Bound::Cur(*c)]),
+            Ty::Hold(c, h) => ("Hold".into(), vec![Bound::Cur(*c), Bound::Hold(*h)]),
+            Ty::Collection(_, c, h) => (
+                "Collection".into(),
+                vec![Bound::Skip, Bound::Cur(*c), Bound::Hold(*h)],
+            ),
+            Ty::Amount(c, s) => ("Amount".into(), vec![Bound::Cur(*c), Bound::Scale(*s)]),
+            Ty::Money(c, s) => ("Money".into(), vec![Bound::Cur(*c), Bound::Scale(*s)]),
+            Ty::Remainder(c) => ("Remainder".into(), vec![Bound::Cur(*c)]),
+            Ty::Quote(a, b) => ("Quote".into(), vec![Bound::Cur(*a), Bound::Cur(*b)]),
+            Ty::IdemKey => ("IdemKey".into(), Vec::new()),
+            Ty::Receipt(h) => ("Receipt".into(), vec![Bound::Hold(*h)]),
+            Ty::Abort(h) => ("Abort".into(), vec![Bound::Hold(*h)]),
+            Ty::HoldProbe(h) => ("Probe".into(), vec![Bound::Hold(*h)]),
+            Ty::Probe => ("Probe".into(), Vec::new()),
+            Ty::Insufficient => ("Insufficient".into(), Vec::new()),
+            Ty::List(elem) => ("List".into(), vec![Bound::Ty(*elem)]),
+            _ => return None,
+        };
+        let prelude = self.prelude;
+        let block = prelude.blocks.get(&(name, bound.len()))?;
+        let mut env = Env::default();
+        for (header, value) in block.params.iter().zip(bound) {
+            match value {
+                Bound::Cur(c) => {
+                    env.curs.insert(header.clone(), c);
+                }
+                Bound::Scale(s) => {
+                    env.scales.insert(header.clone(), s);
+                }
+                Bound::Hold(h) => {
+                    env.holds.insert(header.clone(), h);
+                }
+                Bound::Ty(t) => {
+                    env.tys.insert(header.clone(), t);
+                }
+                Bound::Skip => {}
+            }
+        }
+        Some((block, env))
+    }
+
+    fn env_cur(&mut self, name: &str, env: &mut Env) -> Cur {
+        if let Some(&c) = env.curs.get(name) {
+            return c;
+        }
+        let c = self.inf.cur_var();
+        env.curs.insert(name.to_owned(), c);
+        c
+    }
+
+    fn env_scale(&mut self, s: &ScaleTpl, env: &mut Env) -> Scale {
+        match s {
+            ScaleTpl::Var(name) => {
+                if let Some(&s) = env.scales.get(name) {
+                    return s;
+                }
+                let s = self.inf.scale_var();
+                env.scales.insert(name.clone(), s);
+                s
+            }
+            ScaleTpl::Default(c) => {
+                let c = self.env_cur(c, env);
+                self.default_scale(c).unwrap_or_else(|| {
+                    env.unresolved_default = true;
+                    self.inf.scale_var()
+                })
+            }
+        }
+    }
+
+    fn env_hold(&mut self, name: &str, env: &mut Env) -> HoldName {
+        if name == "p" {
+            return HoldName::BOUND;
+        }
+        if let Some(&h) = env.holds.get(name) {
+            return h;
+        }
+        let h = if env.in_result {
+            self.inf.rigid()
+        } else {
+            self.inf.hold_var()
+        };
+        env.holds.insert(name.to_owned(), h);
+        h
+    }
+
+    /// The type a template denotes under `env`.
+    pub(crate) fn instantiate_tpl(&mut self, t: &Tpl, env: &mut Env) -> TyId {
+        let ty = match t {
+            Tpl::Plain(ty) => ty.clone(),
+            Tpl::Var(name) => {
+                if let Some(&t) = env.tys.get(name) {
+                    return t;
+                }
+                let t = self.inf.ty_var(self.tcx);
+                env.tys.insert(name.clone(), t);
+                return t;
+            }
+            Tpl::Amount(c, s) => Ty::Amount(self.env_cur(c, env), self.env_scale(s, env)),
+            Tpl::Money(c, s) => Ty::Money(self.env_cur(c, env), self.env_scale(s, env)),
+            Tpl::Hold(c, h) => Ty::Hold(self.env_cur(c, env), self.env_hold(h, env)),
+            Tpl::Remainder(c) => Ty::Remainder(self.env_cur(c, env)),
+            Tpl::Account(c) => Ty::Account(self.env_cur(c, env)),
+            Tpl::Quote(a, b) => Ty::Quote(self.env_cur(a, env), self.env_cur(b, env)),
+            Tpl::Receipt(h) => Ty::Receipt(self.env_hold(h, env)),
+            Tpl::Abort(h) => Ty::Abort(self.env_hold(h, env)),
+            Tpl::HoldProbe(h) => Ty::HoldProbe(self.env_hold(h, env)),
+            Tpl::HoldOutcome(h) => Ty::HoldOutcome(self.env_hold(h, env)),
+            Tpl::Outcome(t) => Ty::Outcome(self.instantiate_tpl(t, env)),
+            Tpl::Result(a, b) => {
+                let a = self.instantiate_tpl(a, env);
+                Ty::Result(a, self.instantiate_tpl(b, env))
+            }
+            Tpl::Option(t) => Ty::Option(self.instantiate_tpl(t, env)),
+            Tpl::List(t) => {
+                let elem = self.instantiate_tpl(t, env);
+                if self.mentions_bound(elem) {
+                    Ty::List(self.intern(Ty::Exists(elem)))
+                } else {
+                    Ty::List(elem)
+                }
+            }
+            Tpl::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.instantiate_tpl(t, env)).collect()),
+            Tpl::Fn(params, ret) => Ty::Fn {
+                params: params
+                    .iter()
+                    .map(|t| self.instantiate_tpl(t, env))
+                    .collect(),
+                ret: self.instantiate_tpl(ret, env),
+                effects: Vec::new(),
+            },
+        };
+        self.intern(ty)
+    }
+
+    /// Checks a call against a signature, in parameter order, and returns its result.
+    pub(crate) fn call_signature(
+        &mut self,
+        bx: &mut Bx<'p>,
+        what: &str,
+        m: &'p Method,
+        env: &mut Env,
+        args: &[Arg],
+        span: Span,
+    ) -> TyId {
+        let params: Vec<P> = m
+            .params
+            .iter()
+            .map(|p| match p.mode {
+                SigParamMode::Positional => P::pos(&p.name),
+                SigParamMode::Named => P::named(&p.name),
+                SigParamMode::Optional => P::optional(&p.name),
+            })
+            .collect();
+        let slots = self.bind_args(bx, what, span, args, &params);
+        for (slot, param) in slots.into_iter().zip(&m.params) {
+            match &param.accepts {
+                Accepts::One(t) => self.signature_arg(bx, slot, t, env),
+                Accepts::Union(alternatives) => self.union_arg(bx, slot, alternatives, env),
+                Accepts::CopyValue => self.copy_arg(bx, slot),
+                Accepts::Rounding => self.round_arg(bx, slot),
+            }
+        }
+        env.in_result = true;
+        match &m.ret {
+            Some(t) => self.instantiate_tpl(t, env),
+            None => self.unit(),
+        }
+    }
+
+    /// One argument. A `D(C)` whose currency only this argument reveals is checked after it:
+    /// the argument fixes `C`, then its scale must be `C`'s default (ADR-0027 decision 4).
+    fn signature_arg(&mut self, bx: &mut Bx<'p>, slot: Option<ExprId>, t: &Tpl, env: &mut Env) {
+        env.unresolved_default = false;
+        let first = self.instantiate_tpl(t, env);
+        self.arg(bx, slot, first);
+        if env.unresolved_default {
+            if let Some(e) = slot {
+                let want = self.instantiate_tpl(t, env);
+                self.expect(bx.b.exprs[e].span, want, first);
+            }
+        }
+    }
+
+    /// A union parameter: the argument's own type chooses the alternative, and an argument of
+    /// unknown type is N0315. A `Reason` alternative is the expected type, so a string literal
+    /// can be a reason.
+    fn union_arg(
+        &mut self,
+        bx: &mut Bx<'p>,
+        slot: Option<ExprId>,
+        alternatives: &[Tpl],
+        env: &mut Env,
+    ) {
+        let Some(e) = slot else { return };
+        let hint = alternatives
+            .iter()
+            .any(|a| matches!(a, Tpl::Plain(Ty::Reason)))
+            .then(|| self.intern(Ty::Reason));
+        let t = self.infer(bx, e, hint);
+        let t = self.resolve(t);
+        let span = bx.b.exprs[e].span;
+        let found = self.tcx.get(t).clone();
+        let chosen = match found {
+            Ty::Error => return,
+            // The alternative cannot be chosen, and guessing one would hide an error.
+            Ty::Infer(_) => {
+                self.cannot_infer(span, "this argument");
+                return;
+            }
+            _ => alternatives.iter().find(|a| a.same_head(&found)),
+        };
+        match chosen {
+            Some(alternative) => {
+                let want = self.instantiate_tpl(alternative, env);
+                // A free scale takes the argument's, so a currency clash shows both types.
+                if let (Ty::Money(_, a), Ty::Money(_, b)) = (self.tcx.get(want), &found) {
+                    let (a, b) = (*a, *b);
+                    let _ = self.inf.unify_scale(a, b);
+                }
+                self.expect(span, want, t);
+            }
+            None => {
+                let heads: Vec<&str> = alternatives.iter().map(Tpl::head).collect();
+                let found = self.show(t);
+                self.mismatch(span, &heads.join(" or "), &found);
+            }
+        }
+    }
+
     // --- methods ----------------------------------------------------------------------------
 
     pub(crate) fn method(
@@ -24,160 +289,18 @@ impl<'p> Checker<'p> {
         let r = self.resolve(r);
         let name = self.p.text(method.symbol).to_owned();
         let t = self.tcx.get(r).clone();
-        let unit = self.unit();
-        let out = match (&t, name.as_str()) {
-            (Ty::Error, _) => {
+        match &t {
+            Ty::Error => {
                 for a in args {
                     self.infer(bx, a.value, None);
                 }
                 return self.error_ty();
             }
-            (Ty::Infer(_), _) => {
+            Ty::Infer(_) => {
                 self.cannot_infer(bx.b.exprs[receiver].span, "this value");
                 return self.error_ty();
             }
-            (Ty::Handle(Handle::Wallet), "reserve") => {
-                let s = self.bind_args(
-                    bx,
-                    "reserve",
-                    span,
-                    args,
-                    &[P::pos("amount"), P::named("expires")],
-                );
-                let c = self.hold_amount(bx, s[0]);
-                self.duration(bx, s[1]);
-                let h = self.inf.rigid();
-                let hold = self.intern(Ty::Hold(c, h));
-                let ins = self.intern(Ty::Insufficient);
-                self.intern(Ty::Result(hold, ins))
-            }
-            (Ty::Handle(Handle::Wallet), "credit") => {
-                let s = self.bind_args(bx, "credit", span, args, &[P::pos("money")]);
-                self.credit_arg(bx, s[0], None);
-                unit
-            }
-            (Ty::Account(c), "credit") => {
-                let s = self.bind_args(bx, "credit", span, args, &[P::pos("money")]);
-                self.credit_arg(bx, s[0], Some(*c));
-                unit
-            }
-            (Ty::Account(c), "hold_funds") => {
-                let s = self.bind_args(
-                    bx,
-                    "hold_funds",
-                    span,
-                    args,
-                    &[P::pos("money"), P::named("expires")],
-                );
-                let m = self.default_money(*c);
-                self.arg(bx, s[0], m);
-                self.duration(bx, s[1]);
-                let h = self.inf.rigid();
-                self.intern(Ty::Hold(*c, h))
-            }
-            (Ty::Hold(_, h) | Ty::Collection(_, _, h), "post") => {
-                let s = self.bind_args(bx, "post", span, args, &[P::pos("receipt")]);
-                let rc = self.intern(Ty::Receipt(*h));
-                self.arg(bx, s[0], rc);
-                match t {
-                    Ty::Collection(_, c, _) => self.default_money(c),
-                    _ => unit,
-                }
-            }
-            (Ty::Hold(_, h) | Ty::Collection(_, _, h), "void") => {
-                let s = self.bind_args(bx, "void", span, args, &[P::pos("why")]);
-                self.void_arg(bx, s[0], *h);
-                unit
-            }
-            (Ty::Hold(c, _), "capture") => {
-                self.bind_args(bx, "capture", span, args, &[]);
-                self.default_money(*c)
-            }
-            (Ty::Hold(c, _), "split_by") => self.split_by(bx, *c, args, span),
-            (Ty::Remainder(c), "into_money") => {
-                self.bind_args(bx, "into_money", span, args, &[]);
-                self.default_money(*c)
-            }
-            (Ty::Remainder(c), "absorb_into") => {
-                let s = self.bind_args(bx, "absorb_into", span, args, &[P::pos("account")]);
-                let a = self.intern(Ty::Account(*c));
-                self.arg(bx, s[0], a);
-                unit
-            }
-            (Ty::Amount(..), "percent") => {
-                let s = self.bind_args(
-                    bx,
-                    "percent",
-                    span,
-                    args,
-                    &[P::pos("percent"), P::named("round")],
-                );
-                let p = self.intern(Ty::Percent);
-                self.arg(bx, s[0], p);
-                self.round_arg(bx, s[1]);
-                r
-            }
-            (Ty::Amount(..), "checked_sub") => {
-                let s = self.bind_args(bx, "checked_sub", span, args, &[P::pos("amount")]);
-                self.arg(bx, s[0], r);
-                self.intern(Ty::Option(r))
-            }
-            (Ty::Amount(..), "times" | "divided_by") => {
-                let (pname, pty) = if name == "times" {
-                    ("factor", Ty::Decimal)
-                } else {
-                    ("divisor", Ty::Int)
-                };
-                let s = self.bind_args(bx, &name, span, args, &[P::pos(pname), P::named("round")]);
-                let pt = self.intern(pty);
-                self.arg(bx, s[0], pt);
-                self.round_arg(bx, s[1]);
-                r
-            }
-            (Ty::Quote(c1, c2), "apply") => {
-                let s = self.bind_args(
-                    bx,
-                    "apply",
-                    span,
-                    args,
-                    &[P::pos("amount"), P::named("round")],
-                );
-                let sc = self.inf.scale_var();
-                let a = self.intern(Ty::Amount(*c1, sc));
-                self.arg(bx, s[0], a);
-                self.round_arg(bx, s[1]);
-                self.default_amount(*c2)
-            }
-            (Ty::IdemKey, "derive") => {
-                let s = self.bind_args(bx, "derive", span, args, &[P::pos("value")]);
-                self.copy_arg(bx, s[0]);
-                self.intern(Ty::IdemKey)
-            }
-            (Ty::HoldProbe(h), "status") => {
-                self.bind_args(bx, "status", span, args, &[]);
-                self.intern(Ty::HoldOutcome(*h))
-            }
-            (Ty::Probe, "status") => {
-                self.bind_args(bx, "status", span, args, &[]);
-                let v = self.inf.ty_var(self.tcx);
-                self.intern(Ty::Outcome(v))
-            }
-            (Ty::List(elem), "map") => {
-                let s = self.bind_args(bx, "map", span, args, &[P::pos("f")]);
-                let u = self.inf.ty_var(self.tcx);
-                let f = self.intern(Ty::Fn {
-                    params: vec![*elem],
-                    ret: u,
-                    effects: Vec::new(),
-                });
-                self.arg(bx, s[0], f);
-                self.intern(Ty::List(u))
-            }
-            (Ty::List(_), "len") => {
-                self.bind_args(bx, "len", span, args, &[]);
-                self.intern(Ty::Int)
-            }
-            (Ty::Handle(Handle::CollectionAccount), _) => {
+            Ty::Handle(Handle::CollectionAccount) => {
                 let account = match &bx.b.exprs[receiver].kind {
                     nolos_hir::ExprKind::Path {
                         res: nolos_hir::Res::Def(rail),
@@ -202,79 +325,21 @@ impl<'p> Checker<'p> {
                 }
                 return self.error_ty();
             }
-            _ => {
-                let on = format!("`{}`", self.show(r));
-                self.no_member(method.span, &name, &on);
-                for a in args {
-                    self.infer(bx, a.value, None);
+            _ => {}
+        }
+        if let Some((block, mut env)) = self.receiver_block(&t) {
+            if let Some(m) = block.methods.get(&name) {
+                if m.receiver != SigReceiver::Static {
+                    return self.call_signature(bx, &name, m, &mut env, args, span);
                 }
-                return self.error_ty();
-            }
-        };
-        out
-    }
-
-    /// `credit(m)`: `Money<C, S>` or `Remainder<C>`, in currency `c` for an account.
-    fn credit_arg(&mut self, bx: &mut Bx<'p>, slot: Option<ExprId>, c: Option<Cur>) {
-        let Some(e) = slot else { return };
-        let t = self.synth_arg(bx, Some(e));
-        let span = bx.b.exprs[e].span;
-        match (self.tcx.get(t).clone(), c) {
-            (Ty::Money(mc, ms), Some(c)) => {
-                let want = self.intern(Ty::Money(c, ms));
-                let found = self.intern(Ty::Money(mc, ms));
-                self.expect(span, want, found);
-            }
-            (Ty::Remainder(mc), Some(c)) => {
-                let want = self.intern(Ty::Remainder(c));
-                let found = self.intern(Ty::Remainder(mc));
-                self.expect(span, want, found);
-            }
-            (Ty::Money(..) | Ty::Remainder(_) | Ty::Error | Ty::Infer(_), _) => {}
-            _ => {
-                let found = self.show(t);
-                self.mismatch(span, "Money or Remainder", &found);
             }
         }
-    }
-
-    /// `void(why)`: the hold's own `Abort`, or a `Reason` for a voluntary void.
-    fn void_arg(&mut self, bx: &mut Bx<'p>, slot: Option<ExprId>, h: HoldName) {
-        let Some(e) = slot else { return };
-        let reason = self.intern(Ty::Reason);
-        let t = self.infer(bx, e, Some(reason));
-        let t = self.resolve(t);
-        let span = bx.b.exprs[e].span;
-        match self.tcx.get(t).clone() {
-            Ty::Abort(_) => {
-                let want = self.intern(Ty::Abort(h));
-                self.expect(span, want, t);
-            }
-            Ty::Reason | Ty::Error => {}
-            _ => {
-                let found = self.show(t);
-                self.mismatch(span, "Abort or Reason", &found);
-            }
+        let on = format!("`{}`", self.show(r));
+        self.no_member(method.span, &name, &on);
+        for a in args {
+            self.infer(bx, a.value, None);
         }
-    }
-
-    /// `hold.split_by(xs, f)`: `[(T, Hold<C>)]`, packed (ADR-0022).
-    fn split_by(&mut self, bx: &mut Bx<'p>, c: Cur, args: &[Arg], span: Span) -> TyId {
-        let s = self.bind_args(bx, "split_by", span, args, &[P::pos("list"), P::pos("f")]);
-        let t = self.inf.ty_var(self.tcx);
-        let list = self.intern(Ty::List(t));
-        self.arg(bx, s[0], list);
-        let amount = self.default_amount(c);
-        let f = self.intern(Ty::Fn {
-            params: vec![t],
-            ret: amount,
-            effects: Vec::new(),
-        });
-        self.arg(bx, s[1], f);
-        let hold = self.intern(Ty::Hold(c, HoldName::BOUND));
-        let pair = self.intern(Ty::Tuple(vec![t, hold]));
-        let packed = self.intern(Ty::Exists(pair));
-        self.intern(Ty::List(packed))
+        self.error_ty()
     }
 
     // --- fields -----------------------------------------------------------------------------
@@ -291,30 +356,6 @@ impl<'p> Checker<'p> {
                 self.cannot_infer(bx.b.exprs[base].span, "this value");
                 return self.error_ty();
             }
-            (Ty::Hold(c, _) | Ty::Collection(_, c, _), "amount") => self.default_amount(*c),
-            (Ty::Hold(..) | Ty::Collection(..) | Ty::Quote(..), "expiry") => {
-                self.intern(Ty::Instant)
-            }
-            (Ty::Hold(..), "id") => self.intern(Ty::Int),
-            (Ty::Money(c, s), "amount") => self.intern(Ty::Amount(*c, *s)),
-            (Ty::Quote(c1, _), "max") => self.default_amount(*c1),
-            (Ty::Receipt(_), "reference") => self.intern(Ty::String),
-            (Ty::Receipt(_), "amount") | (Ty::Insufficient, "requested" | "available") => {
-                let (c, s) = (self.inf.cur_var(), self.inf.scale_var());
-                self.intern(Ty::Amount(c, s))
-            }
-            (Ty::Abort(_) | Ty::Insufficient, "reason") => self.intern(Ty::Reason),
-            (Ty::Handle(h), _) => match (h, name.as_str()) {
-                (
-                    Handle::Customer | Handle::Merchant | Handle::Agent | Handle::Sender,
-                    "msisdn",
-                ) => self.intern(Ty::Msisdn),
-                (Handle::Merchant | Handle::Sender, "wallet") | (Handle::Agent, "float") => {
-                    self.intern(Ty::Handle(Handle::Wallet))
-                }
-                (Handle::Merchant, "name") => self.intern(Ty::String),
-                _ => return self.unknown_field(field.span, &name, b),
-            },
             (Ty::Record(def, args), _) => {
                 let Some(f) = self
                     .fields
@@ -329,7 +370,18 @@ impl<'p> Checker<'p> {
                 }
                 self.tcx.subst(f.ty, args)
             }
-            _ => return self.unknown_field(field.span, &name, b),
+            _ => {
+                let declared = self
+                    .receiver_block(&t)
+                    .and_then(|(block, env)| block.fields.get(&name).map(|(f, _)| (f, env)));
+                match declared {
+                    Some((f, mut env)) => {
+                        env.in_result = true;
+                        self.instantiate_tpl(f, &mut env)
+                    }
+                    None => return self.unknown_field(field.span, &name, b),
+                }
+            }
         };
         bx.types.access.insert(id, access);
         ty

@@ -18,6 +18,7 @@
 
 mod exprs;
 mod items;
+mod sig;
 mod stmts;
 mod types;
 
@@ -25,6 +26,8 @@ use nolos_diagnostics::{codes, Diagnostic, Label};
 use nolos_span::{FileId, Span};
 use nolos_syntax::ast::{LitKind, Module, Name, ScalarLit};
 use nolos_syntax::{newline_ends_statement, Kw, Token, TokenKind, P};
+
+pub use sig::{parse_signatures, ParsedSignatures};
 
 /// The output of [`parse`].
 #[derive(Debug)]

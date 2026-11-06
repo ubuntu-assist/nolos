@@ -66,6 +66,19 @@ fn check_reports_a_malformed_nolos_toml() {
     assert!(stderr(&out).contains("error[N0909]: nolos.toml is not valid TOML"));
 }
 
+/// The dialect is chosen by extension, and only the compiler's prelude may use it.
+#[test]
+fn check_refuses_signature_files() {
+    for path in [
+        "tests/check/fail/N0910_signature_file",
+        "tests/check/fail/N0910_signature_file/my_prelude.sig.nolos",
+    ] {
+        let out = nolos(&["check", path]);
+        assert_eq!(out.status.code(), Some(1), "{path}");
+        assert!(stderr(&out).contains("error[N0910]"), "{path}");
+    }
+}
+
 #[test]
 fn check_reports_unreadable_files_with_exit_1() {
     let out = nolos(&["check", "examples/does_not_exist.nolos"]);

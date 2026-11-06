@@ -256,7 +256,7 @@ put each `.call()` on its own line.
   - A failed expression is never extended by postfix operators.
   - A token the lexer already rejected is not reported again, and at most one diagnostic is
     reported per token.
-- Tests: `tests/parser/err/` (36 broken inputs, each must report a diagnostic and still yield
+- Tests: `tests/parser/err/` (37 broken inputs, each must report a diagnostic and still yield
   a module), and the `parser` fuzz target, which checks that every node span lies in the
   source.
 
@@ -299,3 +299,38 @@ TypeExpr::{Path{args}, List, Tuple, Error}
 - `tests/parser/ok/*.nolos` → AST snapshot (pretty-printed S-expression form).
 - `tests/parser/err/*.nolos` → diagnostics snapshot; parser must not panic.
 - Round-trip: `format(parse(src))` parses to the same AST (once the formatter exists).
+
+## 7. The signature dialect (`*.sig.nolos`)
+
+The compiler's prelude is written in a separate dialect (ADR-0028). The extension selects it.
+`nolos_parser::parse` never accepts it: `sig` blocks, bodyless `fn`s and `named` parameters are
+N0020 in a program, and a hold name in a program's type is N0001. A `.sig.nolos` file in a
+package is N0910.
+
+```ebnf
+sig_file   = { sig_block | sig_fn } EOF ;
+sig_block  = "sig" sig_type "{" { sig_field | sig_method } "}" ;
+sig_type   = IDENT [ "<" IDENT { "," IDENT } ">" ] ;
+sig_field  = "@copy" IDENT ":" sig_ty ;
+sig_method = [ "@borrow" | "@static" ] sig_fn ;
+sig_fn     = "fn" IDENT "(" [ sig_params ] ")" [ "->" sig_ty ] ;
+sig_params = sig_param { "," sig_param } [ "," ] ;
+sig_param  = [ "named" | "optional" ] IDENT ":" sig_ty { "|" sig_ty } ;
+sig_ty     = IDENT [ "<" sig_ty { "," sig_ty } ">" ]
+           | "D" "(" IDENT ")"
+           | "[" sig_ty "]"
+           | "(" [ sig_ty { "," sig_ty } ] ")"
+           | "fn" "(" [ sig_ty { "," sig_ty } ] ")" "->" sig_ty ;
+```
+
+- `sig`, `named` and `optional` are contextual words, not keywords.
+- A single uppercase letter is a variable; its position says whether it is a currency, a scale
+  or a type. `D(C)` is the default scale of `C`.
+- A single lowercase letter is a hold name. One bound by the block header is the receiver's; one
+  that appears only in a result is a fresh rigid name per call. `p` is the packed name: in a list
+  element it makes the element `∃ι.τ`.
+- A method consumes its receiver unless marked `@borrow`. `@static` has no receiver.
+- `|` makes a union, accepted only in parameters. The argument's own type chooses, so an
+  argument of unknown type is N0315.
+- `Copy` (any Copy value) and `Rounding` (a rounding mode) are accepted only as a whole parameter
+  type. `List<T>` in a block header stands for `[T]`.

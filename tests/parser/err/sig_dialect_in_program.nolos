@@ -1,0 +1,10 @@
+// The signature dialect is not a program (ADR-0028): no `sig` blocks and no bodyless `fn`s.
+sig Wallet {
+  fn reserve(amount: Amount<C, D(C)>, named expires: Duration) -> Hold<C, r>
+}
+
+fn helper(x: Int) -> Int
+
+fn named_param(named x: Int) { }
+
+flow still_parsed() { }

@@ -316,6 +316,10 @@ impl Checker<'_> {
                 }
             }
         }
+        // An argument that failed to resolve was reported; do not also blame the shape.
+        if tys.iter().any(|&t| matches!(self.tcx.get(t), Ty::Error)) {
+            return self.error_ty();
+        }
         let shape = |n_cur: usize, n_scale: usize, n_ty: usize| {
             curs.len() == n_cur && scales.len() == n_scale && tys.len() == n_ty
         };
@@ -435,7 +439,7 @@ impl Checker<'_> {
         self.error_ty()
     }
 
-    fn mentions_bound(&mut self, ty: TyId) -> bool {
+    pub(crate) fn mentions_bound(&mut self, ty: TyId) -> bool {
         let mut found = false;
         self.map_holds(ty, &mut |h| {
             found |= h == HoldName::BOUND;

@@ -119,6 +119,8 @@ pub mod codes {
     pub const N0908: Code = Code::new(908);
     /// Malformed `nolos.toml` (ADR-0026).
     pub const N0909: Code = Code::new(909);
+    /// A `.sig.nolos` file in a package (ADR-0028).
+    pub const N0910: Code = Code::new(910);
 }
 
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and

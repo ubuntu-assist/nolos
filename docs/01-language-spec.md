@@ -198,7 +198,9 @@ precision can be lost. There is no implicit rounding.
 
 ### 3.6 Standard signatures (ADR-0027)
 
-`C` and `S` are inferred. `D` is `default_scale(C)`: holds and collections always use their
+The signatures below live in `crates/nolos-driver/prelude/prelude.sig.nolos`, embedded in the
+compiler (ADR-0028); that file is what the type checker reads. `C` and `S` are inferred. `D` is
+`default_scale(C)`: holds and collections always use their
 currency's default scale, so `reserve`, `hold_funds` and `R::expect` take an
 `Amount<C, D>` (N0302 otherwise).
 

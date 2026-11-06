@@ -1,0 +1,3 @@
+// N0001: hold names are never written in a program (ADR-0023); only the prelude's signature
+// dialect has them (ADR-0028).
+fn take(part: Hold<XAF, h>) { }

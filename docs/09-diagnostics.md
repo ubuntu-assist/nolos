@@ -88,7 +88,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0312 | mismatched types: expected `{a}`, found `{b}` (ADR-0027) | typeck |
 | N0313 | no method, field or operation `{x}` on `{ty}` (ADR-0027) | typeck |
 | N0314 | wrong arguments to `{f}`: count, missing, unknown or duplicate named (ADR-0027) | typeck |
-| N0315 | the type of `{e}` cannot be inferred; annotate it (ADR-0027) | typeck |
+| N0315 | the type of `{e}` cannot be inferred; annotate it (ADR-0027; also an argument of unknown type at a union parameter, ADR-0028) | typeck |
 | N0401 | `IdemKey::new()` is only allowed in tests | idempotency |
 | N0402 | idempotency key `{k}` used for two rail calls on one path | idempotency |
 | N0403 | rail call requires an idempotency key | idempotency |
@@ -111,6 +111,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0907 | house account `{a}` is not mapped in nolos.toml (ADR-0026) | driver (config) |
 | N0908 | nolos.toml maps account `{a}`, which no module declares (ADR-0026) | driver (config) |
 | N0909 | nolos.toml is not valid TOML, or `[accounts]` has the wrong shape (ADR-0026) | driver (config) |
+| N0910 | signature files are reserved for the compiler's prelude (ADR-0028) | driver |
 
 ## 4. Rules for adding a code
 

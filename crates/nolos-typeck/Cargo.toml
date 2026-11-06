@@ -17,3 +17,7 @@ nolos-hir = { version = "0.0.0", path = "../nolos-hir" }
 nolos-span = { version = "0.0.0", path = "../nolos-span" }
 nolos-syntax = { version = "0.0.0", path = "../nolos-syntax" }
 nolos-types = { version = "0.0.0", path = "../nolos-types" }
+
+[dev-dependencies]
+nolos-lexer = { path = "../nolos-lexer" }
+nolos-parser = { path = "../nolos-parser" }

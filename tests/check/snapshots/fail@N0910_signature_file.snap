@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0910]: signature files are reserved for the compiler's prelude
+  --> fail/N0910_signature_file/my_prelude.sig.nolos:1:1
+  |
+1 | 
+  | ^ this file is not part of the program
+  |
+  = help: write ordinary `.nolos` code, or remove this file; the `.sig.nolos` dialect is not available to packages (ADR-0028)

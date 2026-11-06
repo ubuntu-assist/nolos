@@ -8,6 +8,7 @@
 
 mod config;
 mod package;
+mod prelude;
 
 use nolos_currency::CurrencyTable;
 use nolos_diagnostics::Diagnostic;
@@ -18,7 +19,8 @@ use nolos_typeck::Typeck;
 use nolos_types::TyCtxt;
 
 pub use config::{check_accounts, AccountEntry, Config};
-pub use package::{discover, module_path, PackageFiles, CONFIG_FILE};
+pub use package::{discover, module_path, PackageFiles, CONFIG_FILE, SIGNATURE_EXTENSION};
+pub use prelude::{load_prelude, signature_file_error, Ice, PRELUDE_FILE};
 
 /// One module of a package, already in the [`SourceMap`].
 #[derive(Clone, Debug)]
@@ -42,14 +44,16 @@ pub struct Checked {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Lexes, parses, resolves and type-checks `modules`, then checks the house accounts against `config`
-/// (when the package has a `nolos.toml`).
+/// Lexes, parses, resolves and type-checks `modules`, then checks the house accounts against
+/// `config` (when the package has a `nolos.toml`). Fails only if the embedded prelude is
+/// broken, which is an internal compiler error.
 pub fn check(
     sources: &SourceMap,
     modules: &[SourceModule],
     config: Option<&Config>,
     currencies: &CurrencyTable,
-) -> Checked {
+) -> Result<Checked, Ice> {
+    let prelude = load_prelude(currencies)?;
     let mut diagnostics = Vec::new();
     let mut asts = Vec::new();
     for m in modules {
@@ -72,7 +76,7 @@ pub fn check(
     let resolved = nolos_resolve::resolve(&inputs, currencies);
     diagnostics.extend(resolved.diagnostics);
     let mut tcx = TyCtxt::new();
-    let mut types = nolos_typeck::typeck(&resolved.package, &mut tcx, currencies);
+    let mut types = nolos_typeck::typeck(&resolved.package, &prelude, &mut tcx, currencies);
     diagnostics.append(&mut types.diagnostics);
     if let Some(config) = config {
         diagnostics.extend(check_accounts(
@@ -81,10 +85,10 @@ pub fn check(
             config,
         ));
     }
-    Checked {
+    Ok(Checked {
         package: resolved.package,
         tcx,
         types,
         diagnostics,
-    }
+    })
 }

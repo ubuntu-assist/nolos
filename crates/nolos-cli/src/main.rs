@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use nolos_currency::CurrencyTable;
-use nolos_driver::{discover, Config, PackageFiles, SourceModule};
+use nolos_driver::{discover, signature_file_error, Config, Ice, PackageFiles, SourceModule};
 use nolos_span::SourceMap;
 
 mod explanations {
@@ -139,7 +139,9 @@ fn check(paths: &[PathBuf]) -> u8 {
         let known = packages.iter().any(|p| {
             p.modules
                 .iter()
-                .any(|(_, f)| f.canonicalize().ok().as_ref() == Some(&canonical))
+                .map(|(_, f)| f)
+                .chain(&p.signature_files)
+                .any(|f| f.canonicalize().ok().as_ref() == Some(&canonical))
         });
         if !known {
             match discover(&file) {
@@ -162,9 +164,13 @@ fn check(paths: &[PathBuf]) -> u8 {
     for package in &packages {
         match check_package(package, &requested, &currencies) {
             Ok(n) => errors += n,
-            Err(message) => {
+            Err(Failure::Read(message)) => {
                 eprintln!("error: {message}");
                 return EXIT_ERRORS;
+            }
+            Err(Failure::Ice(ice)) => {
+                eprintln!("{ice}");
+                return EXIT_ICE;
             }
         }
     }
@@ -176,13 +182,27 @@ fn check(paths: &[PathBuf]) -> u8 {
     }
 }
 
+/// Why a package could not be checked at all.
+enum Failure {
+    /// A file could not be read.
+    Read(String),
+    /// The compiler itself is broken.
+    Ice(Ice),
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Failure::Read(message)
+    }
+}
+
 /// Runs the pipeline on one package and prints the relevant diagnostics; returns the number
 /// of errors printed.
 fn check_package(
     package: &PackageFiles,
     requested: &[PathBuf],
     currencies: &CurrencyTable,
-) -> Result<usize, String> {
+) -> Result<usize, Failure> {
     let mut sources = SourceMap::new();
     let mut modules = Vec::new();
     let mut shown = Vec::new();
@@ -222,13 +242,21 @@ fn check_package(
         }
         None => None,
     };
-    let checked = nolos_driver::check(&sources, &modules, config.as_ref(), currencies);
+    let mut signature_errors = Vec::new();
+    for path in &package.signature_files {
+        let id = sources
+            .add(path.display().to_string(), String::new())
+            .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+        signature_errors.push(signature_file_error(id));
+    }
+    let checked = nolos_driver::check(&sources, &modules, config.as_ref(), currencies)
+        .map_err(Failure::Ice)?;
     let mut errors = 0;
-    for d in checked
+    let module_errors = checked
         .diagnostics
         .iter()
-        .filter(|d| shown.contains(&d.primary.span.file))
-    {
+        .filter(|d| shown.contains(&d.primary.span.file));
+    for d in signature_errors.iter().chain(module_errors) {
         match d.render(&sources) {
             Ok(text) => eprint!("{text}"),
             Err(e) => eprintln!("error: {e}"),

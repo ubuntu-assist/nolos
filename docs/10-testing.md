@@ -7,6 +7,7 @@
 | Unit | `crates/*/src` | `cargo test` | Functions inside a phase |
 | Lexer golden | `tests/lexer/` | `insta` | `.nolos` → token stream |
 | Parser golden | `tests/parser/{ok,err}/` | `insta` | AST / diagnostics; never panics |
+| Prelude | `tests/check/snapshots/prelude.snap` | `insta` | Every prelude member with its receiver mode; a change here needs review, since a wrong signature can weaken G1 (ADR-0028) |
 | Docs examples | `crates/nolos-parser/tests/docs_examples.rs` | `insta` | `12-examples.md` blocks equal `examples/`; negative examples parse and cite registered codes |
 | UI (diagnostics) | `tests/ui/` | `insta` | One file per error code, rendered output |
 | Check | `tests/check/{pass,fail,pending}/` | `insta` | Programs that must compile (HIR and type snapshot) / must be rejected (diagnostics); a file or a package directory per case; `pending/` holds negative tests of later phases; every example except those skipped until M8 (ADR-0026) |

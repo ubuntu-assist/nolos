@@ -1,0 +1,142 @@
+// The Nolos prelude: member signatures of the compiler-known types (`01` §3.6, ADR-0028).
+//
+// This file is embedded in the compiler. It is written in the signature dialect of
+// `docs/02-grammar.md` §7, which programs cannot use. It declares members only: the types
+// themselves, their kinds and their typestate live in the compiler (`03` §2, §5).
+//
+// Conventions:
+// - a single uppercase letter is a variable; its position says whether it is a currency, a
+//   scale or a type. `D(C)` is the default scale of `C`.
+// - a single lowercase letter is a hold name. One bound by the block's header is the
+//   receiver's; one that appears only in a result is a fresh rigid name per call. `p` is the
+//   packed name: in a list element it makes the element `∃ι.τ`.
+// - a method consumes its receiver unless it says `@borrow`. `@static` has no receiver.
+// - `Copy` accepts any Copy value, and `Rounding` is a rounding mode.
+//
+// Not here, because a signature cannot say them (ADR-0028 decision 6):
+// - `escalate`: a keyword with its own expression;
+// - `split`: returns one `Money` per written part;
+// - `fx::quote`: turns currency codes into type-level constants;
+// - variant constructors, and `R::expect`, `R::collection` and rail operations (the adapter
+//   table, until the M4 loader).
+
+// --- handles ---------------------------------------------------------------------------------
+
+sig Wallet {
+  fn reserve(amount: Amount<C, D(C)>, named expires: Duration) -> Result<Hold<C, r>, Insufficient>
+  fn credit(money: Money<C, S> | Remainder<C>)
+}
+
+sig Account<C> {
+  fn credit(money: Money<C, S> | Remainder<C>)
+  fn hold_funds(money: Money<C, D(C)>, named expires: Duration) -> Hold<C, r>
+}
+
+sig Customer {
+  @copy msisdn: Msisdn
+}
+
+sig Merchant {
+  @copy msisdn: Msisdn
+  @copy wallet: Wallet
+  @copy name: String
+}
+
+sig Agent {
+  @copy msisdn: Msisdn
+  @copy float: Wallet
+}
+
+sig Sender {
+  @copy msisdn: Msisdn
+  @copy wallet: Wallet
+}
+
+// --- holds and collections -------------------------------------------------------------------
+
+sig Hold<C, h> {
+  @copy amount: Amount<C, D(C)>
+  @copy expiry: Instant
+  @copy id: Int
+  fn post(receipt: Receipt<h>)
+  fn void(why: Abort<h> | Reason)
+  fn capture() -> Money<C, D(C)>
+  fn split_by(list: [T], f: fn(T) -> Amount<C, D(C)>) -> [(T, Hold<C, p>)]
+}
+
+sig Collection<R, C, h> {
+  @copy amount: Amount<C, D(C)>
+  @copy expiry: Instant
+  fn post(receipt: Receipt<h>) -> Money<C, D(C)>
+  fn void(why: Abort<h> | Reason)
+}
+
+// --- amounts and money -----------------------------------------------------------------------
+
+sig Amount<C, S> {
+  fn percent(percent: Percent, named round: Rounding) -> Amount<C, S>
+  fn checked_sub(amount: Amount<C, S>) -> Option<Amount<C, S>>
+  fn times(factor: Decimal, named round: Rounding) -> Amount<C, S>
+  fn divided_by(divisor: Int, named round: Rounding) -> Amount<C, S>
+}
+
+sig Money<C, S> {
+  @copy amount: Amount<C, S>
+}
+
+sig Remainder<C> {
+  fn into_money() -> Money<C, D(C)>
+  fn absorb_into(acct: Account<C>)
+}
+
+sig Quote<A, B> {
+  @copy expiry: Instant
+  @copy max: Amount<A, D(A)>
+  @borrow fn apply(amount: Amount<A, S>, named round: Rounding) -> Amount<B, D(B)>
+}
+
+fn convert(money: Money<A, S>, quote: Quote<A, B>, named round: Rounding) -> Result<(Money<B, D(B)>, Money<A, S>), (Insufficient, Money<A, S>)>
+fn sum(amounts: [Amount<C, S>]) -> Amount<C, S>
+
+// --- keys ------------------------------------------------------------------------------------
+
+sig IdemKey {
+  @static fn new() -> IdemKey
+  @static fn from(id: Copy) -> IdemKey
+  fn derive(value: Copy) -> IdemKey
+}
+
+// --- evidence --------------------------------------------------------------------------------
+
+sig Receipt<h> {
+  @copy reference: String
+  @copy amount: Amount<X, Y>
+}
+
+sig Abort<h> {
+  @copy reason: Reason
+}
+
+sig Probe<h> {
+  fn status() -> Outcome<h>
+}
+
+sig Probe {
+  fn status() -> Outcome<T>
+}
+
+sig Insufficient {
+  @copy reason: Reason
+  @copy requested: Amount<X, Y>
+  @copy available: Amount<X, Y>
+}
+
+// --- lists and functions ---------------------------------------------------------------------
+
+sig List<T> {
+  fn map(f: fn(T) -> U) -> [U]
+  @borrow fn len() -> Int
+}
+
+fn sms(to: Msisdn, text: String)
+fn assert(condition: Bool)

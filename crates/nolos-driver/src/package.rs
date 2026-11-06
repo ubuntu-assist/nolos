@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 /// The package configuration file.
 pub const CONFIG_FILE: &str = "nolos.toml";
 
+/// The extension that selects the signature dialect (ADR-0028).
+pub const SIGNATURE_EXTENSION: &str = ".sig.nolos";
+
 /// A package found by [`discover`].
 #[derive(Clone, Debug)]
 pub struct PackageFiles {
@@ -17,11 +20,15 @@ pub struct PackageFiles {
     pub config: Option<PathBuf>,
     /// Every module, as `(module path, file)`, sorted by file.
     pub modules: Vec<(String, PathBuf)>,
+    /// `*.sig.nolos` files found below the root. They are never modules: the signature
+    /// dialect is the compiler's own, so each one is reported (N0910, ADR-0028).
+    pub signature_files: Vec<PathBuf>,
 }
 
 /// The package containing `path` (a `.nolos` file or a directory): the nearest ancestor with a
 /// `nolos.toml`, else the directory itself. Every `.nolos` file below the root is a module,
-/// except rail adapters (`*.rail.nolos`) and hidden or `target` directories.
+/// except rail adapters (`*.rail.nolos`), signature files (`*.sig.nolos`) and hidden or
+/// `target` directories.
 pub fn discover(path: &Path) -> io::Result<PackageFiles> {
     let start = if path.is_dir() {
         path.to_path_buf()
@@ -43,6 +50,9 @@ pub fn discover(path: &Path) -> io::Result<PackageFiles> {
     };
     let mut files = Vec::new();
     walk(&root, &mut files)?;
+    let (signature_files, files): (Vec<PathBuf>, Vec<PathBuf>) = files
+        .into_iter()
+        .partition(|f| f.to_string_lossy().ends_with(SIGNATURE_EXTENSION));
     let modules = files
         .into_iter()
         .map(|f| (module_path(&root, &f), f))
@@ -51,6 +61,7 @@ pub fn discover(path: &Path) -> io::Result<PackageFiles> {
         root,
         config,
         modules,
+        signature_files,
     })
 }
 

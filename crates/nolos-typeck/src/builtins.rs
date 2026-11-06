@@ -1,14 +1,16 @@
-//! Paths, calls, methods and fields: the standard signatures of `01` §3.6 (ADR-0027), the
-//! built-in rail adapter table, and `?`.
+//! Paths and calls: what stays out of the prelude file (ADR-0028 decision 6), namely the
+//! built-in rail adapter table, plus calls of flows, fns and variants, and `?`.
 
 use nolos_diagnostics::codes;
 use nolos_hir::{
     Arg, Availability, DefId, DefKind, ExprId, ExprKind, Name, PreludeType, PreludeValue as V, Res,
 };
 use nolos_span::Span;
+use nolos_syntax::sig::SigReceiver;
 use nolos_types::{Cur, Handle, Kind, Ty, TyId};
 
 use crate::expr::Bx;
+use crate::members::Env;
 use crate::Checker;
 
 /// A parameter of a built-in: positional or named-only, required or not.
@@ -169,21 +171,6 @@ impl<'p> Checker<'p> {
         if let Some(e) = slot {
             self.infer(bx, e, None);
         }
-    }
-
-    /// `Amount<C, default_scale(C)>` for a fresh or given currency.
-    pub(crate) fn default_amount(&mut self, c: Cur) -> TyId {
-        let s = self
-            .default_scale(c)
-            .unwrap_or_else(|| self.inf.scale_var());
-        self.intern(Ty::Amount(c, s))
-    }
-
-    pub(crate) fn default_money(&mut self, c: Cur) -> TyId {
-        let s = self
-            .default_scale(c)
-            .unwrap_or_else(|| self.inf.scale_var());
-        self.intern(Ty::Money(c, s))
     }
 
     /// An amount at its currency's default scale, as holds and collections need (decision 4).
@@ -352,17 +339,16 @@ impl<'p> Checker<'p> {
             }
             (Res::PreludeType(PreludeType::IdemKey), [f]) => {
                 let name = self.p.text(f.symbol).to_owned();
-                Some(match name.as_str() {
-                    "new" => {
-                        self.bind_args(bx, "IdemKey::new", span, args, &[]);
-                        self.intern(Ty::IdemKey)
+                let method = self
+                    .receiver_block(&Ty::IdemKey)
+                    .and_then(|(block, env)| block.methods.get(&name).map(|m| (m, env)))
+                    .filter(|(m, _)| m.receiver == SigReceiver::Static);
+                Some(match method {
+                    Some((m, mut env)) => {
+                        let what = format!("IdemKey::{name}");
+                        self.call_signature(bx, &what, m, &mut env, args, span)
                     }
-                    "from" => {
-                        let s = self.bind_args(bx, "IdemKey::from", span, args, &[P::pos("id")]);
-                        self.copy_arg(bx, s[0]);
-                        self.intern(Ty::IdemKey)
-                    }
-                    _ => {
+                    None => {
                         self.no_member(f.span, &name, "IdemKey");
                         err
                     }
@@ -493,28 +479,10 @@ impl<'p> Checker<'p> {
                 self.outcome_value(bx, v, args, span, expected)
             }
             V::Split => self.split(bx, args, span),
-            V::Convert => self.convert(bx, args, span),
-            V::Sum => {
-                let s = self.bind_args(bx, "sum", span, args, &[P::pos("amounts")]);
-                let c = self.inf.cur_var();
-                let sc = self.inf.scale_var();
-                let a = self.intern(Ty::Amount(c, sc));
-                let list = self.intern(Ty::List(a));
-                self.arg(bx, s[0], list);
-                a
-            }
-            V::Sms => {
-                let s = self.bind_args(bx, "sms", span, args, &[P::pos("to"), P::pos("text")]);
-                let (m, t) = (self.intern(Ty::Msisdn), self.intern(Ty::String));
-                self.arg(bx, s[0], m);
-                self.arg(bx, s[1], t);
-                self.unit()
-            }
-            V::Assert => {
-                let s = self.bind_args(bx, "assert", span, args, &[P::pos("condition")]);
-                let b = self.intern(Ty::Bool);
-                self.arg(bx, s[0], b);
-                self.unit()
+            V::Convert | V::Sum | V::Sms | V::Assert => {
+                let prelude = self.prelude;
+                let m = prelude.fns.get(v.as_str())?;
+                self.call_signature(bx, v.as_str(), m, &mut Env::default(), args, span)
             }
             _ if v.availability() == Availability::Test => {
                 bx.used_test_prelude = true;

@@ -1,0 +1,3 @@
+sig Wallet {
+  fn steal() -> Money<C, S>
+}

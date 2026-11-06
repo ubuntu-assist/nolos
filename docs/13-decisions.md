@@ -1313,6 +1313,99 @@ Rejecting every unproven subtraction is conservative.
   result, and on `Err` it refunds the sender and returns `Err(why.reason)`. A block that ends
   in `return` has a type that fits any arm.
 
+## ADR-0028 — The prelude as a signature file
+**Status:** Accepted
+**Context:** ADR-0027 put the standard signatures of `01` §3.6 in Rust match arms
+(`nolos-typeck`: `builtins.rs`, `members.rs`, `prelude_fns.rs`). They should live in one
+readable `.nolos` file that the driver loads. The language cannot express that file today:
+- `fn_decl` requires a block, and there is no way to declare a method on a type.
+- Signatures need hold names (`post(r: Receipt<h>)` on `Hold<C,h>`), and ADR-0023 withdrew
+  them from programs.
+- Signatures need the default scale (`reserve` takes `Amount<C, default_scale(C)>`),
+  named-only parameters (`expires =`) and fresh result hold names.
+- Linearity needs to know whether a method consumes or borrows its receiver. Only rail calls
+  and `@copy` reads borrow, and no written form says so.
+- Some members are overloaded or have a union parameter: `void(Abort | Reason)`, and
+  `credit(Money | Remainder)`.
+- `Hold`, `Money`, `Outcome` and the other core types are `Ty` variants with typestate or
+  type-level constants, so they cannot be ordinary records.
+
+**Decision:**
+1. **A restricted dialect, like adapters.** The prelude is written in a signature dialect in
+   the spirit of `*.rail.nolos` (`08` §1), which already has hold-name parameters. It is
+   accepted **only** in the prelude file. Programs keep ADR-0023's rule, and using the
+   dialect in a program is N0020.
+2. **One embedded file**, `crates/nolos-driver/prelude/prelude.sig.nolos`, compiled in with
+   `include_str!`, so users cannot edit it and the binary needs no install path. The driver
+   parses and resolves it before any module. A problem in it is an internal compiler error,
+   and a test loads it on every run.
+3. **Grammar (dialect only):**
+   ```ebnf
+   sig_file   = { sig_block | sig_fn } EOF ;
+   sig_block  = "sig" sig_type "{" { sig_field | sig_method } "}" ;
+   sig_type   = IDENT [ "<" IDENT { "," IDENT } ">" ] ;
+   sig_field  = "@copy" IDENT ":" type ;
+   sig_method = [ "@borrow" | "@static" ] sig_fn ;
+   sig_fn     = "fn" IDENT "(" [ sig_params ] ")" [ "->" type ] ;
+   sig_params = sig_param { "," sig_param } ;
+   sig_param  = [ "named" | "optional" ] IDENT ":" type { "|" type } ;
+   ```
+   `sig` becomes a contextual word, not a keyword, so no program changes. `02` §7 has the
+   final grammar, with the dialect's own `sig_ty`: `@static`, `fn(T) -> U` and `D(C)` were
+   added while implementing, because `IdemKey::new`, `map` and `split_by` need them.
+4. **Conventions in a signature:**
+   - A lowercase single letter in a hold position (`h`) is a hold-name variable, and a name
+     that appears only in the result is a **fresh rigid** name per call.
+   - `C` and `S` are currency and scale variables, and `D(C)` is `default_scale(C)`.
+   - A method **consumes** its receiver unless marked `@borrow`, matching `01` §2.
+   - `type { "|" type }` is a union, accepted only in parameters.
+   - `p` is the packed hold name of a `split_by` part, `Copy` accepts any Copy value, and
+     `Rounding` is a rounding mode. `List<T>` in a header stands for `[T]`.
+5. **Types stay in the compiler.** The file declares **members**, not types: `PreludeType`
+   and `Ty` remain the list of types, and a `sig` block for an unknown type is an ICE.
+   Typestate stays in `03` §5. Handles get their fields here (`Customer`, `Merchant`,
+   `Agent`, `Sender`).
+6. **Stays in Rust.** Four things cannot be a signature, and the file lists them in a comment:
+   - `escalate` is a keyword with its own expression (`02` §3);
+   - `split` returns one `Money` per written part;
+   - `fx::quote` turns currency codes into type-level constants;
+   - variant constructors and rail operations (the adapter table until M4).
+
+   `convert`, `sum`, `sms`, and all methods and fields move to the file.
+7. **Soundness.** A wrong signature could weaken G1, so the file is trusted input:
+   - every existing `tests/check/` snapshot must stay byte-identical across the move, which
+     is the proof that behaviour did not change;
+   - a new snapshot lists every member with its receiver mode (consume, borrow, read);
+   - N0307's rule, N0308 and the N0310 checks stay in the checker, not in signatures.
+
+**Settled points:**
+- **(a)** A separate signature dialect. The program parser does not accept it.
+- **(b)** The file declares members only. Types and typestate stay in the compiler.
+- **(c)** The file is `prelude.sig.nolos`. The dialect is chosen by extension, like
+  `*.rail.nolos`: `discover` never treats a `.sig.nolos` file as a module.
+
+**Approved after acceptance:**
+- **(d) N0910, the extra dialect syntax, the `acct` rename, and `assert` in the file**, as
+  listed under Consequences and in `02` §7.
+- **(e) An unknown type at a union parameter is N0315.** At `credit` and `void`, the
+  argument's own type chooses the alternative, so a type still unknown cannot choose one.
+  Binding it to the first alternative would hide an error.
+- **(f) `quote.apply` borrows.** It only prices: it computes an `Amount` and moves no money,
+  so it can be called any number of times. `convert` still consumes the affine quote in both
+  branches (ADR-0025) and enforces its expiry and `max`, returning `Err` with the input
+  `Money`. So a quote can price many times but convert at most once.
+
+**Guarantees affected:** none weakened, if decision 7's snapshots stay identical.
+
+**Consequences:**
+- Changes to `01` §3.6 (points to the file), `02` (the dialect), `04`, `10` and `11`.
+- `members.rs` shrinks to a generic member lookup, and `builtins.rs` keeps decision 6's cases.
+- One new code, **N0910**: a `.sig.nolos` file in a package is reported instead of being
+  silently ignored. The other errors in user programs keep their N03xx codes.
+- `absorb_into`'s parameter is `acct`, as in `01` §3.6, because `account` is a keyword.
+- `nolos_driver::check` returns `Result`: a broken prelude is an internal compiler error, and
+  `nolos check` exits 2.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

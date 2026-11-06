@@ -44,6 +44,7 @@ sensible diagnostics and a full module.
       (ADR-0025); secret `Pin` (N0311, ADR-0026: the pending test in `tests/check/pending/`
       becomes a failure when this box is ticked); general errors N0312–N0315 and the standard
       signatures (ADR-0027)
+- [x] Prelude member signatures in the embedded `prelude.sig.nolos` (ADR-0028, N0910)
 - [ ] MIR/CFG builder
 - [ ] Dataflow framework in `nolos-check`
 - [ ] **Linearity (G1)**: N0101, N0102 (incl. early exit from loops over holds), N0104, N0105

@@ -1,0 +1,29 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: tests/parser/err/sig_dialect_in_program.nolos
+---
+(module (error) (error) (error) (flow still_parsed (params) (block)))
+
+error[N0020]: expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff`, `account` or `import`), found identifier `sig`
+  --> sig_dialect_in_program.nolos:2:1
+  |
+2 | sig Wallet {
+  | ^^^ expected an item (`flow`, `fn`, `rail`, `session`, `type`, `tariff`, `account` or `import`) here
+  |
+  = help: check the syntax of this module in docs/02-grammar.md §3
+
+error[N0020]: expected `{`, found keyword `fn`
+  --> sig_dialect_in_program.nolos:8:1
+  |
+8 | fn named_param(named x: Int) { }
+  | ^^ expected `{` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3
+
+error[N0020]: expected `:`, found identifier `x`
+  --> sig_dialect_in_program.nolos:8:22
+  |
+8 | fn named_param(named x: Int) { }
+  |                      ^ expected `:` here
+  |
+  = help: check the syntax of this fn declaration in docs/02-grammar.md §3

@@ -6,6 +6,7 @@
 
 pub mod ast;
 mod print;
+pub mod sig;
 mod symbol;
 mod token;
 

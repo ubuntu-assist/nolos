@@ -42,12 +42,12 @@ struct Run {
 /// File names in diagnostics are relative to `base`, so snapshots do not depend on the
 /// checkout path.
 fn run(case: &Path, base: &Path, skip: &[&str]) -> Run {
-    let (modules, config) = if case.is_dir() {
+    let (modules, config, signature_files) = if case.is_dir() {
         let package = discover(case).unwrap();
-        (package.modules, package.config)
+        (package.modules, package.config, package.signature_files)
     } else {
         let stem = case.file_stem().unwrap().to_string_lossy().into_owned();
-        (vec![(stem, case.to_path_buf())], None)
+        (vec![(stem, case.to_path_buf())], None, Vec::new())
     };
     let display = |p: &Path| {
         p.strip_prefix(base)
@@ -79,9 +79,15 @@ fn run(case: &Path, base: &Path, skip: &[&str]) -> Run {
             .map_err(|d| config_error = Some(*d))
             .ok()
     });
+    let mut signature_errors = Vec::new();
+    for path in &signature_files {
+        let id = sources.add(display(path), String::new()).unwrap();
+        signature_errors.push(nolos_driver::signature_file_error(id));
+    }
     let mut checked =
-        nolos_driver::check(&sources, &inputs, config.as_ref(), &CurrencyTable::iso());
+        nolos_driver::check(&sources, &inputs, config.as_ref(), &CurrencyTable::iso()).unwrap();
     checked.diagnostics.extend(config_error);
+    checked.diagnostics.extend(signature_errors);
     let rendered = checked
         .diagnostics
         .iter()
@@ -246,6 +252,14 @@ fn session_bodies_are_checked_once_m5_starts() {
         m5_started || unchecked,
         "N0004 is missing for merchant_pay.nolos"
     );
+}
+
+/// Every member of the prelude with its receiver mode (ADR-0028 decision 7): a wrong
+/// signature could weaken G1, so any change to this table must be reviewed.
+#[test]
+fn prelude_members_are_pinned() {
+    let prelude = nolos_driver::load_prelude(&CurrencyTable::iso()).unwrap();
+    snapshot("prelude", &prelude.print());
 }
 
 /// The M3 roadmap item that implements `code`, by code range (`09` §2), for pending cases.

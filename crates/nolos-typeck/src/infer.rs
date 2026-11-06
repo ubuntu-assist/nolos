@@ -156,7 +156,7 @@ impl Infer {
         }
     }
 
-    fn unify_scale(&mut self, a: Scale, b: Scale) -> Result<(), Clash> {
+    pub(crate) fn unify_scale(&mut self, a: Scale, b: Scale) -> Result<(), Clash> {
         let (a, b) = (self.scale(a), self.scale(b));
         match (a, b) {
             _ if a == b => Ok(()),

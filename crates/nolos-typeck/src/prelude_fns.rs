@@ -1,5 +1,6 @@
-//! Prelude functions with special typing: plain outcome constructors, `split` (one `Money`
-//! per written part), `convert`, and `fx::quote` (currency codes become type-level).
+//! Prelude functions a signature cannot express (ADR-0028 decision 6): plain outcome
+//! constructors, `split` (one `Money` per written part) and `fx::quote` (currency codes
+//! become type-level).
 
 use nolos_diagnostics::codes;
 use nolos_hir::{Arg, ExprKind, PreludeValue as V, Res};
@@ -114,28 +115,6 @@ impl<'p> Checker<'p> {
         let mut out = vec![money; elems.len()];
         out.push(self.intern(Ty::Remainder(c)));
         self.intern(Ty::Tuple(out))
-    }
-
-    /// `convert(m, quote, round = R)` (`01` §3.3, ADR-0024, ADR-0025).
-    pub(crate) fn convert(&mut self, bx: &mut Bx<'p>, args: &[Arg], span: Span) -> TyId {
-        let s = self.bind_args(
-            bx,
-            "convert",
-            span,
-            args,
-            &[P::pos("money"), P::pos("quote"), P::named("round")],
-        );
-        let (c1, s1, c2) = (self.inf.cur_var(), self.inf.scale_var(), self.inf.cur_var());
-        let money = self.intern(Ty::Money(c1, s1));
-        let quote = self.intern(Ty::Quote(c1, c2));
-        self.arg(bx, s[0], money);
-        self.arg(bx, s[1], quote);
-        self.round_arg(bx, s[2]);
-        let out = self.default_money(c2);
-        let ins = self.intern(Ty::Insufficient);
-        let ok = self.intern(Ty::Tuple(vec![out, money]));
-        let err = self.intern(Ty::Tuple(vec![ins, money]));
-        self.intern(Ty::Result(ok, err))
     }
 
     /// `fx::quote(FROM, TO, valid = D, max = a)`: the currencies are codes, so they can become
