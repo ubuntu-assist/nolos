@@ -1,0 +1,15 @@
+// N0206: a reconcile block ends: without `until` it could wait forever (ADR-0023).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn send(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+}

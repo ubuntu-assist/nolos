@@ -173,7 +173,15 @@ fn fail_cases_report_their_codes() {
     for case in cases(&base.join("fail")) {
         let name = case_name(&case);
         let run = run(&case, &base, &[]);
-        assert!(!errors(&run).is_empty(), "{name}: no error reported");
+        // A warning is a case too (N0208): the codes below are what is checked.
+        let warned = run
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Warning);
+        assert!(
+            !errors(&run).is_empty() || warned,
+            "{name}: nothing reported"
+        );
         for code in codes_in(&name) {
             assert!(
                 run.diagnostics.iter().any(|d| d.code.to_string() == code),

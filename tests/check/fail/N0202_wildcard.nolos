@@ -1,0 +1,37 @@
+// N0202: `Unknown` is named, not covered. The message is the same for `_` and for a binder, and
+// it does not matter whether other arms are written (ADR-0032).
+fn underscore(o: Outcome<Int>) -> Int {
+  match o {
+    Committed(n) => n
+    Aborted(why) => 0
+    _ => 0
+  }
+}
+
+fn binder(o: Outcome<Int>) -> Int {
+  match o {
+    Committed(n) => n
+    other => 0
+  }
+}
+
+fn only_wild(o: Outcome<Int>) -> Int {
+  match o {
+    _ => 0
+  }
+}
+
+fn nested_arm(r: Result<Outcome<Int>, Reason>) -> Int {
+  match r {
+    Ok(Committed(n)) => n
+    Ok(Aborted(why)) => 0
+    Ok(_) => 0
+    Err(why) => 0
+  }
+}
+
+fn in_a_tuple(a: Outcome<Int>, b: Int) -> Int {
+  match (a, b) {
+    (_, n) => n
+  }
+}

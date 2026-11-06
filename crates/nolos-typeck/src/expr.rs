@@ -19,6 +19,8 @@ pub(crate) struct Bx<'p> {
     pub(crate) ret: TyId,
     /// Whether a test-prelude value was used, for the N0006 note.
     pub(crate) used_test_prelude: bool,
+    /// The pattern of the reconcile arm being checked: the only place for `Timeout`.
+    pub(crate) reconcile_arm: Option<PatId>,
     /// How many `defer` arms enclose this point (N0316).
     pub(crate) defer_depth: u32,
     /// The parameter of the innermost lambda: a local older than it is a capture.
@@ -47,6 +49,7 @@ impl<'p> Checker<'p> {
             b,
             ret,
             used_test_prelude: false,
+            reconcile_arm: None,
             defer_depth: 0,
             lambda_param: None,
             captures: Vec::new(),
@@ -462,20 +465,31 @@ impl<'p> Checker<'p> {
         };
         let params = [
             crate::builtins::P::named("every"),
-            crate::builtins::P::named("until"),
+            crate::builtins::P::optional("until"),
         ];
         let slots = self.bind_args(bx, "defer reconcile", span, args, &params);
         if let Some(e) = slots[0] {
             let d = self.intern(Ty::Duration);
             self.check(bx, e, d);
         }
-        if let Some(e) = slots[1] {
-            self.duration_or_instant(bx, e);
+        match slots[1] {
+            Some(e) => self.duration_or_instant(bx, e),
+            None => self.error(
+                codes::N0206,
+                span,
+                "reconcile block needs a finite `until`".to_owned(),
+                "this could wait forever",
+                "add `until = hold.expiry`, or another finite time: termination of every flow \
+                 depends on it (ADR-0023)"
+                    .to_owned(),
+            ),
         }
         let unit = self.unit();
         bx.defer_depth += 1;
         for arm in arms {
+            let enclosing = bx.reconcile_arm.replace(arm.pat);
             self.pat(bx, arm.pat, outcome);
+            bx.reconcile_arm = enclosing;
             self.check(bx, arm.body, unit);
         }
         bx.defer_depth -= 1;
@@ -524,6 +538,13 @@ impl<'p> Checker<'p> {
                 for (&p, t) in ps.iter().zip(elems) {
                     self.pat(bx, p, t);
                 }
+            }
+            PatKind::Variant { res, .. }
+                if matches!(res, Res::PreludeValue(V::Timeout)) && bx.reconcile_arm != Some(id) =>
+            {
+                // Only a top-level reconcile arm can be `Timeout` (ADR-0032).
+                let found = self.show(ty);
+                self.mismatch(span, &found, "the `Timeout` arm of a reconcile block");
             }
             PatKind::Variant { res, fields } => {
                 let n = fields.as_ref().map_or(0, Vec::len);

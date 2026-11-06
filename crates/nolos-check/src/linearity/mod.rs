@@ -15,7 +15,7 @@ mod report;
 use std::collections::{HashMap, HashSet};
 
 use nolos_diagnostics::Diagnostic;
-use nolos_hir::Package;
+use nolos_hir::{BodyId, Package};
 use nolos_mir::*;
 use nolos_span::Span;
 use nolos_types::{Kind, TyCtxt};
@@ -586,10 +586,17 @@ fn check_body(body: &Body, package: &Package, tcx: &mut TyCtxt) -> Vec<Diagnosti
 }
 
 /// Checks every body of `mir`.
-pub fn check(package: &Package, mir: &Mir, tcx: &mut TyCtxt) -> Vec<Diagnostic> {
+pub fn check(
+    package: &Package,
+    mir: &Mir,
+    tcx: &mut TyCtxt,
+    skip: &HashSet<BodyId>,
+) -> Vec<Diagnostic> {
     let mut out = Vec::new();
-    for (_, body) in mir.bodies.iter() {
-        out.extend(check_body(body, package, tcx));
+    for (id, body) in mir.bodies.iter() {
+        if !skip.contains(&id) {
+            out.extend(check_body(body, package, tcx));
+        }
     }
     out
 }

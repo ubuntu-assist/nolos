@@ -1,0 +1,5 @@
+// N0203: `?` on any plain Outcome: it has three results, and `?` handles two (ADR-0032).
+fn total(o: Outcome<Int>) -> Result<Int, Reason> {
+  let n = o?
+  Ok(n)
+}

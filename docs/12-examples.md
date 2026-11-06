@@ -91,7 +91,7 @@ account payout_pool: Account<XAF>
 
 /// USD wallet (sender, in our ledger) → XAF mobile money (recipient).
 flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Result<(), Reason> {
-  let quote = fx::quote(USD, XAF, valid = 60s, max = usd)?  // Aborted → Err; Unknown can't (N0203); affine Quote
+  let quote = fx::quote(USD, XAF, valid = 60s, max = usd)?  // Err → return; affine Quote
 
   let src   = s.wallet.reserve(usd, expires = 5m)?       // Insufficient → Err(reason)
   let funds = src.capture()                            // Money<USD,2>, linear
@@ -228,7 +228,7 @@ fn cash_out_survives_late_success() {
 ## Negative examples (must be rejected)
 
 ```nolos
-// N0201 + N0202: Unknown not handled
+// N0202: Unknown not handled
 match MTN_MoMo::debit(hold, c.msisdn, key) {
   Committed(r) => settle(hold.post(r), a, amt)
   _            => hold.void("failed")
@@ -352,5 +352,11 @@ let (fee, rest) = split(funds, [10%])
 // N0311: a Pin is secret; it cannot be interpolated into a string (ADR-0026)
 fn confirm(phone: Msisdn, pin: Pin) {
   sms(phone, "your PIN is {pin}")
+}
+
+// N0203: an Outcome has three results, and `?` handles two
+fn total(o: Outcome<Int>) -> Result<Int, Reason> {
+  let n = o?
+  Ok(n)
 }
 ```

@@ -67,13 +67,14 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0110 | split sum could not be proven equal (runtime assertion inserted; on failure the flow stops and everything it owns is escalated) | linearity (warning) |
 | N0111 | `Pending` hold or its evidence `{x}` cannot be {moved/passed/stored/returned}; settle it here with `post`, `void`, `escalate` or `defer reconcile` (ADR-0023) | linearity |
 | N0112 | list `{x}` may only pair holds with Copy values, and lists of linear values cannot nest | linearity |
-| N0201 | match on Outcome is not exhaustive: missing {variants} | exhaustiveness |
+| N0201 | match is not exhaustive: missing {variants}; for a `let` or `for`, the pattern of this {statement} does not cover {variants} | exhaustiveness |
 | N0202 | `Unknown` must be handled explicitly, not by `_` | exhaustiveness |
-| N0203 | `?` cannot propagate `Unknown` | exhaustiveness |
+| N0203 | `?` cannot propagate `Unknown` (on any plain `Outcome`, ADR-0032) | exhaustiveness |
 | N0204 | reconcile block must have arms Committed, Aborted, Timeout | exhaustiveness |
-| N0205 | `?` cannot be used on the outcome of a rail operation on hold `{x}`; match it | exhaustiveness |
+| N0205 | `?` cannot be used on the outcome of a rail operation on a hold | exhaustiveness |
 | N0206 | reconcile block needs a finite `until` | exhaustiveness |
-| N0207 | probe from rail `{a}` used with `{b}::status`; write `{p}.status()` | exhaustiveness |
+| N0207 | probe from rail `{a}` used with `{b}::status` | exhaustiveness |
+| N0208 | this match arm can never run | exhaustiveness (warning) |
 | N0301 | currency mismatch: {a} vs {b} | typeck |
 | N0302 | scale mismatch: {a} vs {b} | typeck |
 | N0303 | a bare number is not money; write `{n} {cur}` | typeck |

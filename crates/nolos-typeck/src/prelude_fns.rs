@@ -156,6 +156,7 @@ impl<'p> Checker<'p> {
         let max = self.intern(Ty::Amount(curs[0], sc));
         self.arg(bx, s[3], max);
         let q = self.intern(Ty::Quote(curs[0], curs[1]));
-        self.intern(Ty::Outcome(q))
+        let reason = self.intern(Ty::Reason);
+        self.intern(Ty::Result(q, reason))
     }
 }

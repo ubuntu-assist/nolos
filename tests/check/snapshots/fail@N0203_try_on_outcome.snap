@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0203]: `?` cannot propagate `Unknown`
+  --> fail/N0203_try_on_outcome.nolos:3:11
+  |
+3 |   let n = o?
+  |           ^^ this `Outcome` may be `Unknown`
+  |
+  = help: an `Outcome` has three results and `?` handles two: `match` it, and handle `Unknown` (ADR-0032)

@@ -1,0 +1,7 @@
+// A missing arm does not hide a linearity error in the same body (ADR-0032).
+fn both(o: Option<Int>, w: Wallet, a: Amount<XAF, 0>) -> Result<Int, Insufficient> {
+  let h = w.reserve(a, expires = 1m)?
+  match o {
+    Some(n) => Ok(n)
+  }
+}

@@ -1,0 +1,77 @@
+// Exhaustive matches, and what ADR-0032 allows: an Outcome in a binder is a value, not a match
+// of `Unknown`; `R::status(p)` is `p.status()` on the probe's own binding; and a recursive
+// enum ends the search.
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+type Tree = Node(Tree) | Leaf
+
+fn recursive(t: Tree) -> Int {
+  match t {
+    Node(Node(_)) => 2
+    Node(Leaf) => 1
+    Leaf => 0
+  }
+}
+
+fn recursive_binding(t: Tree) -> Tree {
+  let u = t
+  u
+}
+
+fn tuples(a: Option<Int>, b: Option<Int>) -> Int {
+  match (a, b) {
+    (Some(x), Some(y)) => x
+    (Some(x), None) => x
+    (None, _) => 0
+  }
+}
+
+fn outcome_as_value(o: Outcome<Int>) -> Outcome<Int> {
+  let kept = o
+  kept
+}
+
+fn outcome_in_a_binder(r: Result<Outcome<Int>, Reason>) -> Int {
+  match r {
+    Ok(o) => forward(o)
+    Err(why) => 0
+  }
+}
+
+fn forward(o: Outcome<Int>) -> Int {
+  match o {
+    Committed(n) => n
+    Aborted(why) => 0
+    Unknown(p) => forward(p.status())
+  }
+}
+
+fn irrefutable(pair: (Int, Option<Int>)) -> Int {
+  let (n, _) = pair
+  n
+}
+
+fn own_binding(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => match Switch::status(p) {
+      Committed(r) => hold.post(r)
+      Aborted(why) => hold.void(why)
+      Unknown(q) => escalate(hold, q)
+    }
+  }
+}
+
+fn reconcile_arms_in_any_order(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Timeout => escalate(hold)
+      Aborted(r) => hold.void(r)
+      Committed(r) => hold.post(r)
+    }
+  }
+}

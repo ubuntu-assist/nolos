@@ -50,7 +50,7 @@ sensible diagnostics and a full module.
 - [ ] **Linearity (G1)**: N0101, N0102 (incl. early exit from loops over holds), N0104, N0105
       (from `Local::shadows`, ADR-0026), N0106, N0111, N0112 (ADR-0023). *Done (ADR-0030):*
       N0101, N0102, N0104, N0105, N0106; remaining: N0111, N0112
-- [ ] **Exhaustiveness (G2)**: N0201–N0206
+- [x] **Exhaustiveness (G2)**: N0201–N0208 (ADR-0032)
 - [ ] Nolos IR + lowering + verifier (linearity, outcome totality)
 - [ ] TypeScript backend for flows, match, rail calls, defers
 - [ ] `@nolos/runtime` (TS): Money, in-memory ledger, Postgres ledger, scheduler, journal;

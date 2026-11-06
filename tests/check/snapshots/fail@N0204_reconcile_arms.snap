@@ -1,0 +1,57 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0204]: reconcile block must have arms Committed, Aborted, Timeout
+   --> fail/N0204_reconcile_arms.nolos:9:19
+   |  
+ 9 |       Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+   | /-------------------^
+10 | |       Committed(r) => hold.post(r)
+11 | |       Aborted(r) => hold.void(r)
+12 | |     }
+   | \-----^ needs exactly these three arms
+   |  
+   = help: each result must be handled once, and `Timeout` is what happens if `until` passes with no answer
+
+
+error[N0204]: reconcile block must have arms Committed, Aborted, Timeout
+   --> fail/N0204_reconcile_arms.nolos:20:19
+   |  
+20 |       Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+   | /-------------------^
+21 | |       Committed(r) => hold.post(r)
+22 | |       Aborted(r) => hold.void(r)
+23 | |       Unknown(q) => escalate(hold)
+24 | |       Timeout => escalate(hold)
+25 | |     }
+   | \-----^ needs exactly these three arms
+   |  
+   = help: each result must be handled once, and `Timeout` is what happens if `until` passes with no answer
+
+
+error[N0204]: reconcile block must have arms Committed, Aborted, Timeout
+   --> fail/N0204_reconcile_arms.nolos:33:19
+   |  
+33 |       Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+   | /-------------------^
+34 | |       Committed(r) => hold.post(r)
+35 | |       Committed(s) => hold.post(s)
+36 | |       Timeout => escalate(hold)
+37 | |     }
+   | \-----^ needs exactly these three arms
+   |  
+   = help: each result must be handled once, and `Timeout` is what happens if `until` passes with no answer
+
+
+error[N0204]: reconcile block must have arms Committed, Aborted, Timeout
+   --> fail/N0204_reconcile_arms.nolos:45:19
+   |  
+45 |       Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+   | /-------------------^
+46 | |       Committed(r) => hold.post(r)
+47 | |       Aborted(r) => hold.void(r)
+48 | |       _ => escalate(hold)
+49 | |     }
+   | \-----^ needs exactly these three arms
+   |  
+   = help: each result must be handled once, and `Timeout` is what happens if `until` passes with no answer

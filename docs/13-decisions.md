@@ -1509,6 +1509,42 @@ before; what `T` holds arrives only through the rail's answer.
 
 **Consequences:** changes to `01` §3.6 and §4, `03` §2.1, and the prelude.
 
+## ADR-0032 — Exhaustiveness and the Outcome rules
+**Status:** Accepted
+**Context:** Checking the exhaustiveness prompt against the spec found a rule that could not be
+implemented, a program accepted silently, and cases nothing covered.
+
+**Decision:**
+1. **`?` on any plain `Outcome` is N0203.** "A compile error on `Unknown`" could not be checked:
+   whether a value is `Unknown` is known only at run time, and any `Outcome<T>` can be. So an
+   `Outcome` always has three results, and `?` handles two.
+2. **`fx::quote` returns `Result<Quote<C1,C2>, Reason>`**, so `remittance.nolos` keeps its `?`.
+3. **N0205, N0206 and N0207 are part of G2.** `?` on a hold-bound outcome is N0205 (it was
+   accepted silently), a `defer` with no `until` is N0206 (it was N0314), and `R::status(p)`
+   through another binding is N0207 (it was N0313). `R::status(p)` on the probe's own binding is
+   allowed and means `p.status()`. The type checker records which binding each hold was called
+   through.
+4. **Only N0202 for a covered `Unknown`.** When `_` or a lowercase binder covers `Unknown`, the
+   match is exhaustive, so the error is N0202 alone. A column counts when the match tests it, or
+   when it is the scrutinee or a tuple element of it: `Ok(o) => …` binds an outcome to handle
+   later, which is not covering it.
+5. **`Timeout` outside a top-level reconcile arm is N0312.** Name resolution still scopes it to
+   reconcile arms (N0001 outside them, `01` §6), and the type checker now rejects it anywhere else
+   inside one.
+6. **Refutable `let` and `for` patterns are N0201.** They used to lower to `Unreachable`.
+7. **Exhaustiveness runs in `nolos-check`, with linearity**, on typed HIR (`03` §6) for a package
+   with no earlier errors, so a missing arm does not hide a linearity error. Linearity skips only
+   a body with an N0202 or N0204: an arm that should have named a result drops what that result
+   carries, and reporting N0102 for it would be the same mistake twice.
+8. **An unreachable match arm is the warning N0208.** Usefulness gives it for free.
+
+**Guarantees affected:** G2 strengthened: N0205 and refutable patterns were holes.
+
+**Consequences:**
+- New code: N0208.
+- Changes to `01` §3.6 and §4, `03` §6, `09`, `11` (N0207 joins the G2 item), `12` and the
+  examples.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

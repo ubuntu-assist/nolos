@@ -1,0 +1,9 @@
+// N0205: `?` on a rail operation's outcome would drop the Abort evidence (ADR-0023).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn send(hold: Hold<XAF>, to: Msisdn, key: IdemKey) -> Result<(), Reason> {
+  let r = Switch::transfer(hold, to, key)?
+  hold.post(r)
+  Ok(())
+}

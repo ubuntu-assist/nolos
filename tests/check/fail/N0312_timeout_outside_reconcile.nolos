@@ -1,0 +1,34 @@
+// N0312: inside a reconcile block, `Timeout` is the top-level arm and nothing else (ADR-0032).
+// Outside a block it is not in scope at all, which is N0001.
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn nested(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => match Some(1) {
+        Timeout => escalate(hold)
+        _ => escalate(hold)
+      }
+    }
+  }
+}
+
+fn as_a_value(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => {
+        let t = Timeout
+        escalate(hold)
+      }
+    }
+  }
+}

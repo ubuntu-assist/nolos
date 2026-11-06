@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0205]: `?` cannot be used on the outcome of a rail operation on a hold
+  --> fail/N0205_try_on_hold_outcome.nolos:6:11
+  |
+6 |   let r = Switch::transfer(hold, to, key)?
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ would drop the rail's evidence
+  |
+  = help: `match` it, so that each result settles the hold (ADR-0023)

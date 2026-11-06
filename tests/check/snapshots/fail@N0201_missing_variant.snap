@@ -1,0 +1,59 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0201]: match is not exhaustive: missing `Unknown(_)`
+  --> fail/N0201_missing_variant.nolos:6:3
+  |  
+6 | /   match o {
+7 | |     Committed(n) => n
+8 | |     Aborted(why) => 0
+9 | |   }
+  | \---^ not every value is handled
+  |  
+  = help: add an arm for `Unknown(_)`
+
+
+error[N0201]: match is not exhaustive: missing `Failed(_)`
+   --> fail/N0201_missing_variant.nolos:13:3
+   |  
+13 | /   match s {
+14 | |     Pending => 0
+15 | |     Done(n) => n
+16 | |   }
+   | \---^ not every value is handled
+   |  
+   = help: add an arm for `Failed(_)`
+
+
+error[N0201]: match is not exhaustive: missing `Ok(None)`
+   --> fail/N0201_missing_variant.nolos:20:3
+   |  
+20 | /   match r {
+21 | |     Ok(Some(n)) => n
+22 | |     Err(why) => 0
+23 | |   }
+   | \---^ not every value is handled
+   |  
+   = help: add an arm for `Ok(None)`
+
+
+error[N0201]: match is not exhaustive: missing `(None, None)`
+   --> fail/N0201_missing_variant.nolos:27:3
+   |  
+27 | /   match (a, b) {
+28 | |     (Some(x), _) => x
+29 | |     (None, Some(y)) => y
+30 | |   }
+   | \---^ not every value is handled
+   |  
+   = help: add an arm for `(None, None)`
+
+
+error[N0201]: match is not exhaustive: missing `Pending`, `Done(_)`, `Failed(_)`
+   --> fail/N0201_missing_variant.nolos:34:3
+   |  
+34 | /   match s {
+35 | |   }
+   | \---^ not every value is handled
+   |  
+   = help: add an arm for `Pending`, `Done(_)`, `Failed(_)`

@@ -3,6 +3,13 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, exhaustiveness (G2, ADR-0032): `nolos-check` runs the usefulness algorithm on typed HIR.
+  It reports N0201 (also for refutable `let` and `for`), N0202 alone for a covered `Unknown`,
+  N0203 for `?` on any plain `Outcome`, N0204, N0205, and the new warning N0208 for an arm that
+  can never run. The type checker reports N0206 for a `defer` with no `until`, N0207 for
+  `R::status(p)` through another binding (on the own binding it is `p.status()`), and N0312 for
+  `Timeout` anywhere inside a reconcile block but its top-level arm. `fx::quote` returns
+  `Result<Quote<C1,C2>, Reason>`.
 - ADR-0031: a plain `Outcome<T>` yields `Probe<T>`, so `status()` and reconciled arms know the
   payload type. N0102 inside a `defer` points at the arm, with the path note kept. `CLAUDE.md`
   gains a rule: never commit or push unless the full test run has just passed.

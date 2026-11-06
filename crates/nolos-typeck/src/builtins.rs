@@ -273,6 +273,10 @@ impl<'p> Checker<'p> {
                 bx.used_test_prelude = true;
                 self.error_ty()
             }
+            (Res::PreludeValue(V::Timeout), []) => {
+                self.mismatch(span, "a value", "the `Timeout` arm of a reconcile block");
+                self.error_ty()
+            }
             // `Receipt`, `Abort`, `Probe`, `Outcome` as values: evidence is abstract.
             (Res::PreludeType(t), []) => {
                 self.evidence_error(span, t.as_str());
@@ -526,6 +530,9 @@ impl<'p> Checker<'p> {
             }
         };
         let what = format!("{rail_name}::{op_text}");
+        if op_text == "status" {
+            return self.rail_status(bx, rail, &what, args, span);
+        }
         if op_text == "expect" {
             let s = self.bind_args(
                 bx,
@@ -599,7 +606,55 @@ impl<'p> Checker<'p> {
         let (m, k) = (self.intern(Ty::Msisdn), self.intern(Ty::IdemKey));
         self.arg(bx, s[1], m);
         self.arg(bx, s[2], k);
+        let h = self.inf.hold(h);
+        self.hold_rails.insert(h, rail);
         self.intern(Ty::HoldOutcome(h))
+    }
+
+    /// `R::status(p)`: `p.status()` on the probe's own binding, and N0207 on another
+    /// (ADR-0024, ADR-0032).
+    fn rail_status(
+        &mut self,
+        bx: &mut Bx<'p>,
+        rail: DefId,
+        what: &str,
+        args: &[Arg],
+        span: Span,
+    ) -> TyId {
+        let s = self.bind_args(bx, what, span, args, &[P::pos("probe")]);
+        let Some(e) = s[0] else {
+            return self.error_ty();
+        };
+        let t = self.synth_arg(bx, s[0]);
+        let espan = bx.b.exprs[e].span;
+        match self.tcx.get(t).clone() {
+            Ty::HoldProbe(h) => {
+                let h = self.inf.hold(h);
+                if let Some(&issued) = self.hold_rails.get(&h) {
+                    if issued != rail {
+                        let (a, b) = (
+                            self.p.text(self.p.defs[issued].name.symbol).to_owned(),
+                            self.p.text(self.p.defs[rail].name.symbol).to_owned(),
+                        );
+                        self.error(
+                            codes::N0207,
+                            espan,
+                            format!("probe from rail `{a}` used with `{b}::status`"),
+                            "asked through another binding",
+                            "a probe carries its rail binding: write `p.status()` (ADR-0024)"
+                                .to_owned(),
+                        );
+                    }
+                }
+                self.intern(Ty::HoldOutcome(h))
+            }
+            Ty::Error => t,
+            _ => {
+                let found = self.show(t);
+                self.mismatch(espan, "a probe from a rail operation", &found);
+                self.error_ty()
+            }
+        }
     }
 
     /// The parameter names of flow or fn `d`.
@@ -649,7 +704,8 @@ impl<'p> Checker<'p> {
         let (ok, err) = match self.tcx.get(t).clone() {
             Ty::Result(ok, err) => (ok, err),
             Ty::Outcome(ok) => (ok, self.intern(Ty::Reason)),
-            // `?` on a hold-bound outcome is N0205, reported by the exhaustiveness check.
+            // `?` on a hold-bound outcome is N0205, and on a plain one N0203: both are
+            // reported by the exhaustiveness check (ADR-0032).
             Ty::HoldOutcome(_) | Ty::Error => return self.error_ty(),
             _ => {
                 let found = self.show(t);

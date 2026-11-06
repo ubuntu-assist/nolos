@@ -1,0 +1,14 @@
+// N0201: `let` and `for` have no other arm for what their pattern misses (ADR-0032).
+fn in_let(o: Option<Int>) -> Int {
+  let Some(n) = o
+  n
+}
+
+fn in_for(xs: [Option<Int>]) {
+  for Some(n) in xs {
+    assert_positive(n)
+  }
+}
+
+fn assert_positive(n: Int) {
+}

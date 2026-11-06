@@ -1,0 +1,36 @@
+// N0201: every variant of what is matched has an arm: an Outcome, a user enum, or one nested
+// in another, and a match with no arms at all.
+type Status = Pending | Done(Int) | Failed(Reason)
+
+fn outcome(o: Outcome<Int>) -> Int {
+  match o {
+    Committed(n) => n
+    Aborted(why) => 0
+  }
+}
+
+fn user_enum(s: Status) -> Int {
+  match s {
+    Pending => 0
+    Done(n) => n
+  }
+}
+
+fn nested(r: Result<Option<Int>, Reason>) -> Int {
+  match r {
+    Ok(Some(n)) => n
+    Err(why) => 0
+  }
+}
+
+fn tuple(a: Option<Int>, b: Option<Int>) -> Int {
+  match (a, b) {
+    (Some(x), _) => x
+    (None, Some(y)) => y
+  }
+}
+
+fn empty(s: Status) {
+  match s {
+  }
+}

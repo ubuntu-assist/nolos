@@ -1,0 +1,15 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0206]: reconcile block needs a finite `until`
+   --> fail/N0206_reconcile_without_until.nolos:9:19
+   |  
+ 9 |       Unknown(p) => defer reconcile(p, every = 30s) {
+   | /-------------------^
+10 | |       Committed(r) => hold.post(r)
+11 | |       Aborted(r) => hold.void(r)
+12 | |       Timeout => escalate(hold)
+13 | |     }
+   | \-----^ this could wait forever
+   |  
+   = help: add `until = hold.expiry`, or another finite time: termination of every flow depends on it (ADR-0023)

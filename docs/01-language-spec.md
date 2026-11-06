@@ -182,9 +182,9 @@ an error: compare `m.amount`, which is a `@copy` read (ADR-0027).
 | `acct.credit(m)` | `()` | Consumes `m` |
 | `m.amount` | `Amount<C,S>` | `@copy` read |
 
-A quote comes from `fx::quote(C1, C2, valid = D, max = Amount<C1,S1>)`, a plain outcome
-whose `Committed` value is an affine `Quote<C1,C2>` with `@copy` fields `.expiry` and `.max`
-(ADR-0025).
+A quote comes from `fx::quote(C1, C2, valid = D, max = Amount<C1,S1>)`, a
+`Result<Quote<C1,C2>, Reason>` (ADR-0032) whose `Ok` value is an affine `Quote<C1,C2>` with
+`@copy` fields `.expiry` and `.max` (ADR-0025).
 
 ### 3.4 Remainder
 
@@ -278,13 +278,14 @@ enum Outcome<T> { Committed(T),          Aborted(Reason),   Unknown(Probe<T>) } 
   such as its transaction reference, are `@copy` fields), a linear `Abort<ι>` (the rail
   aborted; `.reason` is an `@copy` read), or a linear `Probe<ι>`. (`Outcome<ι>` had an unused
   `T` parameter before ADR-0023.)
-- Other outcomes (`fx::quote(…)`) are plain `Outcome<T>` (ADR-0021). Flows do not return
+- Other outcomes are plain `Outcome<T>` (ADR-0021). Flows do not return
   outcomes: they return `Result<T, Reason>` (§2, ADR-0023).
 - **Evidence is abstract (ADR-0023).** `Receipt<ι>`, `Abort<ι>`, `Probe<ι>` and `Outcome<ι>`
   have no constructors: only rail operations and `p.status()` produce them. A `Probe<ι>`
   never converts to a plain `Probe<T>`. Constructing or converting one is **N0310**.
-- A `match` on an `Outcome` must cover all three variants (N0201). Wildcards `_` are **not**
-  allowed to cover `Unknown` (N0202) — it must be named.
+- A `match` on an `Outcome` must cover all three variants (N0201). Neither `_` nor a binder may
+  cover `Unknown` (N0202) — it must be named. Binding a whole outcome inside another pattern, as
+  in `Ok(o) => …`, is not covering it (ADR-0032).
 - `Probe` is linear. It can be consumed only by:
   - `defer reconcile(probe, every = D, until = T) { ... }` (§6), or
   - `probe.status()`, which asks the rail the probe came from and returns the same kind of
@@ -325,9 +326,8 @@ enum Outcome<T> { Committed(T),          Aborted(Reason),   Unknown(Probe<T>) } 
   report, opens a reconciliation exception, and delivers `Unknown` (status reports stay
   `Unknown`), so the program reaches `Timeout` and escalates the hold itself. The runtime does
   not change a hold the program owns.
-- `expr?` on a plain `Outcome<T>`, in a flow or `fn` returning `Result<_, Reason>`: maps
-  `Aborted(why)` to `Err(why)` and returns it; it is a compile error on `Unknown` (N0203) —
-  unknown outcomes cannot be silently propagated (ADR-0023).
+- `expr?` on a plain `Outcome<T>` is **N0203**: an `Outcome` has three results and `?` handles
+  two, and whether a value is `Unknown` is known only at run time (ADR-0032). Match it instead.
 - `expr?` on a hold-bound `Outcome<ι>` is **N0205**: it would drop the `Abort` evidence and
   leave the hold `Pending`. Match it instead.
 - `expr?` on a `Result<T, E>` (ADR-0021, ADR-0023): in a function returning `Result<_, E>` it

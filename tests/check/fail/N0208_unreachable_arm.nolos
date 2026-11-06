@@ -1,0 +1,25 @@
+// N0208: an arm earlier arms already cover. A warning: the program is still correct.
+type Status = Pending | Done(Int)
+
+fn after_wildcard(s: Status) -> Int {
+  match s {
+    _ => 0
+    Pending => 1
+  }
+}
+
+fn repeated(o: Option<Int>) -> Int {
+  match o {
+    Some(n) => n
+    Some(m) => m
+    None => 0
+  }
+}
+
+fn nested(r: Result<Option<Int>, Int>) -> Int {
+  match r {
+    Ok(_) => 0
+    Ok(Some(n)) => n
+    Err(e) => e
+  }
+}

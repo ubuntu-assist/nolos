@@ -52,20 +52,3 @@ fn to_reason(_1: Wallet, _2: Amount<XAF, 0>) -> Result<(), Reason> {
     dead _3
     return
 }
-
-fn outcome(_1: Outcome<Int>) -> Result<Int, Reason> {
-  let _0: Result<Int, Reason>
-  let _2: Int  // n
-  bb0:
-    switch _1 [Committed: bb1, Aborted: bb2, Unknown: bb3]
-  bb1:
-    _2 = copy _1.Committed.0
-    _0 = Ok(copy _2)
-    dead _1
-    return
-  bb2:
-    _0 = Err(copy _1.Aborted.0)
-    return
-  bb3:
-    unreachable
-}

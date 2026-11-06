@@ -416,8 +416,9 @@ impl Builder<'_> {
             (Res::Def(d), []) => Callee::Def(d),
             (Res::Def(d), [op]) => {
                 let op = self.p.text(op.symbol).to_owned();
-                // A rail call borrows its hold (`01` §2); `expect` creates one.
-                if op != "expect" {
+                // A rail call borrows its hold (`01` §2). `expect` creates one, and `status`
+                // consumes a probe.
+                if op != "expect" && op != "status" {
                     if let Some((first, rest)) = args.split_first() {
                         let mut all = vec![CallArg {
                             name: None,

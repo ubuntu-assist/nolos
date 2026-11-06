@@ -1,0 +1,9 @@
+---
+source: crates/nolos-parser/tests/docs_examples.rs
+description: "fn total(o: Outcome<Int>) -> Result<Int, Reason> {\n  let n = o?\n  Ok(n)\n}\n"
+---
+(module
+  (fn total
+    (params (param o (Outcome Int)))
+    (-> (Result Int Reason))
+    (block (let n (? o)) (tail (call Ok n)))))

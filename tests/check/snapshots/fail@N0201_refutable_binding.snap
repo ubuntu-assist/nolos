@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0201]: the pattern of this `let` does not cover `None`
+  --> fail/N0201_refutable_binding.nolos:3:7
+  |
+3 |   let Some(n) = o
+  |       ^^^^^^^ not every value matches
+  |
+  = help: use `match`, so that every case has an arm
+
+
+error[N0201]: the pattern of this `for` does not cover `None`
+  --> fail/N0201_refutable_binding.nolos:8:7
+  |
+8 |   for Some(n) in xs {
+  |       ^^^^^^^ not every value matches
+  |
+  = help: use `match`, so that every case has an arm

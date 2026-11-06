@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0312]: mismatched types: expected `Option<Int>`, found `the `Timeout` arm of a reconcile block`
+   --> fail/N0312_timeout_outside_reconcile.nolos:14:9
+   |
+14 |         Timeout => escalate(hold)
+   |         ^^^^^^^ this has the wrong type
+   |
+   = help: this needs a value of type `Option<Int>`
+
+
+error[N0312]: mismatched types: expected `a value`, found `the `Timeout` arm of a reconcile block`
+   --> fail/N0312_timeout_outside_reconcile.nolos:29:17
+   |
+29 |         let t = Timeout
+   |                 ^^^^^^^ this has the wrong type
+   |
+   = help: this needs a value of type `a value`

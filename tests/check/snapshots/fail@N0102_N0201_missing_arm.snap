@@ -1,0 +1,22 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0201]: match is not exhaustive: missing `None`
+  --> fail/N0102_N0201_missing_arm.nolos:4:3
+  |  
+4 | /   match o {
+5 | |     Some(n) => Ok(n)
+6 | |   }
+  | \---^ not every value is handled
+  |  
+  = help: add an arm for `None`
+
+
+error[N0102]: linear value `h` of type `Hold<XAF>` is dropped
+  --> fail/N0102_N0201_missing_arm.nolos:3:7
+  |
+3 |   let h = w.reserve(a, expires = 1m)?
+  |       ^ never used on this path
+  |
+  = path: Some
+  = help: `post`, `void` or `escalate` it on every path

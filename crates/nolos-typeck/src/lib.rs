@@ -92,6 +92,7 @@ pub fn typeck(
         fields: HashMap::new(),
         variants: HashMap::new(),
         accounts: HashMap::new(),
+        hold_rails: HashMap::new(),
     };
     cx.declarations();
     let bodies: Vec<(DefId, BodyId)> = package
@@ -140,6 +141,8 @@ pub(crate) struct Checker<'a> {
     /// Each variant: its enum, the enum's generic count, and its payload types.
     pub(crate) variants: HashMap<DefId, (DefId, usize, Vec<TyId>)>,
     pub(crate) accounts: HashMap<DefId, TyId>,
+    /// The binding each hold was called through, for N0207.
+    pub(crate) hold_rails: HashMap<HoldName, DefId>,
 }
 
 impl Checker<'_> {

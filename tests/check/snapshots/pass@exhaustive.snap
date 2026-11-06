@@ -1,0 +1,137 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module exhaustive
+  (import mojaloop mod:rails::mojaloop)
+  (rail Switch rails::mojaloop::Mojaloop_FSPIOP_v1_1)
+  (enum Tree (variant Node exhaustive::Tree) (variant Leaf))
+  (fn recursive
+    (params (param t#0 exhaustive::Tree))
+    (ret prelude:Int)
+    (block
+      (tail
+        (match t#0
+          (arm (variant exhaustive::Tree::Node (variant exhaustive::Tree::Node _)) int:2)
+          (arm (variant exhaustive::Tree::Node (variant exhaustive::Tree::Leaf)) int:1)
+          (arm (variant exhaustive::Tree::Leaf) int:0)))))
+  (fn recursive_binding
+    (params (param t#0 exhaustive::Tree))
+    (ret exhaustive::Tree)
+    (block (let u#1 t#0) (tail u#1)))
+  (fn tuples
+    (params (param a#0 (prelude:Option prelude:Int)) (param b#1 (prelude:Option prelude:Int)))
+    (ret prelude:Int)
+    (block
+      (tail
+        (match
+          (tuple a#0 b#1)
+          (arm (tuple (variant prelude:Some x#2) (variant prelude:Some y#3)) x#2)
+          (arm (tuple (variant prelude:Some x#4) (variant prelude:None)) x#4)
+          (arm (tuple (variant prelude:None) _) int:0)))))
+  (fn outcome_as_value
+    (params (param o#0 (prelude:Outcome prelude:Int)))
+    (ret (prelude:Outcome prelude:Int))
+    (block (let kept#1 o#0) (tail kept#1)))
+  (fn outcome_in_a_binder
+    (params (param r#0 (prelude:Result (prelude:Outcome prelude:Int) prelude:Reason)))
+    (ret prelude:Int)
+    (block
+      (tail
+        (match r#0
+          (arm (variant prelude:Ok o#1) (call exhaustive::forward o#1))
+          (arm (variant prelude:Err why#2) int:0)))))
+  (fn forward
+    (params (param o#0 (prelude:Outcome prelude:Int)))
+    (ret prelude:Int)
+    (block
+      (tail
+        (match o#0
+          (arm (variant prelude:Committed n#1) n#1)
+          (arm (variant prelude:Aborted why#2) int:0)
+          (arm (variant prelude:Unknown p#3) (call exhaustive::forward (method p#3 status)))))))
+  (fn irrefutable
+    (params (param pair#0 (tuple prelude:Int (prelude:Option prelude:Int))))
+    (ret prelude:Int)
+    (block (let (tuple n#1 _) pair#0) (tail n#1)))
+  (fn own_binding
+    (params
+      (param hold#0 (prelude:Hold cur:XAF))
+      (param to#1 prelude:Msisdn)
+      (param key#2 prelude:IdemKey))
+    (block
+      (tail
+        (match
+          (call (path exhaustive::Switch transfer) hold#0 to#1 key#2)
+          (arm (variant prelude:Committed r#3) (method hold#0 post r#3))
+          (arm (variant prelude:Aborted why#4) (method hold#0 void why#4))
+          (arm
+            (variant prelude:Unknown p#5)
+            (match
+              (call (path exhaustive::Switch status) p#5)
+              (arm (variant prelude:Committed r#6) (method hold#0 post r#6))
+              (arm (variant prelude:Aborted why#7) (method hold#0 void why#7))
+              (arm (variant prelude:Unknown q#8) (escalate hold#0 q#8))))))))
+  (fn reconcile_arms_in_any_order
+    (params
+      (param hold#0 (prelude:Hold cur:XAF))
+      (param to#1 prelude:Msisdn)
+      (param key#2 prelude:IdemKey))
+    (block
+      (tail
+        (match
+          (call (path exhaustive::Switch transfer) hold#0 to#1 key#2)
+          (arm (variant prelude:Committed r#3) (method hold#0 post r#3))
+          (arm (variant prelude:Aborted why#4) (method hold#0 void why#4))
+          (arm
+            (variant prelude:Unknown p#5)
+            (defer p#5
+              (= every duration:30s)
+              (= until (field hold#0 expiry))
+              (arm (variant prelude:Timeout) (escalate hold#0))
+              (arm (variant prelude:Aborted r#6) (method hold#0 void r#6))
+              (arm (variant prelude:Committed r#7) (method hold#0 post r#7)))))))))
+
+(module exhaustive
+  (fn recursive (fn(Tree) -> Int) (t#0 Tree))
+  (fn recursive_binding (fn(Tree) -> Tree) (t#0 Tree) (u#1 Tree))
+  (fn tuples
+    (fn(Option<Int>, Option<Int>) -> Int)
+    (a#0 Option<Int>)
+    (b#1 Option<Int>)
+    (x#2 Int)
+    (y#3 Int)
+    (x#4 Int))
+  (fn outcome_as_value (fn(Outcome<Int>) -> Outcome<Int>) (o#0 Outcome<Int>) (kept#1 Outcome<Int>))
+  (fn outcome_in_a_binder
+    (fn(Result<Outcome<Int>, Reason>) -> Int)
+    (r#0 Result<Outcome<Int>, Reason>)
+    (o#1 Outcome<Int>)
+    (why#2 Reason))
+  (fn forward
+    (fn(Outcome<Int>) -> Int)
+    (o#0 Outcome<Int>)
+    (n#1 Int)
+    (why#2 Reason)
+    (p#3 Probe<Int>))
+  (fn irrefutable (fn((Int, Option<Int>)) -> Int) (pair#0 (Int, Option<Int>)) (n#1 Int))
+  (fn own_binding
+    (fn(Hold<XAF, ι0>, Msisdn, IdemKey) -> ())
+    (hold#0 Hold<XAF, ι0>)
+    (to#1 Msisdn)
+    (key#2 IdemKey)
+    (r#3 Receipt<ι0>)
+    (why#4 Abort<ι0>)
+    (p#5 Probe<ι0>)
+    (r#6 Receipt<ι0>)
+    (why#7 Abort<ι0>)
+    (q#8 Probe<ι0>))
+  (fn reconcile_arms_in_any_order
+    (fn(Hold<XAF, ι1>, Msisdn, IdemKey) -> ())
+    (hold#0 Hold<XAF, ι1>)
+    (to#1 Msisdn)
+    (key#2 IdemKey)
+    (r#3 Receipt<ι1>)
+    (why#4 Abort<ι1>)
+    (p#5 Probe<ι1>)
+    (r#6 Abort<ι1>)
+    (r#7 Receipt<ι1>)))

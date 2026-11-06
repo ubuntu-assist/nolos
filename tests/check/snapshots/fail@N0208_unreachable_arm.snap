@@ -1,0 +1,28 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+warning[N0208]: this match arm can never run
+  --> fail/N0208_unreachable_arm.nolos:7:5
+  |
+7 |     Pending => 1
+  |     ^^^^^^^ unreachable
+  |
+  = help: earlier arms match every value this one would; remove it, or move it up
+
+
+warning[N0208]: this match arm can never run
+   --> fail/N0208_unreachable_arm.nolos:14:5
+   |
+14 |     Some(m) => m
+   |     ^^^^^^^ unreachable
+   |
+   = help: earlier arms match every value this one would; remove it, or move it up
+
+
+warning[N0208]: this match arm can never run
+   --> fail/N0208_unreachable_arm.nolos:22:5
+   |
+22 |     Ok(Some(n)) => n
+   |     ^^^^^^^^^^^ unreachable
+   |
+   = help: earlier arms match every value this one would; remove it, or move it up

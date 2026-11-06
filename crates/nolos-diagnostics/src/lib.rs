@@ -81,8 +81,22 @@ pub mod codes {
     pub const N0108: Code = Code::new(108);
     /// Element access on a list of holds (ADR-0022).
     pub const N0109: Code = Code::new(109);
+    /// A match or refutable pattern that does not cover every value.
+    pub const N0201: Code = Code::new(201);
+    /// `Unknown` covered by `_` or a binder instead of being named.
+    pub const N0202: Code = Code::new(202);
+    /// `?` on a plain `Outcome` (ADR-0032).
+    pub const N0203: Code = Code::new(203);
+    /// A reconcile block without exactly `Committed`, `Aborted` and `Timeout`.
+    pub const N0204: Code = Code::new(204);
+    /// `?` on the outcome of a rail operation on a hold (ADR-0023).
+    pub const N0205: Code = Code::new(205);
+    /// A reconcile block with no `until` (ADR-0023).
+    pub const N0206: Code = Code::new(206);
     /// A probe asked through another rail binding's `status` (ADR-0024).
     pub const N0207: Code = Code::new(207);
+    /// A match arm that can never run (warning, ADR-0032).
+    pub const N0208: Code = Code::new(208);
     /// Currency mismatch.
     pub const N0301: Code = Code::new(301);
     /// Scale mismatch.

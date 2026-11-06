@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0207]: probe from rail `Switch` used with `Other::status`
+   --> fail/N0207_status_on_other_rail.nolos:11:39
+   |
+11 |     Unknown(p) => match Other::status(p) {
+   |                                       ^ asked through another binding
+   |
+   = help: a probe carries its rail binding: write `p.status()` (ADR-0024)

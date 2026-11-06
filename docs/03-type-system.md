@@ -291,15 +291,18 @@ linearity lattice (`Unmoved(state)`).
 - These rules apply to **resolved** names (prelude `Outcome` variants and reconcile arms),
   not to keywords (ADR-0015).
 - Special rules for `Outcome`: `Unknown` must be matched by a pattern that names it
-  (`Unknown(p)`), never by `_` → N0202.
-- `?` on a plain `Outcome` maps `Aborted(why)` to `Err(why)` in a body returning
-  `Result<_, Reason>`; on `Unknown` it is N0203. `?` on a hold-bound `Outcome<ι>` → **N0205**
+  (`Unknown(p)`), never by `_` or a binder → N0202, alone (ADR-0032). A column counts when the
+  match tests it, or when it is the scrutinee or a tuple element of it.
+- `?` on a plain `Outcome` → **N0203** (ADR-0032). `?` on a hold-bound `Outcome<ι>` → **N0205**
   (ADR-0023).
 - `defer reconcile` must have exactly the arms `Committed`, `Aborted`, `Timeout` → N0204, and
   a finite `until` → else **N0206** (ADR-0023).
-- A probe carries its rail binding: `p.status()` asks that binding. `R::status(p)` with a probe
-  of another binding → **N0207** (ADR-0024).
-- Missing arm → **N0201** with the missing variant listed.
+- A probe carries its rail binding: `p.status()` asks that binding, and so does `R::status(p)`
+  on that binding. On another binding → **N0207** (ADR-0024, ADR-0032).
+- `Timeout` anywhere inside a reconcile block but its top-level arm → **N0312** (ADR-0032).
+- Missing arm → **N0201** with the missing variant listed. A refutable `let` or `for` pattern is
+  N0201 too: it has no other arm (ADR-0032).
+- An arm earlier arms already cover is the warning **N0208** (ADR-0032).
 
 ## 7. Effect and budget analysis (G4)
 
