@@ -133,8 +133,12 @@ pub mod codes {
     pub const N0317: Code = Code::new(317);
     /// `@copy` on a field of a non-Copy type (ADR-0030).
     pub const N0318: Code = Code::new(318);
+    /// A cycle in the call graph (ADR-0006, ADR-0033).
+    pub const N0701: Code = Code::new(701);
     /// `assert` outside a `@test` function.
     pub const N0702: Code = Code::new(702);
+    /// `@audit(off)` without a reason (ADR-0033).
+    pub const N0703: Code = Code::new(703);
     /// Adapter hold operation returning a plain `Outcome` (ADR-0022).
     pub const N0902: Code = Code::new(902);
     /// Adapter `custody` disagrees with the operation's hold type (ADR-0022).

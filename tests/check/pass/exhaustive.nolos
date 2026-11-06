@@ -43,7 +43,10 @@ fn forward(o: Outcome<Int>) -> Int {
   match o {
     Committed(n) => n
     Aborted(why) => 0
-    Unknown(p) => forward(p.status())
+    Unknown(p) => {
+      escalate(p)
+      0
+    }
   }
 }
 

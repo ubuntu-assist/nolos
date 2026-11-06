@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use nolos_diagnostics::{codes, Diagnostic, Label};
 use nolos_hir::{
-    builtin_package, Def, DefId, DefKind, Field, ModRef, ModuleId, Namespace, PreludeType, Res,
-    Rounding, ScalarLit, Step, TariffRow, TariffValue, Ty, TyArg, TyId, TyKind, Visibility,
+    builtin_package, Audit, Def, DefId, DefKind, Field, ModRef, ModuleId, Namespace, PreludeType,
+    Res, Rounding, ScalarLit, Step, TariffRow, TariffValue, Ty, TyArg, TyId, TyKind, Visibility,
 };
 use nolos_syntax::ast::{self, ItemKind, TariffVal, TypeBody, TypeExprKind};
 use nolos_syntax::Symbol;
@@ -93,6 +93,7 @@ impl Resolver<'_> {
                 vis: Visibility::Public,
                 kind: DefKind::Generic,
                 annotations: Vec::new(),
+                audit: Audit::default(),
                 span: name.span,
             });
             scope.insert(name.symbol, id);

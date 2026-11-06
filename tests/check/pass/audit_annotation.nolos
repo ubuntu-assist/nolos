@@ -1,0 +1,10 @@
+// `@audit` is the default; `off` with a reason is the only way out (ADR-0033).
+@audit
+fn plain(a: Int) -> Int {
+  a
+}
+
+@audit(off, "the batch that calls it journals these")
+fn off_with_a_reason(a: Int) -> Int {
+  a
+}

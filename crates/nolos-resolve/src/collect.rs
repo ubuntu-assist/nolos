@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use nolos_diagnostics::{codes, Label};
 use nolos_hir::{
-    builtin_package, Def, DefId, DefKind, Import, ModRef, ModuleId, ModuleInfo, Namespace, Res,
-    Visibility,
+    builtin_package, Audit, Def, DefId, DefKind, Import, ModRef, ModuleId, ModuleInfo, Namespace,
+    Res, Visibility,
 };
 use nolos_span::Span;
 use nolos_syntax::ast::{self, ItemKind, TypeBody};
@@ -14,6 +14,42 @@ use nolos_syntax::Symbol;
 use crate::{Binding, ModuleScope, Resolver};
 
 impl Resolver<'_> {
+    /// What the item's `@audit` says, with N0703 unless it is plain or `off` with a reason
+    /// (ADR-0033 decision 5).
+    fn audit(&mut self, m: ModuleId, annotations: &[ast::Annotation]) -> Audit {
+        let mut audit = Audit::default();
+        for a in annotations {
+            if self.ast(m).text(a.name.symbol) != "audit" || a.args.is_empty() {
+                continue;
+            }
+            let reason = match a.args.as_slice() {
+                [ast::AnnoArg::Ident(off), ast::AnnoArg::Lit(ast::Lit::Str(parts))]
+                    if self.ast(m).text(off.symbol) == "off" =>
+                {
+                    match parts.as_slice() {
+                        [ast::StrPart::Text { text, .. }]
+                            if !self.ast(m).text(*text).trim().is_empty() =>
+                        {
+                            Some(self.sym(m, *text))
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            match reason {
+                Some(reason) => audit = Audit::Off(reason),
+                None => self.error(
+                    codes::N0703,
+                    "`@audit(off)` needs a reason".to_owned(),
+                    Label::new(a.span, "no justification"),
+                    "write `@audit(off, \"why this item may leave no journal entry\")`".to_owned(),
+                ),
+            }
+        }
+        audit
+    }
+
     /// Pass 1 for every module, then the package-wide account check.
     pub(crate) fn collect_all(&mut self) {
         for (i, input) in self.inputs.iter().enumerate() {
@@ -93,12 +129,14 @@ impl Resolver<'_> {
             .iter()
             .map(|a| self.sym(m, a.name.symbol))
             .collect();
+        let audit = self.audit(m, &item.annotations);
         let def = self.package.defs.alloc(Def {
             name,
             module: m,
             vis,
             kind,
             annotations,
+            audit,
             span: item.span,
         });
         self.bind(m, namespace, name.symbol, Res::Def(def), name.span);
@@ -124,6 +162,7 @@ impl Resolver<'_> {
                         fields: Vec::new(),
                     },
                     annotations: Vec::new(),
+                    audit: Audit::default(),
                     span: v.span,
                 });
                 self.bind(

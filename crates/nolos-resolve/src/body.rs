@@ -103,9 +103,11 @@ impl Resolver<'_> {
             pats: cx.pats,
             blocks: cx.blocks,
         });
+        let within = c.within.as_ref().map(|lit| self.scalar(m, lit));
         Signature {
             params: params_ty,
             ret,
+            within,
             body,
         }
     }

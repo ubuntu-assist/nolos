@@ -1,0 +1,4 @@
+// N0701: a function that calls itself.
+fn countdown(n: Int) -> Int {
+  countdown(n - 1)
+}

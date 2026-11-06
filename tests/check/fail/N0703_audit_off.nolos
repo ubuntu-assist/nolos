@@ -1,0 +1,16 @@
+// N0703: `@audit` takes nothing, or `off` and a non-empty reason (ADR-0033).
+@audit(off)
+fn no_reason() {
+}
+
+@audit(off, "")
+fn empty_reason() {
+}
+
+@audit(on)
+fn not_a_mode() {
+}
+
+@audit(off, "reason {1}")
+fn interpolated() {
+}

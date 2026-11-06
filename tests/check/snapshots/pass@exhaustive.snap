@@ -48,7 +48,7 @@ source: crates/nolos-driver/tests/check.rs
         (match o#0
           (arm (variant prelude:Committed n#1) n#1)
           (arm (variant prelude:Aborted why#2) int:0)
-          (arm (variant prelude:Unknown p#3) (call exhaustive::forward (method p#3 status)))))))
+          (arm (variant prelude:Unknown p#3) (block (escalate p#3) (tail int:0)))))))
   (fn irrefutable
     (params (param pair#0 (tuple prelude:Int (prelude:Option prelude:Int))))
     (ret prelude:Int)

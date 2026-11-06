@@ -1,0 +1,18 @@
+// N0701: a call inside a lambda, and a function used as a value, are edges of the call graph.
+fn in_a_lambda(xs: [Int]) -> [Int] {
+  xs.map(x -> pick(x, xs))
+}
+
+fn pick(x: Int, xs: [Int]) -> Int {
+  let again = in_a_lambda(xs)
+  x
+}
+
+fn as_a_value(xs: [Int]) -> [Int] {
+  xs.map(advance)
+}
+
+fn advance(x: Int) -> Int {
+  let again = as_a_value([x])
+  x
+}

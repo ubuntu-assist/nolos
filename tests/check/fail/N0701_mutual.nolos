@@ -1,0 +1,16 @@
+// N0701: a cycle through several functions, reported once, at the call that closes it.
+fn first(n: Int) -> Int {
+  second(n)
+}
+
+fn second(n: Int) -> Int {
+  third(n) + third(n)
+}
+
+fn third(n: Int) -> Int {
+  first(n)
+}
+
+fn not_in_the_cycle(n: Int) -> Int {
+  first(n)
+}

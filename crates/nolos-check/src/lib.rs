@@ -16,6 +16,7 @@ pub mod exhaustive;
 pub mod linearity;
 pub mod paths;
 pub mod reaching;
+pub mod recursion;
 pub mod visit;
 
 #[cfg(test)]

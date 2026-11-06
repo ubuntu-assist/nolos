@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0701]: recursion is not allowed in Nolos
+   --> fail/N0701_mutual.nolos:11:3
+   |
+11 |   first(n)
+   |   ^^^^^^^^ this call closes a cycle
+   |
+   = help: the cycle is `first` -> `second` -> `third` -> `first`: every call stack must have a static bound, so use `for` over a finite list (ADR-0006)

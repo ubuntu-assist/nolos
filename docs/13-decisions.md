@@ -1545,6 +1545,94 @@ implemented, a program accepted silently, and cases nothing covered.
 - Changes to `01` §3.6 and §4, `03` §6, `09`, `11` (N0207 joins the G2 item), `12` and the
   examples.
 
+## ADR-0033 — Nolos IR: durable frames, audit scope, and what the verifier checks now
+**Status:** Accepted
+**Context:** Checking `05` against ADRs 0021-0032 before building `nolos-ir` found that it could
+not express `payroll.nolos`, that its own `.kir` example broke rule 11, and that some verifier
+rules depend on front-end checks that do not exist yet. It also found that N0701 (ADR-0006) was
+specified but enforced nowhere, and that HIR dropped annotation arguments.
+
+**Decision:**
+1. **A `fn` that reaches a rail call is durable.** `payroll.nolos` calls a rail from `fn pay_one`
+   inside a loop, so "flows and defer arms" (ADR-0024) was too narrow.
+   - A flow or arm is always durable. A `fn` is durable if it contains a `checkpoint` or calls a
+     durable function, which lowering computes.
+   - A checkpoint's continuation is a **stack of frames**: each caller's call site and live
+     values, then the function's own. Recursion stays forbidden, so the stack has a static bound.
+     Frames are needed for call depth, and inlining would hide function boundaries from the
+     journal and from backends.
+   - A call to a durable function names its frame: `call @f(…), frame=#seg_2, live=[…]`. It does
+     not end the segment.
+   - A closure is never durable. A rail call or `probe.status` inside one is rejected by the
+     verifier, because `list.map` has no frame to resume. N0603 and N0606 report this as a user
+     error at M5.
+2. **N0701 is enforced.** `nolos-check` builds the call graph from MIR. A call and a function
+   used as a value are both edges, including inside lambdas and `defer` arms. Each cycle is one
+   N0701, at the call that closes it.
+3. **`checkpoint` also precedes `probe.status`.** A ledger transaction cannot stay open across a
+   network wait. Repeating a status after a crash is safe, so this checkpoint has no key or hold.
+4. **`checkpoint` carries what `01` §16 requires:**
+   `checkpoint #seg_4, live=[…], key=%k, hold=%h, request=[…]`. `#seg_n` identifies a program
+   point in its function, numbered from 1, because a loop reaches the same point many times.
+   `live` is every value used after the rail call, so the verifier can recompute it. The `return`
+   of a durable function commits its last segment. Backends derive the request hash from
+   `request`.
+5. **`@audit` covers every body with ledger effects**, `fn`s and defer arms as well as flows.
+   Before this, `part.post(r)` in `pay_one` would never have been journaled.
+   - The audited operations are `reserve`, `post`, `void`, `credit`, `capture`, `convert`,
+     `escalate`, `hold_funds`, `expect`, `split_by` and rail calls.
+   - `@audit(off, "reason")` turns it off for one item and its arms. HIR keeps the arguments
+     (`Def::audit`). Anything else after `@audit(`, such as `off` with no reason or an empty
+     reason, is the new error **N0703**.
+   - `journal.emit` borrows its operands and comes before the operation, inside the segment, so
+     before a rail call it comes before the `checkpoint`. `reserve` and `convert` emit after,
+     with their `Result`, so a refused operation is not journaled as a success.
+   - A value that is or contains a `Pin` is never an operand of `journal.emit` (ADR-0026).
+6. **The instruction set covers what MIR produces.** `05` §2 gains calls, closures, aggregates,
+   scalar operations, money arithmetic, `capture`, `hold_funds`, `split_by`, `absorb`, `fx.quote`
+   and list operations. The pure `convert` is removed (ADR-0024 decision 10). `fx.quote` has the
+   `ledger` effect and no checkpoint: it reads the desk's rates. Whether a rate source is a
+   network wait is decided with the FX adapter.
+7. **Switches consume their value and bind payloads as the target block's first parameters.**
+   `otherwise: bb` passes the whole value, unconsumed by any arm, as the first parameter. A
+   nested test that fails rebuilds what earlier tests took apart, so `(Some(a), Some(b))` lowers
+   without keeping a borrow across tests. `unreachable` ends blocks that exhaustiveness proves
+   dead. There is no IR never type: a diverging block ends in `return`, and dead merges are not
+   emitted.
+8. **`for` lowers to `switch.list %l, cons: bb, nil: bb`**: `list.unpack` had no empty case.
+9. **A failed `split` or `split_by` stops the function**, so each names what it owns:
+   `owned=[…]`, the linear values live after it (ADR-0024 decision 7). There is no CFG edge,
+   because nothing in the program runs next.
+10. **`defer.schedule` names its header:** `defer.schedule #0, probe=%p, every=%e, until=%u,
+    captured=[%h]`. A `Defer` declares only its captured types and three arm functions. An arm
+    takes the captures, then its payload, and ends in `return`.
+11. **Plain `Outcome`s are ordinary linear values.** Rule 5 applies to hold-bound outcomes, which
+    are only ever switched on. Rule 8 already keeps them local.
+12. **`idem.derive` takes any Copy value.** `idem.new` and `idem.from` are added. Keys are bound
+    at run time, so the IR only exposes the binding and the key.
+13. **Deposits are not instructions.** They are runtime events (ADR-0025), and `ledger.post` on a
+    `Collection` yields the recorded deposit.
+14. **The IR owns its types.** `.kir` has a grammar (`05` §5), and types are named and structural,
+    so a `.kir` file parses without a `TyCtxt` or a `Package`. Spans are kept in memory, left out
+    of `.kir`, and ignored by round-trip equality, so a moved comment changes no snapshot.
+15. **Effects are computed.** Until G4, lowering derives each `EffectSet` from instructions,
+    callees and defer arms.
+16. **The verifier builds in stages.** Rules 1, 2, 3, 5, 6, 7, 11 and the new rule 12 (audit) run
+    now. The others would report an internal compiler error on programs the front end does not
+    reject yet: rule 8 needs N0111 and N0112, rules 4 and 10 need M4, and rule 9 needs M5. Each
+    has a tripwire test that fails once its roadmap item is ticked while the rule is missing.
+17. **What has no IR yet.** Session bodies wait for M5. `@test` bodies wait for M4 (N0006).
+    `offline.nolos` waits for M8. A tariff is an `extern` signature until M5, so `cash_out` can
+    call one.
+
+**Guarantees affected:** G1 and G5 strengthened (durable `fn`s; N0701 keeps the call graph
+acyclic, which G4's budgets assume). Audit coverage widens. None weakened.
+
+**Consequences:**
+- New code: N0703. N0701 gets a constant, a check, a long-form doc and tests.
+- `05` is rewritten. Changes to `01` §13, §14 and §16, `03` §7, `07`, `10`, `11` and `CLAUDE.md`.
+- Two new fuzz targets, `kir_parser` and `verifier`, add ten minutes to the fuzz job.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

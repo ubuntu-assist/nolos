@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0703]: `@audit(off)` needs a reason
+  --> fail/N0703_audit_off.nolos:2:1
+  |
+2 | @audit(off)
+  | ^^^^^^^^^^^ no justification
+  |
+  = help: write `@audit(off, "why this item may leave no journal entry")`
+
+
+error[N0703]: `@audit(off)` needs a reason
+  --> fail/N0703_audit_off.nolos:6:1
+  |
+6 | @audit(off, "")
+  | ^^^^^^^^^^^^^^^ no justification
+  |
+  = help: write `@audit(off, "why this item may leave no journal entry")`
+
+
+error[N0703]: `@audit(off)` needs a reason
+   --> fail/N0703_audit_off.nolos:10:1
+   |
+10 | @audit(on)
+   | ^^^^^^^^^^ no justification
+   |
+   = help: write `@audit(off, "why this item may leave no journal entry")`
+
+
+error[N0703]: `@audit(off)` needs a reason
+   --> fail/N0703_audit_off.nolos:14:1
+   |
+14 | @audit(off, "reason {1}")
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^ no justification
+   |
+   = help: write `@audit(off, "why this item may leave no journal entry")`

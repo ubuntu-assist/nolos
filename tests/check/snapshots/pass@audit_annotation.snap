@@ -1,0 +1,13 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module audit_annotation
+  (fn plain @audit (params (param a#0 prelude:Int)) (ret prelude:Int) (block (tail a#0)))
+  (fn off_with_a_reason @audit
+    (params (param a#0 prelude:Int))
+    (ret prelude:Int)
+    (block (tail a#0))))
+
+(module audit_annotation
+  (fn plain (fn(Int) -> Int) (a#0 Int))
+  (fn off_with_a_reason (fn(Int) -> Int) (a#0 Int)))

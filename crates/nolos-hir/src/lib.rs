@@ -123,8 +123,20 @@ pub struct Def {
     pub kind: DefKind,
     /// Annotation names (`audit`, `test`, …), unresolved.
     pub annotations: Vec<Symbol>,
+    /// What `@audit` says about it (ADR-0033).
+    pub audit: Audit,
     /// The whole definition.
     pub span: Span,
+}
+
+/// What `@audit` says about a definition (ADR-0033 decision 5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Audit {
+    /// No `@audit`, or a plain `@audit`: its ledger effects are journaled.
+    #[default]
+    On,
+    /// `@audit(off, "reason")`.
+    Off(Symbol),
 }
 
 /// Which namespace a definition lives in (ADR-0026 decision 1).
@@ -225,6 +237,8 @@ pub struct Signature {
     pub params: Vec<TyId>,
     /// Return type, if declared.
     pub ret: Option<TyId>,
+    /// The worst-case budget, `within 4s`; flows only.
+    pub within: Option<ScalarLit>,
     /// The body.
     pub body: BodyId,
 }

@@ -106,6 +106,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0606 | the function passed to `split_by` must be pure | effects |
 | N0701 | recursion is not allowed in Nolos | control flow |
 | N0702 | `assert` is only allowed in @test functions | resolve |
+| N0703 | `@audit(off)` needs a reason | resolve |
 | N0901 | unsupported target `{t}` | driver |
 | N0902 | adapter operation `{op}` takes a hold but returns a plain `Outcome`; return `Outcome<…, {h}>` | rails loader |
 | N0903 | adapter operation `{op}` has `custody = {c}` but takes a `{ty}` | rails loader |

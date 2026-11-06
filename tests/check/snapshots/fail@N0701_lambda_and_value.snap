@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0701]: recursion is not allowed in Nolos
+  --> fail/N0701_lambda_and_value.nolos:7:15
+  |
+7 |   let again = in_a_lambda(xs)
+  |               ^^^^^^^^^^^^^^^ this call closes a cycle
+  |
+  = help: the cycle is `in_a_lambda` -> `pick` -> `in_a_lambda`: every call stack must have a static bound, so use `for` over a finite list (ADR-0006)
+
+
+error[N0701]: recursion is not allowed in Nolos
+   --> fail/N0701_lambda_and_value.nolos:16:15
+   |
+16 |   let again = as_a_value([x])
+   |               ^^^^^^^^^^^^^^^ this call closes a cycle
+   |
+   = help: the cycle is `as_a_value` -> `advance` -> `as_a_value`: every call stack must have a static bound, so use `for` over a finite list (ADR-0006)

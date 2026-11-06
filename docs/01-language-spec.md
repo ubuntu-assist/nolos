@@ -626,9 +626,11 @@ otherwise pass a collection account's ID as a `Wallet`.
 
 ## 13. Audit
 
-Any statement that changes a balance (`reserve`, `post`, `void`, `credit`, `capture`,
-`convert`, `escalate`) emits a journal entry automatically when the enclosing flow or module is
-annotated `@audit` (default on for `flow`s; `@audit(off)` requires a justification string).
+Every ledger effect (`reserve`, `post`, `void`, `credit`, `capture`, `convert`, `escalate`,
+`hold_funds`, `expect`, `split_by`) and every rail call emits a journal entry automatically, in
+any flow, `fn` or `defer` arm (ADR-0033). `@audit` is the default. `@audit(off, "reason")` turns
+this off for one item and its arms, and a missing or empty reason is **N0703**. An entry never
+contains a `Pin` (ADR-0026).
 
 ## 14. Annotations
 
@@ -647,8 +649,10 @@ canonical tokens; diagnostics are printed in the configured language when transl
 
 ## 16. Durability (ADR-0024)
 
-Every flow, and every `defer reconcile` arm, is a **durable segmented state machine**:
-- **Segments** split at rail calls. All ledger effects of one segment form **one atomic
+Every flow, every `defer reconcile` arm, and every `fn` that reaches a rail call is a **durable
+segmented state machine** (ADR-0033). A checkpoint's continuation is a stack of frames, whose
+depth has a static bound because recursion is forbidden (N0701):
+- **Segments** split at rail calls and status requests. All ledger effects of one segment form **one atomic
   ledger transaction**.
 - **Write-ahead.** Before each rail request, a **checkpoint** (continuation, the linear values
   the flow owns, the key, the hold and its `Pending` state, the request hash) is written in

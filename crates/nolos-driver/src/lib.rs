@@ -91,6 +91,7 @@ pub fn check(
     let mir = (!diagnostics.iter().any(Diagnostic::is_error))
         .then(|| nolos_mir::build(&resolved.package, &types, &mut tcx));
     if let Some(mir) = &mir {
+        diagnostics.extend(nolos_check::recursion::check(&resolved.package, mir));
         let report = nolos_check::exhaustive::check(&resolved.package, &types, &mut tcx);
         diagnostics.extend(report.diagnostics);
         diagnostics.extend(nolos_check::linearity::check(
