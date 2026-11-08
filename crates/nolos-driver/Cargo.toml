@@ -26,4 +26,5 @@ nolos-types = { version = "0.0.0", path = "../nolos-types" }
 toml = { version = "1.1.2", default-features = false, features = ["std", "parse", "serde"] }
 
 [dev-dependencies]
+nolos-codegen-ts = { version = "0.0.0", path = "../nolos-codegen-ts" }
 insta = "1.49.0"

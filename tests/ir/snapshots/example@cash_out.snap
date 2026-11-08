@@ -3,7 +3,7 @@ source: crates/nolos-driver/tests/ir.rs
 ---
 module cash_out
 rail cash_out::Orange_Money : rails::gsma::GsmaMM_v1_2
-extern @cash_out::cash_out_fee(Amount<XAF, 0>) -> Amount<XAF, 0>
+extern tariff @cash_out::cash_out_fee(Amount<XAF, 0>) -> Amount<XAF, 0>
 defer #0 (Agent, Amount<XAF, 0>, Collection<Orange_Money, XAF, ι1>) committed=@cash_out::cash_out$d0$committed, aborted=@cash_out::cash_out$d0$aborted, timeout=@cash_out::cash_out$d0$timeout
 
 flow @cash_out::cash_out(%c: Customer, %a: Agent, %amt: Amount<XAF, 0>, %key: IdemKey) -> () effects{journal,ledger,rail(cash_out::Orange_Money),reconcile} durable audit {

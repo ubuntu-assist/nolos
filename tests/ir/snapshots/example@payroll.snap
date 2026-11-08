@@ -4,7 +4,7 @@ source: crates/nolos-driver/tests/ir.rs
 module payroll
 type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF, 0> }
 rail payroll::MTN_MoMo : rails::gsma::GsmaMM_v1_2
-defer #3 (Hold<XAF, ι0>) committed=@payroll::pay_one$d3$committed, aborted=@payroll::pay_one$d3$aborted, timeout=@payroll::pay_one$d3$timeout
+defer #3 (Hold<XAF, ι0>) committed=@payroll::pay_one$d0$committed, aborted=@payroll::pay_one$d0$aborted, timeout=@payroll::pay_one$d0$timeout
 
 flow @payroll::payroll(%company: Wallet, %staff: [Employee], %batch: IdemKey) -> Result<(), Insufficient> effects{journal,ledger,rail(payroll::MTN_MoMo),reconcile} durable audit {
 bb0:
@@ -71,21 +71,21 @@ bb0:
   return %salary
 }
 
-arm @payroll::pay_one$d3$committed(%part: Hold<XAF, ι0>, %payload: Receipt<ι0>) -> () effects{journal,ledger} durable audit {
+arm @payroll::pay_one$d0$committed(%part: Hold<XAF, ι0>, %payload: Receipt<ι0>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit post, [%part, %payload]
   ledger.post %part, %payload
   return ()
 }
 
-arm @payroll::pay_one$d3$aborted(%part: Hold<XAF, ι0>, %payload: Abort<ι0>) -> () effects{journal,ledger} durable audit {
+arm @payroll::pay_one$d0$aborted(%part: Hold<XAF, ι0>, %payload: Abort<ι0>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit void, [%part, %payload]
   ledger.void %part, %payload
   return ()
 }
 
-arm @payroll::pay_one$d3$timeout(%part: Hold<XAF, ι0>) -> () effects{journal,ledger} durable audit {
+arm @payroll::pay_one$d0$timeout(%part: Hold<XAF, ι0>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit escalate, [%part]
   escalate %part

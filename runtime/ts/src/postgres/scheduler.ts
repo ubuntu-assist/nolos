@@ -5,12 +5,14 @@ import { Abort, Reason, Receipt } from "../evidence.js";
 import { Collection, Hold } from "../hold.js";
 import { JsonValue } from "../jcs.js";
 import { Ledger } from "../ledger.js";
+import { DeferArm, DeferArms, Defers } from "../runtime.js";
 import { Aborted, Committed } from "../outcome.js";
 import { Db, Sql } from "./db.js";
 import { PostgresJournal } from "./journal.js";
 import { PostgresLedger } from "./ledger.js";
 
 /** What a defer asks its binding about. */
+/** What a defer asks its binding about (the same shape as `Defers` uses). */
 export interface StoredProbe {
   readonly binding: string;
   readonly key: string;
@@ -29,18 +31,8 @@ export interface StatusSource {
 /** A value a defer captured: a hold or collection, or a Copy value. */
 export type Captured = Hold | Collection | JsonValue;
 
-/**
- * One arm's first segment. It runs in the transaction that moves the defer's row, so its
- * effects happen once. It returns `"continues"` if the arm has more segments (M4).
- */
-export type Arm = (ledger: Ledger, captured: readonly Captured[], payload?: Receipt | Abort | Reason | JsonValue) => Promise<void | "continues">;
-
-/** The three arms of a `defer reconcile`, as generated code. */
-export interface DeferArms {
-  readonly committed: Arm;
-  readonly aborted: Arm;
-  readonly timeout: Arm;
-}
+/** One arm's first segment (the runtime's `DeferArm`). */
+export type Arm = DeferArm;
 
 /** A row a worker leased. */
 export interface Leased {
@@ -59,7 +51,7 @@ export type Processed = "done" | "running" | "rescheduled" | "lost";
 class LostLease extends Error {}
 
 /** `captured` as JSON: holds by id, bigints and amounts tagged. */
-function encode(captured: readonly Captured[]): string {
+function encode(captured: readonly unknown[]): string {
   return JSON.stringify(captured, (_, v: unknown) => {
     if (typeof v === "bigint") {
       return { $bigint: v.toString() };
@@ -130,7 +122,7 @@ export interface SchedulerOptions {
 }
 
 /** Runs `defer reconcile` blocks durably, as `07` §3 says (ADR-0035). */
-export class DeferScheduler {
+export class DeferScheduler implements Defers {
   private readonly clock: Clock;
   private readonly leaseMs: number;
 
@@ -144,11 +136,11 @@ export class DeferScheduler {
    * `until` is clamped to `sentAt + retentionMs` when both are given, and the clamp journaled.
    */
   async schedule(
-    ledger: PostgresLedger,
+    ledger: Ledger,
     req: {
       readonly deferId: string;
       readonly probe: StoredProbe;
-      readonly captured: readonly Captured[];
+      readonly captured: readonly unknown[];
       readonly everyMs: number;
       readonly until: number;
       readonly sentAt?: number;
@@ -157,6 +149,7 @@ export class DeferScheduler {
   ): Promise<string> {
     invariant(this.o.arms[req.deferId] !== undefined, `no arms for defer ${req.deferId}`);
     invariant(Number.isSafeInteger(req.everyMs) && req.everyMs > 0, "`every` is a positive duration");
+    invariant(ledger instanceof PostgresLedger, "a Postgres scheduler needs a PostgresLedger transaction");
     return ledger.withTransaction(async (_, sql) => {
       let until = req.until;
       if (req.sentAt !== undefined && req.retentionMs !== undefined && req.sentAt + req.retentionMs < until) {

@@ -3,6 +3,16 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, TypeScript backend (ADR-0036): `nolos build --target ts` writes one module per file, an
+  `index.ts` and a manifest, deterministically, with the IR hash in each header. Control flow is
+  structured from the dominator tree. Every rail call has write-ahead (`markPending` with the
+  request hash) and a checkpoint before it. Defers become a schedule call and an arms factory,
+  journal entries never hold a `Pin`, and each module types its rails. The runtime gains
+  `Runtime`/`createRuntime`, `InMemoryDefers`, `requestHash`, `journalValue`, rail, FX and
+  notifier interfaces, and branded `Msisdn` and `IdemKey`. The code is not crash-safe until M4:
+  each header says so, `createRuntime` needs `allowNonDurable: true`, and a tripwire ties the
+  flag to the new M4 **Atomic segments** item. Defer ids are numbered per function, so another
+  module never renumbers a scheduled defer.
 - M3, `@nolos/runtime/postgres` (ADR-0035): `PostgresLedger` over `pg` or PGlite, with the
   complete `07` §2 DDL as migrations. The database enforces conservation per transaction, the
   hold typestate, write-ahead and version bumps. Every transaction is `SERIALIZABLE`, retried on

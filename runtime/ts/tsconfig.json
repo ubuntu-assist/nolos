@@ -1,7 +1,9 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022"],
+    "lib": [
+      "ES2022"
+    ],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,
@@ -15,10 +17,22 @@
     "useUnknownInCatchVariables": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "declaration": true,
     "outDir": "dist",
-    "rootDir": "."
+    "paths": {
+      "@nolos/runtime": [
+        "./src/index.ts"
+      ]
+    },
+    "rootDir": "../.."
   },
-  "include": ["src", "test"]
+  "include": [
+    "src",
+    "test",
+    "vitest.config.ts",
+    "../../tests/codegen/ts/out/examples/p2p.ts"
+  ]
 }

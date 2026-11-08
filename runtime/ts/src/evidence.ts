@@ -51,6 +51,8 @@ export class HoldProbe {
     readonly holdId: string,
     /** The rail binding that answered `Unknown`. */
     readonly binding: string,
+    /** The key the request was sent with, so the binding can be asked again (ADR-0036). */
+    readonly key: string,
   ) {
     invariant(token === ISSUE, "only the runtime issues a Probe");
   }

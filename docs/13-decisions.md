@@ -1811,6 +1811,69 @@ the hold typestate, and write-ahead before a hold is `Pending`.
 - `07` §2 and §3 are rewritten, and `10` and `11` updated.
 - CI gains a required `runtime/ts (Postgres 16)` job.
 
+## ADR-0036 — TypeScript code generation and the runtime it targets
+**Status:** Accepted
+**Context:** Prompt 28 asked for `nolos-codegen-ts`. Checking it against `06` (ADR-0034) and `05`
+(ADR-0033) found that generated code needed runtime APIs that did not exist: a `Runtime` object,
+rail clients, checkpoints, an in-memory scheduler, an encoder for journal values, an FX source
+and a notifier. Atomic segments, where a durable callee's checkpoint commits its caller's
+effects, need a transaction that crosses function frames, and that is M4 work.
+
+**Decision:**
+1. **M3 code is not crash-safe, and says so.** Each ledger instruction is its own transaction.
+   Write-ahead (`markPending`, with the request hash) comes immediately before every rail call.
+   `checkpoint` records the segment, its live values, key, hold and request, but grouping
+   segments into transactions and resuming them is M4. A call with a `frame` is a plain `await`.
+   - Every generated file's header says `NOT CRASH-SAFE: segment atomicity arrives in M4`.
+   - `createRuntime` refuses to start unless given `allowNonDurable: true`.
+   - An M4 roadmap item removes the flag once segments are atomic, and a tripwire test fails if
+     that item is ticked while the flag still exists.
+2. **The runtime gains what generated code calls** (`07` §1, §4):
+   - a `Runtime` (`ledger`, `journal`, `clock`, `rails`, `fx`, `notify`, `defers`, `checkpoints`,
+     `accounts`, `tariffs`, `locale`), built by `createRuntime`;
+   - a `RailClient` per binding, and `rt.status(probe)` routed by the probe's binding;
+   - `requestHash(request)`: the SHA-256 of the request's canonical JSON;
+   - `journalValue(v)`, which journals a hold by its id, `Money` by its amount and evidence as
+     `{ kind, holdId }`, and throws on a `Pin`;
+   - `Defers`, implemented by `DeferScheduler` and a new `InMemoryDefers`;
+   - `FxSource`, `Notifier` and a `Checkpoints` log;
+   - `Msisdn` and `IdemKey` as branded strings, with `idemNew`, `idemFrom` and `idemDerive`, and
+     the host handles `Customer`, `Merchant`, `Agent` and `Sender` as readonly objects with the
+     `@copy` fields of `prelude.sig.nolos`.
+   - A `HoldProbe` carries the key it was asked with, so the scheduler can ask again.
+3. **Types.** `Int` is `bigint`. `Instant` and `Duration` are integer milliseconds. Records are
+   readonly interfaces. A variant with no payload is `{ tag }`, one payload is `{ tag, value }`,
+   and several are `{ tag, value: [a, b] }`. A flow is `(rt: Runtime<Rails>, ...args) =>
+   Promise<Ret>` for its own result type.
+   - Each module declares the `Rails` interface its calls need, so `tsc --strict` checks every
+     rail call without an adapter.
+   - Tariffs and functions of other modules are reached through `rt.tariffs` and imports. House
+     accounts are `rt.accounts`.
+4. **Control flow is structured from the dominator tree** (Ramsey, "Beyond Relooper"). A merge
+   node becomes a labelled block, a loop header a labelled `for (;;)`, a back edge `continue`,
+   and a forward edge to a merge `break`. Values and block parameters are declared at the top of
+   the function as `let v!: T`. The `switch (state)` fallback of `06` §1 is not needed: lowering
+   only produces reducible graphs, and an irreducible one is an internal compiler error.
+5. **Output.** One `.ts` per module, an `index.ts` barrel and `nolos.manifest.json`, all
+   deterministic.
+   - The header's `nolos-ir-hash` is the SHA-256 of the module's printed `.kir`, through the
+     `sha2` crate.
+   - `nolos build <file> --target ts --out DIR` writes them.
+   - A defer's id is its function's name and its index in that function, `p2p::p2p$d0`. A
+     scheduled defer's row names it, so adding another module must not renumber it.
+6. **Tests.** `tests/codegen/ts/*.nolos` and the examples have committed `.ts` outputs, compared
+   byte for byte.
+   - `npm test` type-checks those outputs with `tsc --strict` against the runtime's sources
+     (`tsconfig.codegen.json`), and runs the generated `p2p` against `InMemoryLedger`.
+
+**Guarantees affected:** none weakened. The code is honest about what it does not guarantee
+yet: crash safety arrives in M4, behind a flag that cannot be forgotten.
+
+**Consequences:**
+- `06` §1 and §2 and `07` §1 and §4 change. `11` gains an M4 item for atomic segments. CLAUDE.md
+  gains `nolos build`.
+- New dependency: the `sha2` crate.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

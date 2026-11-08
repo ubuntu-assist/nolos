@@ -710,6 +710,7 @@ impl Parser {
                     m.rails.push(RailDecl { name, adapter });
                 }
                 "extern" => {
+                    let tariff = self.eat_word("tariff");
                     let name = self.fun()?;
                     self.expect('(')?;
                     let params = self.comma_list(')', |p| p.ty(0))?;
@@ -723,6 +724,7 @@ impl Parser {
                         params,
                         ret,
                         durable,
+                        tariff,
                     });
                 }
                 "defer" => m.defers.push(self.defer_decl()?),

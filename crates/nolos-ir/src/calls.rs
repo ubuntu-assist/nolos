@@ -587,9 +587,18 @@ impl<'a> Lower<'_, 'a> {
         let TerminatorKind::Switch { arms, .. } = &body.blocks[defer.entry].terminator.kind else {
             return Err("a defer does not start with a switch".to_owned());
         };
+        let prefix = format!("{}$d", self.name);
+        let local = self
+            .cx
+            .module
+            .defers
+            .iter()
+            .filter(|d| d.committed.starts_with(&prefix))
+            .count();
         let mut names = HashMap::new();
         for (variant, block) in arms {
-            let arm = format!("{}$d{id}${}", self.name, variant.to_lowercase());
+            // Stable per function: a scheduled defer's row names it, across deploys (ADR-0036).
+            let arm = format!("{}$d{local}${}", self.name, variant.to_lowercase());
             names.insert(variant.as_str(), arm.clone());
             self.cx.queue.push_back(Job {
                 body,

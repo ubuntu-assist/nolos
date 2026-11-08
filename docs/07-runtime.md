@@ -21,6 +21,7 @@ compiler. The runtime must never contain business logic.
 | `DeferScheduler` | Durable timers for `defer reconcile`; stores state in the ledger DB (outbox table); at-least-once wake-up, exactly-once arm execution via a per-defer lease + state version. The arm's first segment commits with the row's move to `running`; a resumed arm continues from its last checkpoint and never restarts (ADR-0025). `until` is clamped to the request's send time plus `idempotency_retention`, and each clamp is journaled. It owns the values a defer captured: a later flow stop does not escalate them, and expiry never touches them (ADR-0023) |
 | `Journal` | Append-only, hash-chained audit log: each entry is the SHA-256 of the RFC 8785 (JCS) canonical JSON of `{ seq, prevHash, kind, payload, createdAt }`, from a `prevHash` of 64 zeros, so the Kotlin and Go runtimes reproduce the same hashes. A `bigint` is a decimal string, a `number` must be a safe integer, an `Amount` is `{ currency, minor, scale }`. Merkle root export later (ADR-0034) |
 | `EscalationQueue` | M3 persists escalations and lists them (ADR-0035); the resolve API below is M4. Persists escalated holds/probes, suspense and unattributed records, and reconciliation exceptions for human review; exposes a list/resolve API. Resolving an escalated `Collection` as *received* moves its **recorded deposit** from the collection account to a named account (journaled); as *not received* it closes it. Either way it leaves `owed(K)` (ADR-0023, ADR-0025). Resolving an outbound `Hold`: *delivered* (counted as posted), *partially delivered* (`n′ < n` delivered, the rest refunded; a commit above `n` is delivered and the excess journaled as a rail dispute) or *refunded* (back to its wallet). A suspense or unattributed **record** is released **in full** to the destination configured for its kind and currency (`[escalation.destinations]`), never to an approver's choice. **Every close requires evidence** (ADR-0024, ADR-0025): a final rail outcome naming the escalation's `(key, hold)` and final under the finality rule; *never sent* (a final "not found", or the runtime's record of `Aborted(DuplicateKey)`), which allows only refunded or not received; or *internal origin* (journal entries, for suspense money that came from our own ledger). A `DuplicateKey` hold can only be refunded. Each deposit or statement line justifies at most one resolution (unique constraint). Evidence is stored with the approvers' identities. Above `[escalation] second_approver_above` (per currency, `nolos.toml`), a second, different approver is required, **per record**. A deposit arriving after a close goes to `U(K)` (ADR-0024) |
+| `Runtime` (ADR-0036) | What generated code reaches through `rt`: `ledger`, `journal`, `clock`, `rails` (one `RailClient` per binding, typed by the module's `Rails`), `fx` (`FxSource`), `notify` (`Notifier`), `defers` (`DeferScheduler`, or `InMemoryDefers` in tests), `checkpoints`, `accounts`, `tariffs`, `locale`; `status(probe)` asks the probe's binding; `withLedger(tx)` gives a transaction's handle. Helpers: `requestHash`, `journalValue` (a `Pin` throws), `storedProbe`, `idemNew`, `idemFrom`, `idemDerive`, `msisdn`, `mapAsync`, `equal`, `holdNumber`. `Msisdn` and `IdemKey` are branded strings; `Customer`, `Merchant`, `Agent` and `Sender` readonly objects |
 | `Clock` | Injectable (real / simulated): every timestamp, in the ledger, the scheduler and the journal, comes from it, never from the database (ADR-0035) |
 | `Notifier` | SMS/push abstraction (Africa's Talking, Twilio, etc. via plugins) |
 
@@ -351,11 +352,16 @@ generated code, a `Clock`, and a journal.
 ## 4. Configuration
 
 ```ts
-const rt = createRuntime({
-  ledger: postgresLedger(pool),
-  rails: { MTN_MoMo: mtnClient({ baseUrl, apiKey }) },
-  scheduler: { workers: 4 },
-  journal: { merkle: true },
+const db = pgDb(pool);
+const ledger = new PostgresLedger(db, clock);
+const rt = createRuntime<Rails>({
+  ledger,
+  journal: new PostgresJournal(db, clock),
+  rails: { "p2p::Switch": mojaloopClient({ baseUrl, apiKey }) },
+  defers: new DeferScheduler({ db, ledger, status, arms: defers(rt), workerId: "w1" }),
+  clock,
+  // Required until M4 makes segments atomic: generated code is not crash-safe yet (ADR-0036).
+  allowNonDurable: true,
 });
 
 // Host retries reuse the invocation id: the flow runs once (ADR-0025).

@@ -110,6 +110,13 @@ export class Amount {
     return this.make(this.minor + other.minor);
   }
 
+  /** `a - b` where the compiler proved `a >= b` (N0305); anything else is an internal error. */
+  sub(other: Amount): Amount {
+    this.same(other);
+    invariant(this.minor >= other.minor, `${this.toString()} - ${other.toString()} would be negative`);
+    return this.make(this.minor - other.minor);
+  }
+
   /** `a - b`, or `None` if it would be negative (`checked_sub`). */
   checkedSub(other: Amount): Option<Amount> {
     this.same(other);

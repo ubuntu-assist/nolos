@@ -40,3 +40,4 @@
 "ledger.post %h, %r"
 "ledger.void %h, %a"
 "escalate %h"
+"extern tariff "

@@ -1,0 +1,46 @@
+// Records, enums, tuples, Options, comparisons, loops over lists, and lambdas.
+type Staff = { name: String, pay: Amount<XAF, 0> }
+type Grade = Junior | Senior(Int) | Lead(Int, String)
+
+fn total(staff: [Staff]) -> Amount<XAF, 0> {
+  sum(staff.map(s -> s.pay))
+}
+
+fn rank(g: Grade) -> Int {
+  match g {
+    Junior => 0
+    Senior(years) => years
+    Lead(years, team) => years + 10
+  }
+}
+
+fn bigger(a: Amount<XAF, 0>, b: Amount<XAF, 0>) -> Amount<XAF, 0> {
+  if a > b {
+    a
+  } else {
+    b
+  }
+}
+
+fn first_or(o: Option<Int>, fallback: Int) -> Int {
+  match o {
+    Some(n) => n
+    None => fallback
+  }
+}
+
+fn count(xs: [Int]) -> Int {
+  let n = 0
+  for x in xs {
+    let y = x * 2
+  }
+  n
+}
+
+fn pair(a: Int, b: Bool) -> (Int, Bool) {
+  (a, b)
+}
+
+fn fee(a: Amount<XAF, 0>) -> Amount<XAF, 0> {
+  a.percent(1.5%, round = half_even)
+}

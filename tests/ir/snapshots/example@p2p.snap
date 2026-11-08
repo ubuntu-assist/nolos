@@ -3,7 +3,7 @@ source: crates/nolos-driver/tests/ir.rs
 ---
 module p2p
 rail p2p::Switch : rails::mojaloop::Mojaloop_FSPIOP_v1_1
-defer #2 (Hold<XAF, ι3>) committed=@p2p::p2p$d2$committed, aborted=@p2p::p2p$d2$aborted, timeout=@p2p::p2p$d2$timeout
+defer #2 (Hold<XAF, ι3>) committed=@p2p::p2p$d0$committed, aborted=@p2p::p2p$d0$aborted, timeout=@p2p::p2p$d0$timeout
 
 flow @p2p::p2p(%from: Wallet, %to: Msisdn, %amt: Amount<XAF, 0>, %key: IdemKey) -> Result<(), Insufficient> effects{journal,ledger,rail(p2p::Switch),reconcile} durable audit {
 bb0:
@@ -35,21 +35,21 @@ bb6:
   return %t0.1
 }
 
-arm @p2p::p2p$d2$committed(%hold: Hold<XAF, ι3>, %payload: Receipt<ι3>) -> () effects{journal,ledger} durable audit {
+arm @p2p::p2p$d0$committed(%hold: Hold<XAF, ι3>, %payload: Receipt<ι3>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit post, [%hold, %payload]
   ledger.post %hold, %payload
   return ()
 }
 
-arm @p2p::p2p$d2$aborted(%hold: Hold<XAF, ι3>, %payload: Abort<ι3>) -> () effects{journal,ledger} durable audit {
+arm @p2p::p2p$d0$aborted(%hold: Hold<XAF, ι3>, %payload: Abort<ι3>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit void, [%hold, %payload]
   ledger.void %hold, %payload
   return ()
 }
 
-arm @p2p::p2p$d2$timeout(%hold: Hold<XAF, ι3>) -> () effects{journal,ledger} durable audit {
+arm @p2p::p2p$d0$timeout(%hold: Hold<XAF, ι3>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit escalate, [%hold]
   escalate %hold

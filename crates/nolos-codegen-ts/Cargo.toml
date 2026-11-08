@@ -8,3 +8,7 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+nolos-ir = { version = "0.0.0", path = "../nolos-ir" }
+sha2 = "=0.10.9"

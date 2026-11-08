@@ -5,7 +5,7 @@ import { Amount, Journal, ManualClock } from "../src/index.js";
 import type { Hold, Ledger } from "../src/index.js";
 import { issueReceipt } from "../src/internal.js";
 import { DeferScheduler, EscalationQueue, migrate, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
-import type { Captured, Db, DeferArms, Status, StoredProbe } from "../src/postgres/index.js";
+import type { Db, DeferArms, Status, StoredProbe } from "../src/postgres/index.js";
 
 const xaf = (n: bigint) => Amount.of(n, "XAF");
 
@@ -28,15 +28,15 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
     const status = new FakeStatus();
     const runs: string[] = [];
     const arms: DeferArms = {
-      async committed(tx: Ledger, captured: readonly Captured[], payload) {
+      async committed(tx: Ledger, captured: readonly unknown[], payload) {
         runs.push("committed");
         await tx.post(captured[0] as Hold, payload as never);
       },
-      async aborted(tx: Ledger, captured: readonly Captured[]) {
+      async aborted(tx: Ledger, captured: readonly unknown[]) {
         runs.push("aborted");
         await tx.escalate(captured[0] as Hold);
       },
-      async timeout(tx: Ledger, captured: readonly Captured[]) {
+      async timeout(tx: Ledger, captured: readonly unknown[]) {
         runs.push("timeout");
         await tx.escalate(captured[0] as Hold);
       },
@@ -92,7 +92,7 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
 
     it("gives the arm what the defer captured", async () => {
       const { clock, db, status, hold, ledger, journal } = await setup();
-      let seen: readonly Captured[] = [];
+      let seen: readonly unknown[] = [];
       const probeArms: DeferArms = {
         committed: async (tx, captured, payload) => {
           seen = captured;

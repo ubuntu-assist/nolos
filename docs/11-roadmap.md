@@ -55,7 +55,10 @@ sensible diagnostics and a full module.
 - [x] Nolos IR + lowering + `.kir` + verifier (ADR-0033): N0701, N0703, N0607; rules 1, 2, 3,
       5, 6, 7, 9, 11, 12 run. Rules 4, 8 and 10 wait for M4, and rule 9's reconciliation-context
       part for M5, each with a tripwire test
-- [ ] TypeScript backend for flows, match, rail calls, defers
+- [x] TypeScript backend for flows, match, rail calls, defers (ADR-0036): `nolos build --target
+      ts`, structured control flow, exhaustive switches, write-ahead before every rail call,
+      defer arms for the scheduler, journal emits without `Pin`; golden files pass `tsc --strict`.
+      Not crash-safe until the M4 **Atomic segments** item
 - [ ] `@nolos/runtime` (TS): Money, in-memory ledger, Postgres ledger, scheduler, journal;
       write-ahead before rail requests; per-binding collection accounts (ADR-0023); flow
       invocations, `deposits` table, per-currency accounts, the `07` §2 schema (ADR-0025).
@@ -75,6 +78,9 @@ linearity box: its remaining codes are M4's (ADR-0033).
 
 - [ ] **Pending stays local (G1)**: N0111, N0112 (ADR-0023) and verifier rule 8, moved from M3
       (ADR-0033). First, before typestate: rule 8's tripwire is tied to this item
+- [ ] **Atomic segments**: each segment one ledger transaction across function frames, resume
+      from checkpoints; then remove `createRuntime`'s `allowNonDurable` and the `NOT CRASH-SAFE`
+      header (ADR-0036). A tripwire fails if this is ticked while the flag remains
 - [ ] **Typestate (G3)** for Hold: N0102 (orphan), N0103
 - [ ] **Idempotency (G5)**: N0401–N0403; retry/lookup protocols in codegen
 - [ ] Adapters: `Mojaloop_FSPIOP_v1_1`, `Aggregator_Generic`; loader checks N0902–N0906

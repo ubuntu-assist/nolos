@@ -17,8 +17,8 @@ export const issueReceipt = (holdId: string, reference: string, amount: Amount):
 export const issueAbort = (holdId: string, reason: Reason): Abort => new Abort(ISSUE, holdId, reason);
 
 /** A rail could not tell, for hold `holdId`. */
-export const issueHoldProbe = (holdId: string, binding: string): HoldProbe =>
-  new HoldProbe(ISSUE, holdId, binding);
+export const issueHoldProbe = (holdId: string, binding: string, key: string): HoldProbe =>
+  new HoldProbe(ISSUE, holdId, binding, key);
 
 /** An unknown plain outcome. */
 export const issueProbe = <T>(binding: string, key: string): Probe<T> => new Probe<T>(ISSUE, binding, key);

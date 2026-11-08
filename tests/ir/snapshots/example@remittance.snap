@@ -3,7 +3,7 @@ source: crates/nolos-driver/tests/ir.rs
 ---
 module remittance
 rail remittance::MTN_MoMo : rails::gsma::GsmaMM_v1_2
-defer #4 (Hold<XAF, ι7>) committed=@remittance::remit$d4$committed, aborted=@remittance::remit$d4$aborted, timeout=@remittance::remit$d4$timeout
+defer #4 (Hold<XAF, ι7>) committed=@remittance::remit$d0$committed, aborted=@remittance::remit$d0$aborted, timeout=@remittance::remit$d0$timeout
 
 flow @remittance::remit(%s: Sender, %r: Msisdn, %usd: Amount<USD, 2>, %key: IdemKey) -> Result<(), Reason> effects{journal,ledger,rail(remittance::MTN_MoMo),reconcile} durable audit {
 bb0:
@@ -64,21 +64,21 @@ bb10:
   return %t0.3
 }
 
-arm @remittance::remit$d4$committed(%out: Hold<XAF, ι7>, %payload: Receipt<ι7>) -> () effects{journal,ledger} durable audit {
+arm @remittance::remit$d0$committed(%out: Hold<XAF, ι7>, %payload: Receipt<ι7>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit post, [%out, %payload]
   ledger.post %out, %payload
   return ()
 }
 
-arm @remittance::remit$d4$aborted(%out: Hold<XAF, ι7>, %payload: Abort<ι7>) -> () effects{journal,ledger} durable audit {
+arm @remittance::remit$d0$aborted(%out: Hold<XAF, ι7>, %payload: Abort<ι7>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit void, [%out, %payload]
   ledger.void %out, %payload
   return ()
 }
 
-arm @remittance::remit$d4$timeout(%out: Hold<XAF, ι7>) -> () effects{journal,ledger} durable audit {
+arm @remittance::remit$d0$timeout(%out: Hold<XAF, ι7>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit escalate, [%out]
   escalate %out

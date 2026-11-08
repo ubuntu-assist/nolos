@@ -3,7 +3,7 @@ source: crates/nolos-driver/tests/ir.rs
 ---
 module merchant_pay
 rail merchant_pay::MTN_MoMo : rails::gsma::GsmaMM_v1_2
-defer #1 (Merchant, Amount<XAF, 0>, Collection<MTN_MoMo, XAF, ι2>) committed=@merchant_pay::pay$d1$committed, aborted=@merchant_pay::pay$d1$aborted, timeout=@merchant_pay::pay$d1$timeout
+defer #1 (Merchant, Amount<XAF, 0>, Collection<MTN_MoMo, XAF, ι2>) committed=@merchant_pay::pay$d0$committed, aborted=@merchant_pay::pay$d0$aborted, timeout=@merchant_pay::pay$d0$timeout
 
 flow @merchant_pay::pay(%c: Customer, %m: Merchant, %amt: Amount<XAF, 0>, %key: IdemKey) -> () within 4s effects{journal,ledger,notify,rail(merchant_pay::MTN_MoMo),reconcile} durable audit {
 bb0:
@@ -50,7 +50,7 @@ bb0:
   return ()
 }
 
-arm @merchant_pay::pay$d1$committed(%m: Merchant, %amt: Amount<XAF, 0>, %hold: Collection<MTN_MoMo, XAF, ι2>, %payload: Receipt<ι2>) -> () effects{journal,ledger} durable audit {
+arm @merchant_pay::pay$d0$committed(%m: Merchant, %amt: Amount<XAF, 0>, %hold: Collection<MTN_MoMo, XAF, ι2>, %payload: Receipt<ι2>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit post, [%hold, %payload]
   %t19: Money<XAF, 0> = ledger.post %hold, %payload
@@ -58,14 +58,14 @@ bb0:
   return ()
 }
 
-arm @merchant_pay::pay$d1$aborted(%m: Merchant, %amt: Amount<XAF, 0>, %hold: Collection<MTN_MoMo, XAF, ι2>, %payload: Abort<ι2>) -> () effects{journal,ledger} durable audit {
+arm @merchant_pay::pay$d0$aborted(%m: Merchant, %amt: Amount<XAF, 0>, %hold: Collection<MTN_MoMo, XAF, ι2>, %payload: Abort<ι2>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit void, [%hold, %payload]
   ledger.void %hold, %payload
   return ()
 }
 
-arm @merchant_pay::pay$d1$timeout(%m: Merchant, %amt: Amount<XAF, 0>, %hold: Collection<MTN_MoMo, XAF, ι2>) -> () effects{journal,ledger} durable audit {
+arm @merchant_pay::pay$d0$timeout(%m: Merchant, %amt: Amount<XAF, 0>, %hold: Collection<MTN_MoMo, XAF, ι2>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit escalate, [%hold]
   escalate %hold

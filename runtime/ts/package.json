@@ -28,7 +28,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.codegen.json",
     "lint": "node scripts/no-floats.mjs",
     "test": "npm run typecheck && npm run lint && vitest run"
   },

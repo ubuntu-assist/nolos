@@ -97,7 +97,7 @@ fn other_commands_are_not_implemented_with_exit_2() {
             "build",
             "examples/p2p.nolos",
             "--target",
-            "ts",
+            "kotlin",
             "--out",
             "out",
         ],
@@ -115,6 +115,27 @@ fn other_commands_are_not_implemented_with_exit_2() {
         assert_eq!(out.status.code(), Some(2), "nolos {args:?}");
         assert!(stderr(&out).contains("not implemented"), "nolos {args:?}");
     }
+}
+
+/// `nolos build --target ts` writes the module, the barrel and the manifest (ADR-0036).
+#[test]
+fn build_writes_typescript() {
+    let out = std::env::temp_dir().join(format!("nolos-build-{}", std::process::id()));
+    let dir = out.to_string_lossy().into_owned();
+    let run = nolos(&[
+        "build",
+        "examples/p2p.nolos",
+        "--target",
+        "ts",
+        "--out",
+        &dir,
+    ]);
+    assert_eq!(run.status.code(), Some(0), "{}", stderr(&run));
+    let code = std::fs::read_to_string(out.join("p2p.ts")).unwrap();
+    assert!(code.contains("NOT CRASH-SAFE"), "{code}");
+    assert!(code.contains("export async function p2p("), "{code}");
+    assert!(out.join("index.ts").exists() && out.join("nolos.manifest.json").exists());
+    std::fs::remove_dir_all(&out).unwrap();
 }
 
 /// `nolos ir` prints the verified `.kir` of a file.

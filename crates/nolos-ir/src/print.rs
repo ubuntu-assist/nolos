@@ -172,7 +172,12 @@ pub fn print(m: &Module) -> String {
     for e in &m.externs {
         let params = list(e.params.iter().map(ToString::to_string));
         let durable = if e.durable { " durable" } else { "" };
-        let _ = writeln!(out, "extern @{}({params}) -> {}{durable}", e.name, e.ret);
+        let tariff = if e.tariff { "tariff " } else { "" };
+        let _ = writeln!(
+            out,
+            "extern {tariff}@{}({params}) -> {}{durable}",
+            e.name, e.ret
+        );
     }
     for d in &m.defers {
         let captured = list(d.captured.iter().map(ToString::to_string));

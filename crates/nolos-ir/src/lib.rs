@@ -84,6 +84,8 @@ pub struct Extern {
     pub ret: Ty,
     /// Whether it is durable, so that a call to it names a frame.
     pub durable: bool,
+    /// Whether it is a tariff, which has no IR until M5, rather than another module's function.
+    pub tariff: bool,
 }
 
 /// A `defer reconcile`: what it captures and its three arms. An arm takes the captures, then
@@ -473,12 +475,14 @@ impl Module {
             if functions.iter().any(|f| f.name == *name) {
                 continue;
             }
+            let tariff = self.externs.iter().any(|e| e.name == *name && e.tariff);
             if let Some((params, ret, durable)) = self.signature(name) {
                 externs.push(Extern {
                     name: name.clone(),
                     params,
                     ret,
                     durable,
+                    tariff,
                 });
             }
         }

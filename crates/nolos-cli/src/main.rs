@@ -107,7 +107,7 @@ fn main() -> ExitCode {
 
     let code = match cli.command {
         Command::Check { paths } => check(&paths),
-        Command::Build { .. } => not_implemented("build"),
+        Command::Build { paths, target, out } => build(&paths, target, &out),
         Command::Test { .. } => not_implemented("test"),
         Command::Fmt { .. } => not_implemented("fmt"),
         Command::Explain { code } => explain(&code),
@@ -243,6 +243,124 @@ fn ir(file: &Path) -> u8 {
             EXIT_ICE
         }
     }
+}
+
+/// Writes the TypeScript of each file to `out` (ADR-0036). Kotlin and Go arrive with M6 and M7.
+fn build(paths: &[PathBuf], target: Target, out: &Path) -> u8 {
+    if !matches!(target, Target::Ts) {
+        return not_implemented("build for this target");
+    }
+    let currencies = CurrencyTable::iso();
+    let mut modules: Vec<(String, String)> = Vec::new();
+    let mut ir: Option<nolos_ir::Module> = None;
+    for file in collect_sources(paths) {
+        let Ok(canonical) = file.canonicalize() else {
+            eprintln!("error: cannot read `{}`: no such file", file.display());
+            return EXIT_ERRORS;
+        };
+        let package = match discover(&file) {
+            Ok(package) => package,
+            Err(e) => {
+                eprintln!(
+                    "error: cannot read the package of `{}`: {e}",
+                    file.display()
+                );
+                return EXIT_ERRORS;
+            }
+        };
+        let alone: Vec<(String, PathBuf)> = package
+            .modules
+            .iter()
+            .filter(|(_, f)| f.canonicalize().ok().as_ref() == Some(&canonical))
+            .cloned()
+            .collect();
+        let Some((path, _)) = alone.first().cloned() else {
+            eprintln!("error: `{}` is not a module", file.display());
+            return EXIT_ERRORS;
+        };
+        let mut result = lowered(&package.modules, &canonical, &currencies);
+        if matches!(result, Ok(None)) {
+            result = lowered(&alone, &canonical, &currencies);
+        }
+        match result {
+            Ok(Some(module)) => {
+                ir = Some(module);
+                modules.push((path, file.display().to_string()));
+            }
+            Ok(None) => return EXIT_ERRORS,
+            Err(Failure::Read(message)) => {
+                eprintln!("error: {message}");
+                return EXIT_ERRORS;
+            }
+            Err(Failure::Ice(ice)) => {
+                eprintln!("{ice}");
+                return EXIT_ICE;
+            }
+        }
+    }
+    let Some(ir) = ir else {
+        eprintln!("error: nothing to build");
+        return EXIT_ERRORS;
+    };
+    let files = match nolos_codegen_ts::package(&ir, &modules, env!("CARGO_PKG_VERSION")) {
+        Ok(files) => files,
+        Err(e) => {
+            eprintln!("internal compiler error: TypeScript backend: {e}");
+            return EXIT_ICE;
+        }
+    };
+    for f in files {
+        let path = out.join(&f.path);
+        let written = path
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| fs::write(&path, &f.text));
+        if let Err(e) = written {
+            eprintln!("error: cannot write `{}`: {e}", path.display());
+            return EXIT_ERRORS;
+        }
+    }
+    EXIT_OK
+}
+
+/// The verified IR of a package, or `None` after printing the errors of `file`.
+fn lowered(
+    modules: &[(String, PathBuf)],
+    file: &Path,
+    currencies: &CurrencyTable,
+) -> Result<Option<nolos_ir::Module>, Failure> {
+    let mut sources = SourceMap::new();
+    let mut inputs = Vec::new();
+    let mut shown = Vec::new();
+    for (name, source) in modules {
+        let text = fs::read_to_string(source)
+            .map_err(|e| format!("cannot read `{}`: {e}", source.display()))?;
+        let id = sources
+            .add(source.display().to_string(), text)
+            .map_err(|e| format!("cannot read `{}`: {e}", source.display()))?;
+        if source.canonicalize().ok().as_deref() == Some(file) {
+            shown.push(id);
+        }
+        inputs.push(SourceModule {
+            path: name.clone(),
+            file: id,
+        });
+    }
+    let checked = nolos_driver::check(&sources, &inputs, None, currencies).map_err(Failure::Ice)?;
+    if checked.diagnostics.iter().any(|d| d.is_error()) {
+        for d in &checked.diagnostics {
+            if shown.contains(&d.primary.span.file) && d.is_error() {
+                match d.render(&sources) {
+                    Ok(text) => eprint!("{text}"),
+                    Err(e) => eprintln!("error: {e}"),
+                }
+            }
+        }
+        return Ok(None);
+    }
+    nolos_driver::lower_ir(&checked, currencies)
+        .map(Some)
+        .map_err(Failure::Ice)
 }
 
 /// The `.kir` of module `path`, or `None` after printing the errors of `file`, if any.

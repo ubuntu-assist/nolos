@@ -1,0 +1,36 @@
+// A durable fn and its frame, a status request, an FX quote, a split, and an SMS.
+import rails::mojaloop
+import fx
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn send(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => match p.status() {
+      Committed(r) => hold.post(r)
+      Aborted(why) => hold.void(why)
+      Unknown(q) => escalate(hold, q)
+    }
+  }
+}
+
+flow pay(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 2m)?
+  send(hold, to, key)
+  sms(to, "sent {amt}")
+  Ok(())
+}
+
+fn rate(usd: Amount<USD, 2>) -> Bool {
+  match fx::quote(USD, XAF, valid = 60s, max = usd) {
+    Ok(q) => true
+    Err(why) => false
+  }
+}
+
+fn share(m: Money<XAF, 0>, a: Wallet, b: Wallet) {
+  let (first, rest) = split(m, [100 XAF])
+  a.credit(first)
+  b.credit(rest)
+}

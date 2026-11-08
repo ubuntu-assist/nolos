@@ -1,0 +1,5 @@
+{
+  "//": "The golden TypeScript of tests/codegen/ts/out is ES modules, as nolos build writes them (ADR-0036).",
+  "type": "module",
+  "private": true
+}

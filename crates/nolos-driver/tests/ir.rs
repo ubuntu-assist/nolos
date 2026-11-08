@@ -408,11 +408,13 @@ fn spans_do_not_reach_the_text() {
 
 fn roadmap_ticks(marker: &str) -> bool {
     let roadmap = fs::read_to_string(root().join("docs/11-roadmap.md")).unwrap();
+    // The item itself, a checkbox line, not a line that only mentions it.
     let line = roadmap
         .lines()
-        .find(|l| l.contains(marker))
+        .map(str::trim_start)
+        .find(|l| (l.starts_with("- [ ]") || l.starts_with("- [x]")) && l.contains(marker))
         .unwrap_or_else(|| panic!("the roadmap has no item `{marker}`"));
-    line.trim_start().starts_with("- [x]")
+    line.starts_with("- [x]")
 }
 
 /// Fails when the roadmap item rule `rule` waits for is ticked while the rule is still deferred.

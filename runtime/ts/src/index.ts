@@ -2,6 +2,8 @@
 export { Amount, defaultScale, formatMinor, LOCALES, MAX_SCALE, maxRenderedLength } from "./amount.js";
 export type { Locale } from "./amount.js";
 export { ManualClock, systemClock } from "./clock.js";
+export { InMemoryDefers } from "./defers.js";
+export type { DeferRecord } from "./defers.js";
 export type { Clock } from "./clock.js";
 export { CURRENCY_SCALES } from "./currencies.js";
 export { Decimal, Percent } from "./decimal.js";
@@ -29,6 +31,25 @@ export {
 } from "./outcome.js";
 export type { Aborted, Committed, Err, None, Ok, Option, Outcome, Result, Some, Unknown } from "./outcome.js";
 export { Pin } from "./pin.js";
+export { journalValue } from "./journal-value.js";
+export { CheckpointLog, createRuntime, requestHash, storedProbe } from "./runtime.js";
+export type {
+  CapturedValue,
+  CheckpointRecord,
+  Checkpoints,
+  DeferArm,
+  DeferArms,
+  Defers,
+  FxSource,
+  JournalSink,
+  Notifier,
+  RailClient,
+  Runtime,
+  RuntimeOptions,
+  StoredProbe,
+} from "./runtime.js";
+export { equal, holdNumber, idemDerive, idemFrom, idemKey, idemNew, mapAsync, msisdn, show } from "./values.js";
+export type { Agent, Customer, IdemKey, Merchant, MerchantCode, Millis, Msisdn, Sender } from "./values.js";
 export { Quote } from "./quote.js";
 export { divide } from "./rounding.js";
 export type { Rounding } from "./rounding.js";
