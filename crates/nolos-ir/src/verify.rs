@@ -2,20 +2,21 @@
 //! stage can break one. A failure is an internal compiler error: `nolos-check` should have
 //! rejected the program first.
 //!
-//! Rules 1, 2, 3, 5, 6, 7, 11 and 12 run here, with rule 2's instructions in
+//! Rules 1, 2, 3, 5, 6, 7, 9, 11 and 12 run here, with rule 2's instructions in
 //! [`crate::inst_types`]. [`DEFERRED`] lists the others, each with the
 //! roadmap item it waits for (ADR-0033 decision 16).
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
-use crate::finish::{callee, linear_only, liveness, value_list};
+use crate::finish::{callee, linear_only, liveness, own_effects, reached, value_list};
 use crate::*;
 
-/// A rule not checked yet, and the text of the roadmap item it waits for. A test fails once
-/// that item is ticked while the rule is still listed here.
+/// A rule, or part of one, not checked yet, and the text of the roadmap item it waits for. A
+/// test fails once that item is ticked while the rule is still listed here. Rule 9 checks
+/// effect sets and `until` now; only its reconciliation-context restrictions (N0603) wait.
 pub const DEFERRED: &[(u32, &str)] = &[
     (4, "**Typestate (G3)**"),
-    (8, "**Linearity (G1)**"),
+    (8, "**Pending stays local (G1)**"),
     (9, "Effects + budgets (G4)"),
     (10, "**Idempotency (G5)**"),
 ];
@@ -544,6 +545,35 @@ impl V<'_> {
         }
     }
 
+    /// Rule 9: a function's effects include those of its instructions, its callees and its
+    /// defer arms, and every defer has a finite `until`. Which effects an arm may have waits for
+    /// N0603 (M5).
+    fn effects(&mut self, order: &[usize]) {
+        let mut needed = own_effects(self.f);
+        for name in reached(self.m, self.f) {
+            if let Some(g) = self.m.functions.iter().find(|g| g.name == name) {
+                needed.extend(g.effects.iter().cloned());
+            }
+        }
+        let missing: Vec<String> = needed.difference(&self.f.effects).cloned().collect();
+        for e in missing {
+            self.err(
+                9,
+                format!("uses the effect `{e}`, which it does not declare"),
+            );
+        }
+        for &b in order {
+            let unbounded = self.f.blocks[b]
+                .insts
+                .iter()
+                .filter(|i| i.op == Op::DeferSchedule && i.get("until").is_none())
+                .count();
+            for _ in 0..unbounded {
+                self.err(9, format!("a defer in bb{b} has no `until`"));
+            }
+        }
+    }
+
     /// Rule 12: an audited function journals every audited operation next to it, and no entry
     /// contains a `Pin`.
     fn audit(&mut self, order: &[usize]) {
@@ -611,6 +641,7 @@ pub fn verify(m: &Module) -> Result<(), Vec<String>> {
             }
             v.linearity();
             v.outcomes_and_lists(&order);
+            v.effects(&order);
             v.durability(&order);
             v.audit(&order);
         }

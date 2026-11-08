@@ -133,11 +133,18 @@ fn the_verifier_rejects_what_each_rule_forbids() {
         let text = fs::read_to_string(&file).unwrap();
         let module = nolos_ir::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
         let wanted = text.lines().find_map(|l| l.strip_prefix("; expect: "));
-        match (wanted, verify(&module)) {
+        // Through the driver: a broken rule is an internal compiler error, not a diagnostic.
+        match (wanted, nolos_driver::verify_ir(&module)) {
             (None, Ok(())) => {}
-            (None, Err(e)) => panic!("{name} should be valid:\n{}", e.join("\n")),
+            (None, Err(e)) => panic!("{name} should be valid:\n{e}"),
             (Some(rule), Ok(())) => panic!("{name} should break {rule}"),
-            (Some(rule), Err(e)) => {
+            (Some(rule), Err(ice)) => {
+                let shown = ice.to_string();
+                assert!(shown.starts_with("internal compiler error: "), "{shown}");
+                let e: Vec<&str> = shown
+                    .trim_start_matches("internal compiler error: ")
+                    .lines()
+                    .collect();
                 let prefix = format!("{rule}:");
                 assert!(
                     e.iter().any(|x| x.starts_with(&prefix)),
@@ -148,7 +155,7 @@ fn the_verifier_rejects_what_each_rule_forbids() {
             }
         }
     }
-    for rule in [1, 2, 3, 5, 6, 7, 11, 12] {
+    for rule in [1, 2, 3, 5, 6, 7, 9, 11, 12] {
         assert!(covered.contains(&rule), "no test breaks rule {rule}");
     }
 }
@@ -311,16 +318,24 @@ fn pending_rules_have_breaking_modules() {
         let name = stem(&file);
         let text = fs::read_to_string(&file).unwrap();
         let module = nolos_ir::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let rule: u32 = text
+        // `; expect: rule 9 (reconcile)` names a deferred part of a rule.
+        let label = text
             .lines()
-            .find_map(|l| l.strip_prefix("; expect: rule "))
-            .and_then(|r| r.trim().parse().ok())
-            .unwrap_or_else(|| panic!("{name} names no rule"));
+            .find_map(|l| l.strip_prefix("; expect: "))
+            .unwrap_or_else(|| panic!("{name} names no rule"))
+            .trim()
+            .to_owned();
+        let rule: u32 = label
+            .trim_start_matches("rule ")
+            .split(' ')
+            .next()
+            .and_then(|r| r.parse().ok())
+            .unwrap_or_else(|| panic!("{name}: bad rule `{label}`"));
         let reported = verify(&module)
             .err()
             .unwrap_or_default()
             .iter()
-            .any(|e| e.starts_with(&format!("rule {rule}:")));
+            .any(|e| e.starts_with(&format!("{label}:")));
         let deferred = DEFERRED.iter().any(|(r, _)| *r == rule);
         assert_eq!(
             reported,

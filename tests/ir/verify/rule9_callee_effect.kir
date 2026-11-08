@@ -1,0 +1,15 @@
+; expect: rule 9
+; A function's effects include its callees'.
+module t
+
+fn @t::g(%w: Wallet, %m: Money<XAF, 0>) -> () effects{ledger} {
+bb0:
+  ledger.credit %w, %m
+  return ()
+}
+
+fn @t::f(%w: Wallet, %m: Money<XAF, 0>) -> () effects{} {
+bb0:
+  call @t::g(%w, %m)
+  return ()
+}

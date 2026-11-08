@@ -49,11 +49,12 @@ sensible diagnostics and a full module.
 - [x] Dataflow framework in `nolos-check`, over move paths (ADR-0029)
 - [ ] **Linearity (G1)**: N0101, N0102 (incl. early exit from loops over holds), N0104, N0105
       (from `Local::shadows`, ADR-0026), N0106, N0111, N0112 (ADR-0023). *Done (ADR-0030):*
-      N0101, N0102, N0104, N0105, N0106; remaining: N0111, N0112
+      N0101, N0102, N0104, N0105, N0106. N0111 and N0112 moved to M4's first item (ADR-0033),
+      and the M3 gate does not depend on this box
 - [x] **Exhaustiveness (G2)**: N0201–N0208 (ADR-0032)
-- [x] Nolos IR + lowering + `.kir` + verifier (ADR-0033): N0701, N0703; rules 1, 2, 3, 5, 6, 7,
-      11, 12 run. Rule 8 waits for the linearity item above, rules 4 and 10 for M4 and rule 9 for
-      M5, each with a tripwire test
+- [x] Nolos IR + lowering + `.kir` + verifier (ADR-0033): N0701, N0703, N0607; rules 1, 2, 3,
+      5, 6, 7, 9, 11, 12 run. Rules 4, 8 and 10 wait for M4, and rule 9's reconciliation-context
+      part for M5, each with a tripwire test
 - [ ] TypeScript backend for flows, match, rail calls, defers
 - [ ] `@nolos/runtime` (TS): Money, in-memory ledger, Postgres ledger, scheduler, journal;
       write-ahead before rail requests; per-binding collection accounts (ADR-0023); flow
@@ -61,10 +62,13 @@ sensible diagnostics and a full module.
 - [ ] Adapters: `GsmaMM_v1_2` (`InternalLedger` removed by ADR-0024: internal transfers are `capture` + `credit`)
 
 **Accept:** `nolos build examples/p2p.nolos --target ts` produces code passing `tsc --strict`;
-bug-corpus items 1, 3, 5, 6, 9 rejected with the right codes.
+bug-corpus items 1, 3, 5, 6, 9 rejected with the right codes. The gate does not depend on the
+linearity box: its remaining codes are M4's (ADR-0033).
 
 ## M4 — Typestate + idempotency + simulator (≈6 weeks)
 
+- [ ] **Pending stays local (G1)**: N0111, N0112 (ADR-0023) and verifier rule 8, moved from M3
+      (ADR-0033). First, before typestate: rule 8's tripwire is tied to this item
 - [ ] **Typestate (G3)** for Hold: N0102 (orphan), N0103
 - [ ] **Idempotency (G5)**: N0401–N0403; retry/lookup protocols in codegen
 - [ ] Adapters: `Mojaloop_FSPIOP_v1_1`, `Aggregator_Generic`; loader checks N0902–N0906

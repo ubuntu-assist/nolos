@@ -1657,6 +1657,14 @@ last point and decision 6's "no checkpoint" where they differ:
     `split` accepts), and a tuple field is read as `field=0`, an integer.
 22. **A deferred rule has a breaking module in `tests/ir/pending/`.** While the rule is deferred,
     the verifier must accept it; once the rule is implemented, it must reject it.
+23. **N0111, N0112 and verifier rule 8 move to M4**, as its first item, before typestate. The
+    M3 gate does not depend on the linearity box, and rule 8's tripwire is tied to the new item.
+24. **Rule 9 runs now, except its reconciliation-context part.** Lowering computes effect sets, so
+    the verifier recomputes them: a function's set must include its instructions', its callees'
+    and its arms'. A finite `until` is guaranteed by N0206. Which effects an arm may have waits
+    for N0603 at M5.
+25. **The verifier runs after lowering in every build.** Backends consume only verified IR
+    (CLAUDE.md rule 7). Running it in debug builds only applies to optimization passes (`05` §6).
 
 ## Open questions
 

@@ -1,0 +1,14 @@
+; expect: rule 9 (reconcile)
+; A defer arm may not reserve (N0603, `03` §7.1). Effect sets are checked; this part waits for M5.
+module t
+
+arm @t::a(%w: Wallet, %amt: Amount<XAF, 0>) -> () effects{ledger} durable {
+bb0:
+  %r: Result<Hold<XAF, ι0>, Insufficient> = ledger.reserve %w, %amt, expires=1m
+  switch.result %r, ok: bb1, err: bb2
+bb1(%h: Hold<XAF, ι0>):
+  escalate %h
+  return ()
+bb2(%e: Insufficient):
+  return ()
+}

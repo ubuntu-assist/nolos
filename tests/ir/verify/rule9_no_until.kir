@@ -1,0 +1,28 @@
+; expect: rule 9
+; Every defer has a finite `until` (N0206 makes one in the source).
+module t
+defer #0 (Hold<XAF, ι0>) committed=@t::c, aborted=@t::a, timeout=@t::o
+
+fn @t::f(%h: Hold<XAF, ι0>, %p: Probe<ι0>) -> () effects{reconcile} {
+bb0:
+  defer.schedule #0, probe=%p, every=30s, captured=[%h]
+  return ()
+}
+
+arm @t::c(%h: Hold<XAF, ι0>, %r: Receipt<ι0>) -> () effects{ledger} durable {
+bb0:
+  ledger.post %h, %r
+  return ()
+}
+
+arm @t::a(%h: Hold<XAF, ι0>, %r: Abort<ι0>) -> () effects{ledger} durable {
+bb0:
+  ledger.void %h, %r
+  return ()
+}
+
+arm @t::o(%h: Hold<XAF, ι0>) -> () effects{ledger} durable {
+bb0:
+  escalate %h
+  return ()
+}

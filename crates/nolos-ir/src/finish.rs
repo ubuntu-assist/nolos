@@ -181,7 +181,7 @@ fn frames(m: &mut Module) {
     m.functions = functions;
 }
 
-fn own_effects(f: &Function) -> BTreeSet<String> {
+pub(crate) fn own_effects(f: &Function) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for inst in f.blocks.iter().flat_map(|b| &b.insts) {
         match inst.op.effect() {
@@ -211,7 +211,7 @@ fn own_effects(f: &Function) -> BTreeSet<String> {
 }
 
 /// The functions `f` reaches directly: calls, closures, function values and defer arms.
-fn reached(m: &Module, f: &Function) -> Vec<String> {
+pub(crate) fn reached(m: &Module, f: &Function) -> Vec<String> {
     fn walk(item: &Item, out: &mut Vec<String>) {
         match item {
             Item::Fun(n) => out.push(n.clone()),

@@ -3,6 +3,10 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- Verifier rule 9 runs, apart from its reconciliation-context part (M5). N0111, N0112 and rule 8
+  move to M4's first item, and the M3 gate no longer depends on the linearity box (ADR-0033
+  decisions 23 to 25). Each rule's breaking `.kir` is checked through the driver, as an internal
+  compiler error.
 - IR follow-ups (ADR-0033 decisions 18 to 22): `fx.quote` ends the segment unless the FX adapter
   declares its rate local. A request inside a lambda, and a durable function used as a value, is
   the new user error N0607. Linearity no longer reports a false N0102 when a `match` tests the
