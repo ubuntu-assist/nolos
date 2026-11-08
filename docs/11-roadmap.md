@@ -75,12 +75,12 @@ sensible diagnostics and a full module.
       every uncertain answer `Unknown`; `p.status()` by `lookup` under the key). `InternalLedger`
       stays removed (ADR-0024: internal transfers are `capture` + `credit`)
 
-- [ ] **Accept:** `nolos build examples/p2p.nolos --target ts` produces code passing `tsc --strict`;
+- [x] **Accept:** `nolos build examples/p2p.nolos --target ts` produces code passing `tsc --strict`;
       bug-corpus items 1, 3, 5, 6, 9 rejected with the right codes. The gate does not depend on
       the linearity box: its remaining codes are M4's (ADR-0033). *Evidence:* the CI job
       `examples → nolos build → tsc --strict` (`scripts/tsc-examples.sh`, every example but
-      `offline.nolos`), and `tests/corpus/` (`crates/nolos-driver/tests/corpus.rs`). Ticking this
-      line does not complete M3: the runtime item above stays open
+      `offline.nolos`), and `tests/corpus/` (`crates/nolos-driver/tests/corpus.rs`), green in CI
+      on 72501f1. Ticking this line does not complete M3: the runtime item above stays open
 
 ## M4 — Typestate + idempotency + simulator (≈6 weeks)
 

@@ -11,6 +11,8 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
   with exactly its expected codes and snapshotted. The ledger conformance suite asserts
   wall-clock transaction order only on ledgers that run one transaction at a time, and checks
   on every ledger, real Postgres included, that a call outside a transaction never joins it.
+  With both green in CI, the roadmap's M3 acceptance line is ticked; M3 itself stays open for
+  the runtime's flow invocations.
 - M3, rail adapters (ADR-0037): `nolos-rails` loads `*.rail.nolos` files with their own lexer
   and parser (`02` §7.2) and checks them: N0902–N0906, and the new N0911 (a `map_state` wildcard
   that is not `Unknown`), N0912 (no `status` or `reference` mapping), N0913 (a malformed file,
