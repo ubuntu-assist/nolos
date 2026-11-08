@@ -1,0 +1,14 @@
+---
+source: crates/nolos-driver/tests/corpus.rs
+---
+error[N0204]: reconcile block must have arms Committed, Aborted, Timeout
+   --> tests/corpus/09_reconcile_gives_up.nolos:13:19
+   |  
+13 |       Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+   | /-------------------^
+14 | |       Committed(r) => hold.post(r)
+15 | |       Aborted(why) => hold.void(why)
+16 | |     }
+   | \-----^ needs exactly these three arms
+   |  
+   = help: each result must be handled once, and `Timeout` is what happens if `until` passes with no answer

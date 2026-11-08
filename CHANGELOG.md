@@ -3,6 +3,14 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3 gate work: `nolos build` lowers the given modules of one package together (before, only
+  the last file's IR reached the backend), checks the package's `nolos.toml` (N0907, N0908) as
+  `check` does, and refuses files from two packages. A CI job runs the real `nolos build --target
+  ts` on every example but `offline.nolos` and `tsc --strict --noEmit` on the output, next to the
+  golden-file check. `tests/corpus/` holds bug-corpus entries 1, 3, 5, 6 and 9, each rejected
+  with exactly its expected codes and snapshotted. The ledger conformance suite asserts
+  wall-clock transaction order only on ledgers that run one transaction at a time, and checks
+  on every ledger, real Postgres included, that a call outside a transaction never joins it.
 - M3, rail adapters (ADR-0037): `nolos-rails` loads `*.rail.nolos` files with their own lexer
   and parser (`02` §7.2) and checks them: N0902–N0906, and the new N0911 (a `map_state` wildcard
   that is not `Unknown`), N0912 (no `status` or `reference` mapping), N0913 (a malformed file,

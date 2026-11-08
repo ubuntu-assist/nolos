@@ -1,0 +1,8 @@
+// Corpus 5 — USD and XAF mixed in a remittance.
+// Incident: a remittance service added the sender's USD transfer fee to the XAF payout amount
+// as plain numbers. Recipients were credited 10 XAF too much or too little per transfer,
+// depending on the corridor, until reconciliation caught it weeks later.
+// Expected: N0301 (currencies never mix).
+fn payout_total(send: Amount<USD, 2>, payout: Amount<XAF, 0>, fee: Amount<USD, 2>) -> Amount<XAF, 0> {
+  payout + fee
+}

@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/corpus.rs
+---
+error[N0202]: `Unknown` must be handled explicitly, not by `_`
+   --> tests/corpus/01_timeout_refund.nolos:15:5
+   |
+15 |     failed => escalate(hold)
+   |     ^^^^^^ this also covers `Unknown`
+   |
+   = help: add an arm for `Unknown(_)`: an unknown result is neither a success nor a failure

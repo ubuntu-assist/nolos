@@ -1,0 +1,18 @@
+// Corpus 9 — a reconcile job that silently gives up.
+// Incident: a disbursement platform polled the switch for transfers in an unknown state, but
+// the poller stopped after its deadline without doing anything. The holds stayed reserved for
+// ever: neither paid out nor returned, and nobody was told.
+// Expected: N0204 (a reconcile block has arms Committed, Aborted and Timeout).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn disburse(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(why) => hold.void(why)
+    }
+  }
+}

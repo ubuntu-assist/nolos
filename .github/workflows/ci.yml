@@ -56,6 +56,26 @@ jobs:
       - name: build
         run: npm run build
 
+  # The M3 gate (docs/11-roadmap.md): the real `nolos build --target ts` on every example but
+  # offline.nolos (M8), then `tsc --strict --noEmit` on its output. The golden-file check stays
+  # in `npm test`.
+  examples-ts:
+    name: examples → nolos build → tsc --strict
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.19"
+          cache: npm
+          cache-dependency-path: runtime/ts/package-lock.json
+      - run: npm ci
+        working-directory: runtime/ts
+      - name: nolos build every M3 example, then tsc --strict --noEmit
+        run: ./scripts/tsc-examples.sh
+
   # A required gate (ADR-0035): the conformance suite against a real Postgres 16. The suite
   # fails instead of skipping when NOLOS_REQUIRE_PG is set and no database answers.
   runtime-ts-postgres:

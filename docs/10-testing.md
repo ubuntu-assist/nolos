@@ -24,7 +24,8 @@
 | Soundness (property) | `tests/soundness/` | `proptest` | Random well-typed programs × random faults → invariants hold |
 | Lexer/parser agreement (property) | `crates/nolos-parser/tests/newline_agreement.rs` | `proptest` | Random nested programs: the lexer's MSISDN rule and §3.2 agree on every line break (ADR-0020); `PROPTEST_CASES` scales the run |
 | Fuzz | `fuzz/` | `cargo-fuzz` | Lexer, parser, IR parser, verifier: no panics |
-| Bug corpus | `tests/corpus/` | `nolos check` | Real incident patterns must be rejected |
+| Bug corpus | `tests/corpus/`, `crates/nolos-driver/tests/corpus.rs` | `insta` | Real incident patterns must be rejected with exactly the codes on each file's `// Expected:` line; each file is checked as a package of one, and its diagnostics are snapshotted |
+| Examples to TypeScript | `scripts/tsc-examples.sh` (CI job `examples → nolos build → tsc --strict`) | `nolos build`, `tsc` | The real CLI builds every example but `offline.nolos` (M8) as one package, and `tsc --strict --noEmit` checks the output (the M3 gate) |
 
 ## 2. Bug corpus (validation of the product thesis)
 
@@ -42,6 +43,10 @@ expected code. Seed list:
 8. Confirmation screen too long for 182 chars (N0602)
 9. Reconcile job that silently gives up (N0204)
 10. Payroll split losing 1 XAF per employee to rounding (N0102 / N0110)
+
+Entries 1, 3, 5, 6 and 9 are in `tests/corpus/` (M3's gate), each with its incident and codes
+in `tests/corpus/README.md`. Entry 1 is rejected with N0202: Nolos voids a hold only with
+`Abort` evidence, so the closest port of the incident is a catch-all arm that hides `Unknown`.
 
 The corpus doubles as the evidence table for pitches.
 

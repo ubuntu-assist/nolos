@@ -1,0 +1,11 @@
+// Corpus 3 — fee computed but never credited.
+// Incident: a merchant settlement job split each payment into the merchant's share and the
+// platform fee. The fee was computed, logged and then forgotten: nothing ever credited the fee
+// account, and months of fees vanished from the books.
+// Expected: N0102 (the `Remainder` of the split is dropped).
+account fees: Account<XAF>
+
+fn settle(funds: Money<XAF, 0>, m: Merchant, share: Amount<XAF, 0>) {
+  let (to_merchant, fee) = split(funds, [share])
+  m.wallet.credit(to_merchant)
+}

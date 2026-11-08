@@ -166,6 +166,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nolos-rails"
+version = "0.0.0"
+dependencies = [
+ "nolos-diagnostics",
+ "nolos-span",
+]
+
+[[package]]
 name = "nolos-span"
 version = "0.0.0"
 
@@ -185,6 +193,7 @@ dependencies = [
  "nolos-currency",
  "nolos-diagnostics",
  "nolos-hir",
+ "nolos-rails",
  "nolos-span",
  "nolos-syntax",
  "nolos-types",

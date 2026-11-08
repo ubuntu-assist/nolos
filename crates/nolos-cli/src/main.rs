@@ -251,15 +251,17 @@ fn build(paths: &[PathBuf], target: Target, out: &Path) -> u8 {
         return not_implemented("build for this target");
     }
     let currencies = CurrencyTable::iso();
-    let mut modules: Vec<(String, String)> = Vec::new();
-    let mut ir: Option<nolos_ir::Module> = None;
+    // The requested files, as given and canonical, and the one package they belong to: one
+    // output directory holds one package's modules, `index.ts` and manifest.
+    let mut package: Option<PackageFiles> = None;
+    let mut wanted: Vec<(PathBuf, PathBuf)> = Vec::new();
     for file in collect_sources(paths) {
         let Ok(canonical) = file.canonicalize() else {
             eprintln!("error: cannot read `{}`: no such file", file.display());
             return EXIT_ERRORS;
         };
-        let package = match discover(&file) {
-            Ok(package) => package,
+        let found = match discover(&file) {
+            Ok(found) => found,
             Err(e) => {
                 eprintln!(
                     "error: cannot read the package of `{}`: {e}",
@@ -268,40 +270,76 @@ fn build(paths: &[PathBuf], target: Target, out: &Path) -> u8 {
                 return EXIT_ERRORS;
             }
         };
-        let alone: Vec<(String, PathBuf)> = package
+        if !found
             .modules
             .iter()
-            .filter(|(_, f)| f.canonicalize().ok().as_ref() == Some(&canonical))
-            .cloned()
-            .collect();
-        let Some((path, _)) = alone.first().cloned() else {
+            .any(|(_, f)| f.canonicalize().ok().as_ref() == Some(&canonical))
+        {
             eprintln!("error: `{}` is not a module", file.display());
             return EXIT_ERRORS;
-        };
-        let mut result = lowered(&package.modules, &canonical, &currencies);
-        if matches!(result, Ok(None)) {
-            result = lowered(&alone, &canonical, &currencies);
         }
-        match result {
-            Ok(Some(module)) => {
-                ir = Some(module);
-                modules.push((path, file.display().to_string()));
-            }
-            Ok(None) => return EXIT_ERRORS,
-            Err(Failure::Read(message)) => {
-                eprintln!("error: {message}");
+        match &package {
+            Some(p) if p.root != found.root => {
+                eprintln!(
+                    "error: `{}` is in another package than the files before it: build each \
+                     package into its own directory",
+                    file.display()
+                );
                 return EXIT_ERRORS;
             }
-            Err(Failure::Ice(ice)) => {
-                eprintln!("{ice}");
-                return EXIT_ICE;
-            }
+            Some(_) => {}
+            None => package = Some(found),
+        }
+        if !wanted.iter().any(|(_, c)| *c == canonical) {
+            wanted.push((file, canonical));
         }
     }
-    let Some(ir) = ir else {
+    let Some(package) = package else {
         eprintln!("error: nothing to build");
         return EXIT_ERRORS;
     };
+    let canonical: Vec<PathBuf> = wanted.iter().map(|(_, c)| c.clone()).collect();
+    let chosen: Vec<(String, PathBuf)> = package
+        .modules
+        .iter()
+        .filter(|(_, f)| f.canonicalize().is_ok_and(|c| canonical.contains(&c)))
+        .cloned()
+        .collect();
+    // The whole package first, with its `nolos.toml` (N0907, N0908, ADR-0026). If only
+    // modules that were not asked for fail, the requested ones are built on their own.
+    let mut result = lowered(
+        &package.modules,
+        package.config.as_deref(),
+        &canonical,
+        &currencies,
+    );
+    if matches!(result, Ok(Lowered::OthersFailed)) {
+        result = lowered(&chosen, None, &canonical, &currencies);
+    }
+    let ir = match result {
+        Ok(Lowered::Built(module)) => module,
+        Ok(Lowered::Failed | Lowered::OthersFailed) => return EXIT_ERRORS,
+        Err(Failure::Read(message)) => {
+            eprintln!("error: {message}");
+            return EXIT_ERRORS;
+        }
+        Err(Failure::Ice(ice)) => {
+            eprintln!("{ice}");
+            return EXIT_ICE;
+        }
+    };
+    // Module paths in package order, each named by the path it was given as.
+    let modules: Vec<(String, String)> = chosen
+        .iter()
+        .map(|(path, f)| {
+            let c = f.canonicalize().ok();
+            let given = wanted
+                .iter()
+                .find(|(_, w)| Some(w) == c.as_ref())
+                .map_or_else(|| f.display().to_string(), |(g, _)| g.display().to_string());
+            (path.clone(), given)
+        })
+        .collect();
     let files = match nolos_codegen_ts::package(&ir, &modules, env!("CARGO_PKG_VERSION")) {
         Ok(files) => files,
         Err(e) => {
@@ -323,12 +361,24 @@ fn build(paths: &[PathBuf], target: Target, out: &Path) -> u8 {
     EXIT_OK
 }
 
-/// The verified IR of a package, or `None` after printing the errors of `file`.
+/// What lowering a set of modules gave.
+enum Lowered {
+    /// Verified IR.
+    Built(nolos_ir::Module),
+    /// Errors in a requested file or in `nolos.toml`, printed.
+    Failed,
+    /// Errors only in modules nobody asked for; nothing printed.
+    OthersFailed,
+}
+
+/// Checks `modules` (with `config`, when given) and lowers them to verified IR. Errors are
+/// printed only for the `requested` files and the configuration.
 fn lowered(
     modules: &[(String, PathBuf)],
-    file: &Path,
+    config: Option<&Path>,
+    requested: &[PathBuf],
     currencies: &CurrencyTable,
-) -> Result<Option<nolos_ir::Module>, Failure> {
+) -> Result<Lowered, Failure> {
     let mut sources = SourceMap::new();
     let mut inputs = Vec::new();
     let mut shown = Vec::new();
@@ -338,7 +388,7 @@ fn lowered(
         let id = sources
             .add(source.display().to_string(), text)
             .map_err(|e| format!("cannot read `{}`: {e}", source.display()))?;
-        if source.canonicalize().ok().as_deref() == Some(file) {
+        if source.canonicalize().is_ok_and(|c| requested.contains(&c)) {
             shown.push(id);
         }
         inputs.push(SourceModule {
@@ -346,21 +396,52 @@ fn lowered(
             file: id,
         });
     }
-    let checked = nolos_driver::check(&sources, &inputs, None, currencies).map_err(Failure::Ice)?;
-    if checked.diagnostics.iter().any(|d| d.is_error()) {
-        for d in &checked.diagnostics {
-            if shown.contains(&d.primary.span.file) && d.is_error() {
-                match d.render(&sources) {
-                    Ok(text) => eprint!("{text}"),
-                    Err(e) => eprintln!("error: {e}"),
+    let print = |d: &nolos_diagnostics::Diagnostic, sources: &SourceMap| match d.render(sources) {
+        Ok(text) => eprint!("{text}"),
+        Err(e) => eprintln!("error: {e}"),
+    };
+    let config = match config {
+        Some(path) => {
+            let text = fs::read_to_string(path)
+                .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+            let id = sources
+                .add(path.display().to_string(), text.clone())
+                .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+            shown.push(id);
+            match Config::parse(id, &text) {
+                Ok(config) => Some(config),
+                // N0909: a broken configuration is never worked around.
+                Err(d) => {
+                    print(&d, &sources);
+                    return Ok(Lowered::Failed);
                 }
             }
         }
-        return Ok(None);
+        None => None,
+    };
+    let checked = nolos_driver::check(&sources, &inputs, config.as_ref(), currencies)
+        .map_err(Failure::Ice)?;
+    let errors: Vec<_> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .collect();
+    if errors.is_empty() {
+        return nolos_driver::lower_ir(&checked, currencies)
+            .map(Lowered::Built)
+            .map_err(Failure::Ice);
     }
-    nolos_driver::lower_ir(&checked, currencies)
-        .map(Some)
-        .map_err(Failure::Ice)
+    let ours: Vec<_> = errors
+        .iter()
+        .filter(|d| shown.contains(&d.primary.span.file))
+        .collect();
+    if ours.is_empty() {
+        return Ok(Lowered::OthersFailed);
+    }
+    for d in ours {
+        print(d, &sources);
+    }
+    Ok(Lowered::Failed)
 }
 
 /// The `.kir` of module `path`, or `None` after printing the errors of `file`, if any.

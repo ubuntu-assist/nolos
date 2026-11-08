@@ -1,0 +1,9 @@
+// Corpus 6 — float rounding on a 1.5% fee.
+// Incident: a wallet computed its 1.5% transfer fee in floating point and truncated the result.
+// On large volumes, fractions of a franc were lost or gained on every transfer, and the fee
+// account never matched the transaction log.
+// Expected: N0304 N0303 (no rounding mode where precision can be lost; a bare number is not money).
+fn fee(amt: Amount<XAF, 0>) -> Amount<XAF, 0> {
+  let pct = amt.percent(1.5%)
+  pct + 25
+}

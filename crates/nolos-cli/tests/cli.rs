@@ -138,6 +138,74 @@ fn build_writes_typescript() {
     std::fs::remove_dir_all(&out).unwrap();
 }
 
+/// A temporary output directory for one test.
+fn out_dir(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("nolos-{name}-{}", std::process::id()))
+}
+
+/// Several files of one package are built together: `tests.nolos` uses `cash_out`'s flow.
+#[test]
+fn build_lowers_several_files_together() {
+    let out = out_dir("build-several");
+    let dir = out.to_string_lossy().into_owned();
+    let run = nolos(&[
+        "build",
+        "examples/cash_out.nolos",
+        "examples/tests.nolos",
+        "--target",
+        "ts",
+        "--out",
+        &dir,
+    ]);
+    assert_eq!(run.status.code(), Some(0), "{}", stderr(&run));
+    for f in ["cash_out.ts", "tests.ts", "index.ts", "nolos.manifest.json"] {
+        assert!(out.join(f).exists(), "no {f}");
+    }
+    let index = std::fs::read_to_string(out.join("index.ts")).unwrap();
+    assert!(
+        index.contains("cash_out") && index.contains("tests"),
+        "{index}"
+    );
+    std::fs::remove_dir_all(&out).unwrap();
+}
+
+/// `nolos build` checks house accounts against `nolos.toml`, like `check` (ADR-0026).
+#[test]
+fn build_compares_accounts_with_nolos_toml() {
+    let out = out_dir("build-accounts");
+    let dir = out.to_string_lossy().into_owned();
+    let run = nolos(&[
+        "build",
+        "tests/check/fail/N0907_N0908_accounts",
+        "--target",
+        "ts",
+        "--out",
+        &dir,
+    ]);
+    assert_eq!(run.status.code(), Some(1), "{}", stderr(&run));
+    assert!(stderr(&run).contains("error[N0907]"), "{}", stderr(&run));
+    assert!(stderr(&run).contains("error[N0908]"), "{}", stderr(&run));
+    assert!(!out.exists(), "nothing is written when the build fails");
+}
+
+/// One output directory holds one package.
+#[test]
+fn build_refuses_files_of_two_packages() {
+    let out = out_dir("build-two");
+    let dir = out.to_string_lossy().into_owned();
+    let run = nolos(&[
+        "build",
+        "examples/p2p.nolos",
+        "tests/check/pass/package",
+        "--target",
+        "ts",
+        "--out",
+        &dir,
+    ]);
+    assert_eq!(run.status.code(), Some(1));
+    assert!(stderr(&run).contains("another package"), "{}", stderr(&run));
+}
+
 /// `nolos ir` prints the verified `.kir` of a file.
 #[test]
 fn ir_prints_a_file() {

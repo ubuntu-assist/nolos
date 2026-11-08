@@ -1,0 +1,18 @@
+// Corpus 1 — timeout treated as failure.
+// Incident: a cash-out service read every non-success answer from the MNO as a failure. A
+// gateway timeout during a busy hour was "not success", so the agent's float was refunded,
+// while the MNO had in fact committed the payout. The money left twice.
+// In Nolos a hold is only voided with `Abort` evidence, so the port keeps the original
+// catch-all: one arm for "everything that is not success", where a timeout hides.
+// Expected: N0202 (`Unknown` caught by a catch-all arm instead of being handled by name).
+import rails::gsma
+rail MTN : GsmaMM_v1_2 { idempotency = reject }
+
+fn cash_out(agent: Agent, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = agent.float.reserve(amt, expires = 10m)?
+  match MTN::credit(hold, to, key) {
+    Committed(r) => hold.post(r)
+    failed => escalate(hold)
+  }
+  Ok(())
+}

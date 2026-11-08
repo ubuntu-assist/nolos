@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/corpus.rs
+---
+error[N0304]: rounding mode required: `percent` can lose precision
+  --> tests/corpus/06_float_fee_rounding.nolos:7:13
+  |
+7 |   let pct = amt.percent(1.5%)
+  |             ^^^^^^^^^^^^^^^^^ no `round = …`
+  |
+  = help: add `round = up`, `down`, `half_up` or `half_even`: there is no implicit rounding (`01` §3.5)
+
+
+error[N0303]: a bare number is not money
+  --> tests/corpus/06_float_fee_rounding.nolos:8:9
+  |
+8 |   pct + 25
+  |         ^^ a number, not an amount
+  |
+  = help: write the currency: `… XAF` (`01` §3.1)

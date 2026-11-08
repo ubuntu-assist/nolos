@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/corpus.rs
+---
+error[N0102]: linear value `fee` of type `Remainder<XAF>` is dropped
+  --> tests/corpus/03_fee_never_credited.nolos:9:21
+  |
+9 |   let (to_merchant, fee) = split(funds, [share])
+  |                     ^^^ never used on this path
+  |
+  = help: `credit` it, add it to a part with `into_money()`, or `absorb_into` an account

@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/corpus.rs
+---
+error[N0301]: currency mismatch: XAF vs USD
+  --> tests/corpus/05_currency_mix.nolos:7:12
+  |
+7 |   payout + fee
+  |            ^^^ different currency here
+  |
+  = help: expected `Amount<XAF, 0>`, found `Amount<USD, 2>`; amounts of different currencies never mix: convert with `convert(m, quote, round = …)`
