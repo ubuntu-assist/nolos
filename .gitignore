@@ -8,7 +8,7 @@ fuzz/artifacts/
 fuzz/coverage/
 
 # Generated code (`nolos build --out out/`)
-out/
+/out/
 
 # Runtime libraries (runtime/ts, generated TS tests)
 node_modules/

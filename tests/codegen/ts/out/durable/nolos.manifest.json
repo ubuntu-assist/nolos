@@ -1,0 +1,7 @@
+{
+  "nolos": "0.0.0",
+  "crashSafe": false,
+  "modules": [
+    { "module": "durable", "file": "durable.ts", "source": "tests/codegen/ts/durable.nolos", "irHash": "f53c3eddcff8a56aee95fd71afcf575304f66de947bb6c64f046b3a9560d7c76" }
+  ]
+}
