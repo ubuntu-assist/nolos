@@ -14,6 +14,7 @@ la-arena = "0.3.1"
 nolos-currency = { version = "0.0.0", path = "../nolos-currency" }
 nolos-diagnostics = { version = "0.0.0", path = "../nolos-diagnostics" }
 nolos-hir = { version = "0.0.0", path = "../nolos-hir" }
+nolos-rails = { version = "0.0.0", path = "../nolos-rails" }
 nolos-span = { version = "0.0.0", path = "../nolos-span" }
 nolos-syntax = { version = "0.0.0", path = "../nolos-syntax" }
 nolos-types = { version = "0.0.0", path = "../nolos-types" }

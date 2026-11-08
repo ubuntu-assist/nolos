@@ -11,4 +11,5 @@ workspace = true
 
 [dependencies]
 nolos-ir = { version = "0.0.0", path = "../nolos-ir" }
+nolos-rails = { version = "0.0.0", path = "../nolos-rails" }
 sha2 = "=0.10.9"

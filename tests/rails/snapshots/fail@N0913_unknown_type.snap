@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0913]: `Phone` is not an adapter parameter type
+  --> tests/rails/fail/N0913_unknown_type.rail.nolos:7:40
+  |
+7 |   op transfer(hold: Hold<C, h>, payee: Phone, key: IdemKey) -> Outcome<h>
+  |                                        ^^^^^ expected `Hold<C, h>`, `Collection<R, C, h>`, `Msisdn`, `IdemKey`, `String`, `Int`, `Bool` or `Reason`
+  |
+  = help: see the adapter grammar in `docs/02-grammar.md` §7.2 (ADR-0037)

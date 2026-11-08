@@ -68,7 +68,12 @@ sensible diagnostics and a full module.
       the `07` §2 migrations, `SERIALIZABLE` with retry, the `DeferScheduler` (lease, version,
       outbox; first segments), persisted escalations, the Postgres journal. Remaining:
       invocations
-- [ ] Adapters: `GsmaMM_v1_2` (`InternalLedger` removed by ADR-0024: internal transfers are `capture` + `credit`)
+- [x] Adapters (ADR-0037): the `*.rail.nolos` loader (`02` §7.2) with checks N0902–N0906 and
+      N0911–N0914; built-in `GsmaMM_v1_2` and `Mojaloop_FSPIOP_v1_1` embedded from `rails/`; rail
+      calls typed from the loaded operations; generated `rails/<file>.ts` clients over the
+      runtime's `HttpRail` (request template, dotted response paths, `map_state`, exact amounts,
+      every uncertain answer `Unknown`; `p.status()` by `lookup` under the key). `InternalLedger`
+      stays removed (ADR-0024: internal transfers are `capture` + `credit`)
 
 **Accept:** `nolos build examples/p2p.nolos --target ts` produces code passing `tsc --strict`;
 bug-corpus items 1, 3, 5, 6, 9 rejected with the right codes. The gate does not depend on the
@@ -83,9 +88,9 @@ linearity box: its remaining codes are M4's (ADR-0033).
       header (ADR-0036). A tripwire fails if this is ticked while the flag remains
 - [ ] **Typestate (G3)** for Hold: N0102 (orphan), N0103
 - [ ] **Idempotency (G5)**: N0401–N0403; retry/lookup protocols in codegen
-- [ ] Adapters: `Mojaloop_FSPIOP_v1_1`, `Aggregator_Generic`; loader checks N0902–N0906
-      (key-addressable lookup, `not_found_final_after`, `idempotency_retention`, ADR-0025);
-      an FX adapter's `rate_source`, which lets lowering skip the quote checkpoint (ADR-0033)
+- [ ] Adapters: `Aggregator_Generic`; resending under `replay`, status polling and callbacks
+      in the generated clients (G5, ADR-0037); adapter files named in `nolos.toml` `[rails]`; an
+      FX adapter's `rate_source`, which lets lowering skip the quote checkpoint (ADR-0033)
 - [ ] `nolos-sim` IR interpreter with the full fault vocabulary (`08-rails.md` §3), incl.
       `commit_amount`, `late_success_after_abort(after)`, `host_retry`, `not_found`,
       `duplicate_rejected` and `deposit_mismatch` (ADR-0025)

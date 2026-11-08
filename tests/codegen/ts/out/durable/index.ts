@@ -2,3 +2,4 @@
 // NOT CRASH-SAFE: segment atomicity arrives in M4 (ADR-0036).
 
 export * as durable from "./durable.js";
+export * as rails_mojaloop_fspiop_v1_1 from "./rails/mojaloop_fspiop_v1_1.js";

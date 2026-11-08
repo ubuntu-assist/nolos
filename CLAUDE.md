@@ -75,6 +75,7 @@ cargo +nightly fuzz run kir_parser corpus/kir_parser ../tests/ir/verify -- -dict
 cargo +nightly fuzz run verifier corpus/verifier ../tests/ir/verify ../tests/ir/pending -- -dict=kir.dict -max_total_time=300   # from fuzz/
 cargo run -p nolos-cli -- ir examples/p2p.nolos         # print verified IR
 NOLOS_UPDATE_GOLDEN=1 cargo test -p nolos-driver --test codegen   # regenerate tests/codegen/ts/out
+NOLOS_UPDATE_GOLDEN=1 cargo test -p nolos-rails --test loader     # regenerate tests/rails/amounts.json
 (cd runtime/ts && npm ci && npm test)                   # typecheck, no-floats check, vitest
 cargo fmt --all
 ```

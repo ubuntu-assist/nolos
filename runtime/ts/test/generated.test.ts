@@ -37,7 +37,7 @@ function setup(answer: Answer) {
         sent.push({ hold, key, state: await ledger.state(hold) });
         if (answer === "commit") return { tag: "Committed", value: issueReceipt(hold.id, "ref", hold.amount) };
         if (answer === "abort") return { tag: "Aborted", value: issueAbort(hold.id, "declined") };
-        return { tag: "Unknown", value: issueHoldProbe(hold.id, "p2p::Switch", key) };
+        return { tag: "Unknown", value: issueHoldProbe(hold.id, "p2p::Switch", key, "transfer", hold.amount) };
       },
       async status() {
         return { tag: "Unknown", value: undefined };
@@ -116,7 +116,7 @@ describe("createRuntime", () => {
 
   it("routes a probe to its binding", async () => {
     const { rt } = setup("commit");
-    await expect(rt.status(issueHoldProbe("h1", "nowhere", "k"))).rejects.toThrow("no rail binding");
+    await expect(rt.status(issueHoldProbe("h1", "nowhere", "k", "transfer", xaf(1n)))).rejects.toThrow("no rail binding");
   });
 });
 

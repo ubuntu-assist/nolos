@@ -8,3 +8,12 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+nolos-diagnostics = { version = "0.0.0", path = "../nolos-diagnostics" }
+nolos-span = { version = "0.0.0", path = "../nolos-span" }
+
+[dev-dependencies]
+nolos-hir = { path = "../nolos-hir" }
+insta = "1.49.0"
+proptest = "1.8.0"

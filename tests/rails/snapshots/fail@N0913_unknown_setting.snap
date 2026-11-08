@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0913]: `retries` is not an adapter setting
+  --> tests/rails/fail/N0913_unknown_setting.rail.nolos:5:3
+  |
+5 |   retries = 3
+  |   ^^^^^^^ unknown setting
+  |
+  = help: see the adapter grammar in `docs/02-grammar.md` §7.2 (ADR-0037)

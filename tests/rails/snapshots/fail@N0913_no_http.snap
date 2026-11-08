@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0913]: operation `transfer` has no `http` request
+  --> tests/rails/fail/N0913_no_http.rail.nolos:7:6
+  |
+7 |   op transfer(hold: Hold<C, h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
+  |      ^^^^^^^^ no `http METHOD "path"` clause
+  |
+  = help: see the adapter grammar in `docs/02-grammar.md` §7.2 (ADR-0037)

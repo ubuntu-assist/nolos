@@ -18,6 +18,10 @@ export interface StoredProbe {
   readonly key: string;
   /** The hold, for a hold-bound probe. */
   readonly holdId?: string;
+  /** The operation asked, for a hold-bound probe (ADR-0037). */
+  readonly op?: string;
+  /** The hold's amount, for a hold-bound probe. */
+  readonly amount?: JsonValue;
 }
 
 /** What a status request found. */

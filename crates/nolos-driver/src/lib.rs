@@ -76,6 +76,8 @@ pub fn check(
     currencies: &CurrencyTable,
 ) -> Result<Checked, Ice> {
     let prelude = load_prelude(currencies)?;
+    // The built-in adapters type rail calls (ADR-0037); a broken one is an internal error.
+    nolos_rails::builtins().map_err(Ice)?;
     let mut diagnostics = Vec::new();
     let mut asts = Vec::new();
     for m in modules {

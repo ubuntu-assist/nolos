@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0914]: the request of `transfer` references `tariff`
+   --> tests/rails/fail/N0914_unknown_ref.rail.nolos:11:104
+   |
+11 |     request { transferId: key, amount: hold.amount, currency: hold.amount.currency, payee: payee, fee: tariff }
+   |                                                                                                        ^^^^^^ not a parameter of this operation
+   |
+   = help: a request may only use the operation's parameters, a hold's `amount` and `amount.currency`, and constants (ADR-0037)

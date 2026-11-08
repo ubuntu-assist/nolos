@@ -8,6 +8,7 @@
 
 mod emit;
 mod insts;
+mod rails;
 mod structure;
 mod types;
 
@@ -316,6 +317,34 @@ pub fn package(
             relative("", path)
         );
     }
+    // A client for each adapter the bindings use (ADR-0037 decision 9), in name order.
+    // The IR names an adapter by its package path, `rails::mojaloop::Mojaloop_FSPIOP_v1_1`.
+    let mut adapters: Vec<&str> = package
+        .rails
+        .iter()
+        .map(|r| r.adapter.rsplit("::").next().unwrap_or(&r.adapter))
+        .collect();
+    adapters.sort_unstable();
+    adapters.dedup();
+    let mut clients = Vec::new();
+    for name in adapters {
+        let b = nolos_rails::find(name)
+            .ok_or_else(|| format!("no built-in adapter `{name}` to generate a client for"))?;
+        let file = rails::client(b, version);
+        let _ = writeln!(
+            index,
+            "export * as rails_{} from \"./rails/{}.js\";",
+            emit::ident(b.stem()),
+            b.stem()
+        );
+        clients.push(format!(
+            "    {{ \"adapter\": {}, \"file\": {}, \"source\": {} }}",
+            json(name),
+            json(&file.path),
+            json(&format!("rails/{}", b.file))
+        ));
+        files.push(file);
+    }
     files.push(File {
         path: "index.ts".to_owned(),
         text: index,
@@ -323,9 +352,11 @@ pub fn package(
     files.push(File {
         path: "nolos.manifest.json".to_owned(),
         text: format!(
-            "{{\n  \"nolos\": {},\n  \"crashSafe\": false,\n  \"modules\": [\n{}\n  ]\n}}\n",
+            "{{\n  \"nolos\": {},\n  \"crashSafe\": false,\n  \"modules\": [\n{}\n  ],\n  \"rails\": [{}{}]\n}}\n",
             json(version),
-            manifest.join(",\n")
+            manifest.join(",\n"),
+            if clients.is_empty() { "" } else { "\n" },
+            if clients.is_empty() { String::new() } else { format!("{}\n  ", clients.join(",\n")) }
         ),
     });
     Ok(files)

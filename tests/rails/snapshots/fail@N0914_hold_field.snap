@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0914]: the request of `transfer` references `hold.owner`
+   --> tests/rails/fail/N0914_hold_field.rail.nolos:11:63
+   |
+11 |     request { transferId: key, amount: hold.amount, currency: hold.owner, payee: payee }
+   |                                                               ^^^^^^^^^^ not a field the request may use
+   |
+   = help: a request may only use the operation's parameters, a hold's `amount` and `amount.currency`, and constants (ADR-0037)

@@ -7,3 +7,5 @@ export * as p2p from "./p2p.js";
 export * as payroll from "./payroll.js";
 export * as remittance from "./remittance.js";
 export * as tests from "./tests.js";
+export * as rails_gsma_mm_v1_2 from "./rails/gsma_mm_v1_2.js";
+export * as rails_mojaloop_fspiop_v1_1 from "./rails/mojaloop_fspiop_v1_1.js";

@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0903]: adapter operation `transfer` declares no `custody`
+  --> tests/rails/fail/N0903_no_custody.rail.nolos:7:6
+  |
+7 |   op transfer(hold: Hold<C, h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
+  |      ^^^^^^^^ no `custody` clause
+  |
+  = help: an operation that takes a `Hold` declares `custody = outbound`

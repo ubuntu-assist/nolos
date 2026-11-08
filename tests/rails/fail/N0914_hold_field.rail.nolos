@@ -1,0 +1,14 @@
+// A request that reads a hold field other than its amount.
+adapter Test_Rail {
+  idempotency = replay
+  async = callback
+  not_found_final_after = 30s
+  idempotency_retention = 30d
+  op transfer(hold: Hold<C, h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = outbound
+    http POST "/transfers"
+    lookup GET "/transfers/{key}"
+    request { transferId: key, amount: hold.amount, currency: hold.owner, payee: payee }
+    response { status = $.state, reference = $.id }
+    map_state { "DONE" => Committed, "FAILED" => Aborted, _ => Unknown }
+}

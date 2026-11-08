@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0906]: adapter `Test_Rail` must declare `idempotency_retention`
+  --> tests/rails/fail/N0906_missing_retention.rail.nolos:2:9
+  |
+2 | adapter Test_Rail {
+  |         ^^^^^^^^^ this adapter
+  |
+  = help: declare both `not_found_final_after = D` and `idempotency_retention = D` (ADR-0025)

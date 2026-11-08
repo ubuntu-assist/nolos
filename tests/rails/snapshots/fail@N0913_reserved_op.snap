@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0913]: `status` is reserved: every rail binding already has it
+  --> tests/rails/fail/N0913_reserved_op.rail.nolos:7:6
+  |
+7 |   op status(hold: Hold<C, h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
+  |      ^^^^^^ reserved name
+  |
+  = help: see the adapter grammar in `docs/02-grammar.md` §7.2 (ADR-0037)

@@ -456,6 +456,7 @@ name = "nolos-codegen-ts"
 version = "0.0.0"
 dependencies = [
  "nolos-ir",
+ "nolos-rails",
  "sha2",
 ]
 
@@ -486,6 +487,7 @@ dependencies = [
  "nolos-lexer",
  "nolos-mir",
  "nolos-parser",
+ "nolos-rails",
  "nolos-resolve",
  "nolos-span",
  "nolos-syntax",
@@ -567,6 +569,13 @@ dependencies = [
 [[package]]
 name = "nolos-rails"
 version = "0.0.0"
+dependencies = [
+ "insta",
+ "nolos-diagnostics",
+ "nolos-hir",
+ "nolos-span",
+ "proptest",
+]
 
 [[package]]
 name = "nolos-resolve"
@@ -618,6 +627,7 @@ dependencies = [
  "nolos-hir",
  "nolos-lexer",
  "nolos-parser",
+ "nolos-rails",
  "nolos-span",
  "nolos-syntax",
  "nolos-types",

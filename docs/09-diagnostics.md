@@ -118,6 +118,10 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0908 | nolos.toml maps account `{a}`, which no module declares (ADR-0026) | driver (config) |
 | N0909 | nolos.toml is not valid TOML, `[accounts]` has the wrong shape (ADR-0026), or `[build] locale` names an unknown locale (ADR-0034) | driver (config) |
 | N0910 | signature files are reserved for the compiler's prelude (ADR-0028) | driver |
+| N0911 | the wildcard `_` maps to `{v}`; it may only map to `Unknown` (ADR-0037) | rails loader |
+| N0912 | the response of adapter operation `{op}` does not map `{field}` (`status` and `reference` are required, ADR-0037) | rails loader |
+| N0913 | malformed adapter file: syntax, a non-dotted response path, an unknown or repeated setting or clause, a missing `http` or `map_state`, a reserved operation name, a hold not first, not exactly one `IdemKey`, an unknown placeholder (ADR-0037) | rails loader |
+| N0914 | the request of `{op}` references `{x}`: only parameters, a hold's `amount` and `amount.currency`, and constants (ADR-0037) | rails loader |
 
 ## 4. Rules for adding a code
 

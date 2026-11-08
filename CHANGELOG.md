@@ -3,6 +3,19 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, rail adapters (ADR-0037): `nolos-rails` loads `*.rail.nolos` files with their own lexer
+  and parser (`02` §7.2) and checks them: N0902–N0906, and the new N0911 (a `map_state` wildcard
+  that is not `Unknown`), N0912 (no `status` or `reference` mapping), N0913 (a malformed file,
+  including non-dotted response paths) and N0914 (a request that references anything but
+  parameters and constants). The built-in `GsmaMM_v1_2` and `Mojaloop_FSPIOP_v1_1` are embedded
+  from `rails/`, and the type checker types rail calls from them instead of a hard-coded table.
+  `nolos build` writes a typed `rails/<file>.ts` client per adapter used, over the runtime's new
+  `HttpRail`: request templates with exact major-unit amounts, `key_header`, dotted response
+  paths, `map_state`, and every uncertain answer (timeout, network error, 5xx, 409, invalid
+  JSON, missing field, unmapped state, unparseable or mismatched amount) delivered as `Unknown`,
+  never `Aborted`. `p.status()` asks `lookup` under the key, and a `HoldProbe` names its
+  operation and amount. One amount parser in Rust, with proptests, writes the vectors the
+  runtime's `parseMajor` is tested against.
 - M3, TypeScript backend (ADR-0036): `nolos build --target ts` writes one module per file, an
   `index.ts` and a manifest, deterministically, with the IR hash in each header. Control flow is
   structured from the dominator tree. Every rail call has write-ahead (`markPending` with the

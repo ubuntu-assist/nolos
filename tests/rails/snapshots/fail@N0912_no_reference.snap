@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0912]: the response of adapter operation `transfer` does not map `reference`
+   --> tests/rails/fail/N0912_no_reference.rail.nolos:12:5
+   |
+12 |     response { status = $.state }
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `reference = $.…`
+   |
+   = help: a response maps both `status` (read through `map_state`) and `reference` (ADR-0037)

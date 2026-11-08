@@ -300,7 +300,9 @@ TypeExpr::{Path{args}, List, Tuple, Error}
 - `tests/parser/err/*.nolos` → diagnostics snapshot; parser must not panic.
 - Round-trip: `format(parse(src))` parses to the same AST (once the formatter exists).
 
-## 7. The signature dialect (`*.sig.nolos`)
+## 7. Restricted dialects
+
+### 7.1 The signature dialect (`*.sig.nolos`)
 
 The compiler's prelude is written in a separate dialect (ADR-0028). The extension selects it.
 `nolos_parser::parse` never accepts it: `sig` blocks, bodyless `fn`s and `named` parameters are
@@ -334,3 +336,60 @@ sig_ty     = IDENT [ "<" sig_ty { "," sig_ty } ">" ]
   argument of unknown type is N0315.
 - `Copy` (any Copy value) and `Rounding` (a rounding mode) are accepted only as a whole parameter
   type. `List<T>` in a block header stands for `[T]`.
+
+### 7.2 The adapter dialect (`*.rail.nolos`, ADR-0037)
+
+A rail adapter file describes one adapter: its protocol and, for each operation, what to send
+and how to read the answer (`08` §1). It has its own lexer: strings have `{name}` placeholders,
+not interpolation, and `//` starts a comment.
+
+```ebnf
+rail_file  = "adapter" IDENT "{" { setting | op } "}" EOF ;
+setting    = IDENT "=" setting_v ;
+setting_v  = IDENT { "|" IDENT } | DURATION | INT | STRING | "true" | "false" ;
+op         = "op" IDENT "(" param { "," param } ")" "->" "Outcome" "<" IDENT ">" { clause } ;
+param      = IDENT ":" IDENT [ "<" IDENT { "," IDENT } ">" ] ;
+clause     = "custody" "=" ( "outbound" | "internal" )
+           | ( "http" | "status" | "lookup" ) METHOD STRING
+           | "request" object
+           | "response" "{" [ mapping { "," mapping } [ "," ] ] "}"
+           | "map_state" "{" [ state { "," state } [ "," ] ] "}" ;
+object     = "{" [ member { "," member } [ "," ] ] "}" ;
+member     = ( IDENT | STRING ) ":" value ;
+value      = object | "[" [ value { "," value } [ "," ] ] "]"
+           | STRING | INT | "true" | "false" | "null" | ref ;
+ref        = IDENT { "." IDENT } ;
+mapping    = IDENT "=" PATH ;
+state      = ( STRING | "_" ) "=>" ( "Committed" | "Aborted" | "Unknown" ) ;
+METHOD     = "GET" | "POST" | "PUT" | "PATCH" ;
+PATH       = "$" { "." IDENT } ;
+DURATION   = DIGIT { DIGIT | "_" } ( "ms" | "s" | "m" | "h" | "d" ) ;
+```
+
+- **Settings:** `idempotency` (`replay` or `reject`), `async` (`callback`, `poll`, or both with
+  `|`), `timeout`, `max_status_polls`, `aborts_final` (`true` by default),
+  `abort_final_after`, `not_found_final_after`, `idempotency_retention`, `key_header`. Any
+  other name, or one given twice, is N0913. `idempotency` and `async` are required (N0913).
+  `aborts_final = false` needs `abort_final_after` (N0904); `not_found_final_after` and
+  `idempotency_retention` are required (N0906).
+- **Parameters:** `Hold<C, h>`, `Collection<R, C, h>`, `Msisdn`, `IdemKey`, `String`, `Int`,
+  `Bool`, `Reason`. Every operation takes a hold or collection first, and exactly one `IdemKey`
+  (N0913). The result is `Outcome<h>`, naming the hold's `h`; anything else is a plain `Outcome`
+  (N0902).
+- **`custody`** is required on an operation that takes a hold: `outbound` for a `Hold`,
+  `internal` for a `Collection` (N0903).
+- **`lookup`** is required, and its path must contain `{key}` (N0905). It is asked with nothing
+  but the key, so `{key}` is its only placeholder; `http` has only `{key}` too, and `status`
+  may also use a capture of `response`. Any other placeholder is N0913.
+- **`request`** may only reference a parameter and its `@copy` fields (`hold.amount`,
+  `hold.amount.currency`) or a constant (N0914). An amount is sent as a decimal string in major
+  units.
+- **`response`** maps `status` and `reference`, both required (N0912), and optionally `amount` and
+  `reason`; any other name is a capture. A path is dotted only: no filters, indexes or
+  expressions (N0913).
+- **`map_state`** maps rail states to outcomes. The wildcard `_` may only map to `Unknown`
+  (N0911). An answer that is missing a field, has an unmapped state or an amount that does not
+  parse is `Unknown`, never `Aborted` (ADR-0037).
+- An operation may not be named `expect`, `status` or `collection`, which every binding already
+  has. Any other error in the file is N0913.
+

@@ -5,6 +5,7 @@ use nolos_diagnostics::codes;
 use nolos_hir::{
     Arg, Availability, DefId, DefKind, ExprId, ExprKind, Name, PreludeType, PreludeValue as V, Res,
 };
+use nolos_rails::{Custody, OpDef, ParamTy};
 use nolos_span::Span;
 use nolos_syntax::sig::SigReceiver;
 use nolos_types::{Cur, Handle, Kind, Ty, TyId};
@@ -47,20 +48,9 @@ impl P {
     }
 }
 
-/// The operations of the built-in adapters (`08` §1), until the M4 loader reads them.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Custody {
-    Outbound,
-    Internal,
-}
-
-fn adapter_op(adapter: &str, op: &str) -> Option<Custody> {
-    match (adapter, op) {
-        ("GsmaMM_v1_2", "debit") => Some(Custody::Internal),
-        ("GsmaMM_v1_2", "credit") => Some(Custody::Outbound),
-        ("Mojaloop_FSPIOP_v1_1", "transfer") => Some(Custody::Outbound),
-        _ => None,
-    }
+/// The operation `op` of adapter `adapter`, as loaded from its `*.rail.nolos` file (ADR-0037).
+fn adapter_op(adapter: &str, op: &str) -> Option<&'static OpDef> {
+    nolos_rails::find(adapter)?.adapter.op(op)
 }
 
 impl<'p> Checker<'p> {
@@ -507,7 +497,8 @@ impl<'p> Checker<'p> {
         })
     }
 
-    /// `R::op(…)` on rail binding `rail` (decision 9's adapter table), and `R::expect`.
+    /// `R::op(…)` on rail binding `rail`, typed from the loaded adapter (ADR-0037), and
+    /// `R::expect`.
     fn rail_call(
         &mut self,
         bx: &mut Bx<'p>,
@@ -546,7 +537,7 @@ impl<'p> Checker<'p> {
             let h = self.inf.rigid();
             return self.intern(Ty::Collection(rail, c, h));
         }
-        let Some(custody) = adapter_op(adapter, &op_text) else {
+        let Some(def) = adapter_op(adapter, &op_text) else {
             self.no_member(
                 op.span,
                 &op_text,
@@ -557,13 +548,9 @@ impl<'p> Checker<'p> {
             }
             return self.error_ty();
         };
-        let s = self.bind_args(
-            bx,
-            &what,
-            span,
-            args,
-            &[P::pos("hold"), P::pos("counterparty"), P::pos("key")],
-        );
+        let custody = def.custody;
+        let params: Vec<P> = def.params.iter().map(|p| P::pos(&p.name)).collect();
+        let s = self.bind_args(bx, &what, span, args, &params);
         let c = self.inf.cur_var();
         let h = self.inf.hold_var();
         let hold = match custody {
@@ -603,9 +590,20 @@ impl<'p> Checker<'p> {
         } else if let Some((e, t)) = found {
             self.expect(bx.b.exprs[e].span, hold, t);
         }
-        let (m, k) = (self.intern(Ty::Msisdn), self.intern(Ty::IdemKey));
-        self.arg(bx, s[1], m);
-        self.arg(bx, s[2], k);
+        // The loader puts the hold first, so the rest are plain values.
+        for (p, slot) in def.params.iter().zip(&s).skip(1) {
+            let t = match p.ty {
+                ParamTy::Msisdn => Ty::Msisdn,
+                ParamTy::IdemKey => Ty::IdemKey,
+                ParamTy::String => Ty::String,
+                ParamTy::Int => Ty::Int,
+                ParamTy::Bool => Ty::Bool,
+                ParamTy::Reason => Ty::Reason,
+                ParamTy::Hold | ParamTy::Collection => Ty::Error,
+            };
+            let t = self.intern(t);
+            self.arg(bx, *slot, t);
+        }
         let h = self.inf.hold(h);
         self.hold_rails.insert(h, rail);
         self.intern(Ty::HoldOutcome(h))

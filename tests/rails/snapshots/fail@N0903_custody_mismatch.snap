@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0903]: adapter operation `transfer` has `custody = outbound` but takes a `Collection`
+  --> tests/rails/fail/N0903_custody_mismatch.rail.nolos:8:15
+  |
+8 |     custody = outbound
+  |               ^^^^^^^^ custody disagrees with the hold kind
+  |
+  = help: `custody = outbound` operations take a `Hold`, and `custody = internal` ones a `Collection` (ADR-0022)

@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0914]: the request of `transfer` references `hold`
+   --> tests/rails/fail/N0914_whole_hold.rail.nolos:11:40
+   |
+11 |     request { transferId: key, amount: hold, currency: hold.amount.currency, payee: payee }
+   |                                        ^^^^ a hold is not a value to send: use `.amount`
+   |
+   = help: a request may only use the operation's parameters, a hold's `amount` and `amount.currency`, and constants (ADR-0037)

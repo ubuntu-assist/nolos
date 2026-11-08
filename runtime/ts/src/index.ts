@@ -53,3 +53,16 @@ export type { Agent, Customer, IdemKey, Merchant, MerchantCode, Millis, Msisdn, 
 export { Quote } from "./quote.js";
 export { divide } from "./rounding.js";
 export type { Rounding } from "./rounding.js";
+export { formatMajor, parseMajor } from "./wire.js";
+export { HttpRail, toJson } from "./http-rail.js";
+export type {
+  EndpointSpec,
+  Fetch,
+  HoldOutcome,
+  HttpRailOptions,
+  OpSpec,
+  RailSpec,
+  ResponseSpec,
+  Template,
+  UnknownCause,
+} from "./http-rail.js";

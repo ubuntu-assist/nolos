@@ -24,6 +24,10 @@ export interface StoredProbe {
   readonly binding: string;
   readonly key: string;
   readonly holdId?: string;
+  /** The operation asked, for a hold-bound probe (ADR-0037). */
+  readonly op?: string;
+  /** The hold's amount, for a hold-bound probe. */
+  readonly amount?: JsonValue;
 }
 
 /** Schedules `defer reconcile` blocks: `DeferScheduler` on Postgres, `InMemoryDefers` in tests. */
@@ -177,7 +181,9 @@ export function requestHash(request: readonly unknown[]): string {
 
 /** The probe a defer stores, from the probe a rail returned. */
 export function storedProbe(p: HoldProbe | Probe<unknown>): StoredProbe {
-  return p instanceof HoldProbe ? { binding: p.binding, key: p.key, holdId: p.holdId } : { binding: p.binding, key: p.key };
+  return p instanceof HoldProbe
+    ? { binding: p.binding, key: p.key, holdId: p.holdId, op: p.op, amount: p.amount.toJSON() }
+    : { binding: p.binding, key: p.key };
 }
 
 /** A captured value a defer arm gets back. */

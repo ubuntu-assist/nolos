@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0912]: adapter operation `transfer` has no `response` mapping
+  --> tests/rails/fail/N0912_no_response.rail.nolos:7:6
+  |
+7 |   op transfer(hold: Hold<C, h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
+  |      ^^^^^^^^ no `response` clause
+  |
+  = help: map at least `status = $.…` and `reference = $.…` (ADR-0037)

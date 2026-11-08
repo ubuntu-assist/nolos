@@ -1,0 +1,14 @@
+// An unrecognised state treated as success.
+adapter Test_Rail {
+  idempotency = replay
+  async = callback
+  not_found_final_after = 30s
+  idempotency_retention = 30d
+  op transfer(hold: Hold<C, h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = outbound
+    http POST "/transfers"
+    lookup GET "/transfers/{key}"
+    request { transferId: key, amount: hold.amount, currency: hold.amount.currency, payee: payee }
+    response { status = $.state, reference = $.id }
+    map_state { "DONE" => Committed, "FAILED" => Aborted, _ => Committed }
+}

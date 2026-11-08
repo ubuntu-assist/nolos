@@ -145,6 +145,8 @@ pub mod codes {
     pub const N0902: Code = Code::new(902);
     /// Adapter `custody` disagrees with the operation's hold type (ADR-0022).
     pub const N0903: Code = Code::new(903);
+    /// Adapter with `aborts_final = false` and no `abort_final_after` (ADR-0023).
+    pub const N0904: Code = Code::new(904);
     /// Adapter operation without a key-addressable `lookup` (ADR-0025).
     pub const N0905: Code = Code::new(905);
     /// Adapter without `not_found_final_after` or `idempotency_retention` (ADR-0025).
@@ -157,6 +159,14 @@ pub mod codes {
     pub const N0909: Code = Code::new(909);
     /// A `.sig.nolos` file in a package (ADR-0028).
     pub const N0910: Code = Code::new(910);
+    /// Adapter `map_state` wildcard mapped to something other than `Unknown` (ADR-0037).
+    pub const N0911: Code = Code::new(911);
+    /// Adapter response without a `status` or `reference` mapping (ADR-0037).
+    pub const N0912: Code = Code::new(912);
+    /// Malformed adapter file (ADR-0037).
+    pub const N0913: Code = Code::new(913);
+    /// Adapter request referencing something other than a parameter or constant (ADR-0037).
+    pub const N0914: Code = Code::new(914);
 }
 
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and

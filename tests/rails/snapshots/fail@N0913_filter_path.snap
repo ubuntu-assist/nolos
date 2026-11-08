@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0913]: `$.items[?(@.kind=="x")].state` is not a dotted path
+   --> tests/rails/fail/N0913_filter_path.rail.nolos:12:25
+   |
+12 |     response { status = $.items[?(@.kind=="x")].state, reference = $.id }
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ paths are `$.a.b`: no filters, indexes, wildcards or expressions
+   |
+   = help: see the adapter grammar in `docs/02-grammar.md` §7.2 (ADR-0037)

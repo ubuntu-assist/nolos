@@ -1,0 +1,309 @@
+// The engine under every generated rail client (ADR-0037 decision 9). A client is a typed
+// wrapper around a `RailSpec`, which the compiler writes from the adapter file; the mapping, the
+// amount parsing and every rule that makes an uncertain answer `Unknown` live here, once.
+//
+// M3 sends the request and, for `p.status()`, asks `lookup` under the key. Resending under
+// `replay`, polling and callbacks are M4 (G5).
+
+import { Amount, defaultScale } from "./amount.js";
+import { invariant, NolosInternalError } from "./errors.js";
+import { Abort, HoldProbe, Probe, Receipt, Reason } from "./evidence.js";
+import { Collection, Hold } from "./hold.js";
+import { issueAbort, issueHoldProbe, issueReceipt } from "./internal.js";
+import { aborted, committed, Outcome, unknown } from "./outcome.js";
+import { RailClient } from "./runtime.js";
+import { formatMajor, parseMajor } from "./wire.js";
+
+/** A request body template: the compiler's `nolos_rails::Json`. */
+export type Template =
+  | { readonly t: "object"; readonly members: readonly (readonly [string, Template])[] }
+  | { readonly t: "array"; readonly items: readonly Template[] }
+  | { readonly t: "string"; readonly value: string }
+  | { readonly t: "int"; readonly value: string }
+  | { readonly t: "bool"; readonly value: boolean }
+  | { readonly t: "null" }
+  | { readonly t: "param"; readonly index: number; readonly field: "whole" | "amount" | "currency" };
+
+/** An HTTP endpoint with `{key}` and capture placeholders. */
+export interface EndpointSpec {
+  readonly method: "GET" | "POST" | "PUT" | "PATCH";
+  readonly path: string;
+}
+
+/** How an answer is read: dotted paths, as segment lists. */
+export interface ResponseSpec {
+  readonly status: readonly string[];
+  readonly reference: readonly string[];
+  readonly amount?: readonly string[];
+  readonly reason?: readonly string[];
+  readonly captures: Readonly<Record<string, readonly string[]>>;
+}
+
+/** One operation of an adapter. */
+export interface OpSpec {
+  readonly custody: "outbound" | "internal";
+  readonly keyIndex: number;
+  readonly http: EndpointSpec;
+  readonly status?: EndpointSpec;
+  readonly lookup: EndpointSpec;
+  readonly request: Template;
+  readonly response: ResponseSpec;
+  readonly mapState: Readonly<Record<string, "Committed" | "Aborted" | "Unknown">>;
+}
+
+/** An adapter, as the compiler writes it into `rails/<file>.ts`. */
+export interface RailSpec {
+  readonly adapter: string;
+  readonly idempotency: "replay" | "reject";
+  readonly timeoutMs?: number;
+  readonly keyHeader?: string;
+  readonly ops: Readonly<Record<string, OpSpec>>;
+}
+
+/** The `fetch` the engine uses; tests inject a fake. */
+export type Fetch = (url: string, init: {
+  readonly method: string;
+  readonly headers: Record<string, string>;
+  readonly body?: string;
+  readonly signal: AbortSignal;
+}) => Promise<{ readonly status: number; text(): Promise<string> }>;
+
+/** What a host gives a rail binding. */
+export interface HttpRailOptions {
+  /** The rail's base URL, e.g. `https://api.example.com/mm/v1.2`. */
+  readonly baseUrl: string;
+  /** Defaults to the global `fetch`. */
+  readonly fetch?: Fetch;
+  /** Overrides the adapter's `timeout`, in milliseconds. */
+  readonly timeoutMs?: number;
+  /** Sent with every request, e.g. credentials. */
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+/** A hold-bound outcome. */
+export type HoldOutcome = Outcome<Receipt, Abort, HoldProbe>;
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+
+/** Why an answer is `Unknown`, for logs and tests. Never a reason to abort. */
+export type UnknownCause =
+  | "network"
+  | "timeout"
+  | "server_error"
+  | "duplicate_key"
+  | "invalid_json"
+  | "missing_field"
+  | "unmapped_state"
+  | "bad_amount"
+  | "amount_mismatch"
+  | "not_found"
+  | "unknown_state";
+
+/** One rail binding over HTTP. */
+export class HttpRail implements RailClient {
+  /** Why the last `Unknown` was unknown; for tests and logs. */
+  lastUnknown: UnknownCause | undefined;
+
+  constructor(
+    /** The binding's full name, e.g. `p2p::Switch`. */
+    readonly binding: string,
+    readonly spec: RailSpec,
+    private readonly options: HttpRailOptions,
+  ) {}
+
+  /** Calls operation `op` with the program's arguments, the hold first. */
+  async call(op: string, args: readonly unknown[]): Promise<HoldOutcome> {
+    const o = this.op(op);
+    const hold = args[0] as Hold | Collection;
+    invariant(hold !== undefined && (hold.kind === "hold" || hold.kind === "collection"), `\`${op}\` takes its hold first`);
+    const key = args[o.keyIndex];
+    invariant(typeof key === "string", `\`${op}\` has no key`);
+    const body = toJson(render(o.request, args));
+    return this.send(op, o, o.http, key, hold.id, hold.amount, body);
+  }
+
+  /** `p.status()`: asks `lookup` under the probe's key (ADR-0037 decision 9). */
+  async status(probe: HoldProbe | Probe<unknown>): Promise<Outcome<unknown, unknown, unknown>> {
+    if (!(probe instanceof HoldProbe)) {
+      throw new NolosInternalError(`\`${this.spec.adapter}\` has no plain operations to ask about`);
+    }
+    invariant(probe.binding === this.binding, `a probe of \`${probe.binding}\` asked \`${this.binding}\``);
+    const o = this.op(probe.op);
+    return this.send(probe.op, o, o.lookup, probe.key, probe.holdId, probe.amount, undefined);
+  }
+
+  private op(name: string): OpSpec {
+    const o = this.spec.ops[name];
+    invariant(o !== undefined, `adapter \`${this.spec.adapter}\` has no operation \`${name}\``);
+    return o;
+  }
+
+  private async send(
+    opName: string,
+    o: OpSpec,
+    e: EndpointSpec,
+    key: string,
+    holdId: string,
+    amount: Amount,
+    body: string | undefined,
+  ): Promise<HoldOutcome> {
+    const probe = (cause: UnknownCause): HoldOutcome => {
+      this.lastUnknown = cause;
+      return unknown(issueHoldProbe(holdId, this.binding, key, opName, amount));
+    };
+    const headers: Record<string, string> = { accept: "application/json", ...this.options.headers };
+    if (body !== undefined) {
+      headers["content-type"] = "application/json";
+    }
+    if (this.spec.keyHeader !== undefined) {
+      headers[this.spec.keyHeader] = key;
+    }
+    const url = this.options.baseUrl.replace(/\/+$/, "") + e.path.replaceAll("{key}", encodeURIComponent(key));
+    const timeoutMs = this.options.timeoutMs ?? this.spec.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let status: number;
+    let text: string;
+    try {
+      const f = this.options.fetch ?? (globalThis.fetch as unknown as Fetch);
+      const res = await f(url, { method: e.method, headers, signal: controller.signal, ...(body === undefined ? {} : { body }) });
+      status = res.status;
+      text = await res.text();
+    } catch {
+      return probe(controller.signal.aborted ? "timeout" : "network");
+    } finally {
+      clearTimeout(timer);
+    }
+    // ADR-0037 decision 6: nothing uncertain is ever an abort.
+    if (status >= 500) {
+      return probe("server_error");
+    }
+    if (status === 409) {
+      return probe("duplicate_key");
+    }
+    if (status === 404 && e === o.lookup) {
+      // "Not found" becomes final only `not_found_final_after` later (A4): M4's checker.
+      return probe("not_found");
+    }
+    let answer: unknown;
+    try {
+      answer = JSON.parse(text) as unknown;
+    } catch {
+      return probe("invalid_json");
+    }
+    const state = at(answer, o.response.status);
+    if (typeof state !== "string") {
+      return probe("missing_field");
+    }
+    const variant = Object.hasOwn(o.mapState, state) ? o.mapState[state] : undefined;
+    switch (variant) {
+      case undefined:
+        return probe("unmapped_state");
+      case "Unknown":
+        return probe("unknown_state");
+      case "Aborted": {
+        let reason: Reason = state;
+        if (o.response.reason !== undefined) {
+          const r = at(answer, o.response.reason);
+          if (typeof r !== "string") {
+            return probe("missing_field");
+          }
+          reason = r;
+        }
+        this.lastUnknown = undefined;
+        return aborted(issueAbort(holdId, reason));
+      }
+      case "Committed": {
+        const reference = at(answer, o.response.reference);
+        if (typeof reference !== "string") {
+          return probe("missing_field");
+        }
+        if (o.response.amount !== undefined) {
+          const text = at(answer, o.response.amount);
+          if (typeof text !== "string") {
+            return probe(text === undefined ? "missing_field" : "bad_amount");
+          }
+          const minor = parseMajor(text, defaultScale(amount.currency));
+          if (minor === undefined) {
+            return probe("bad_amount");
+          }
+          if (minor !== toCurrencyScale(amount)) {
+            return probe("amount_mismatch");
+          }
+        }
+        this.lastUnknown = undefined;
+        return committed(issueReceipt(holdId, reference, amount));
+      }
+    }
+  }
+}
+
+/** `amount` in its currency's minor units; a hold is never finer than its currency. */
+function toCurrencyScale(amount: Amount): bigint {
+  const scale = defaultScale(amount.currency);
+  invariant(amount.scale <= scale, `${amount.toString()} is finer than ${amount.currency}`);
+  return amount.minor * 10n ** BigInt(scale - amount.scale);
+}
+
+/** The value at a dotted path, or `undefined`. */
+function at(v: unknown, path: readonly string[]): unknown {
+  let cur: unknown = v;
+  for (const seg of path) {
+    if (cur === null || typeof cur !== "object" || Array.isArray(cur) || !Object.hasOwn(cur, seg)) {
+      return undefined;
+    }
+    cur = (cur as Record<string, unknown>)[seg];
+  }
+  return cur;
+}
+
+/** A raw JSON integer, written exactly. */
+class RawInt {
+  constructor(readonly digits: string) {}
+}
+
+/** Builds the request body; integers are written as exact digits, never through a float. */
+function render(t: Template, args: readonly unknown[]): unknown {
+  switch (t.t) {
+    case "object":
+      return Object.fromEntries(t.members.map(([k, v]) => [k, render(v, args)]));
+    case "array":
+      return t.items.map((v) => render(v, args));
+    case "string":
+    case "bool":
+      return t.value;
+    case "int":
+      return new RawInt(t.value);
+    case "null":
+      return null;
+    case "param": {
+      const a = args[t.index];
+      if (t.field === "whole") {
+        if (typeof a === "bigint") {
+          return new RawInt(a.toString());
+        }
+        invariant(typeof a === "string" || typeof a === "boolean", `parameter ${t.index} is not a value to send`);
+        return a;
+      }
+      const hold = a as Hold | Collection;
+      invariant(hold?.amount instanceof Amount, `parameter ${t.index} is not a hold`);
+      return t.field === "amount"
+        ? formatMajor(toCurrencyScale(hold.amount), defaultScale(hold.amount.currency))
+        : hold.amount.currency;
+    }
+  }
+}
+
+/** `JSON.stringify` with {@link RawInt} written as its digits. */
+export function toJson(v: unknown): string {
+  if (v instanceof RawInt) {
+    return v.digits;
+  }
+  if (Array.isArray(v)) {
+    return `[${v.map(toJson).join(",")}]`;
+  }
+  if (v !== null && typeof v === "object") {
+    return `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}:${toJson(x)}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}

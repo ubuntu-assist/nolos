@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0904]: adapter `Test_Rail` has `aborts_final = false` but no `abort_final_after`
+  --> tests/rails/fail/N0904_aborts_not_final.rail.nolos:2:9
+  |
+2 | adapter Test_Rail {
+  |         ^^^^^^^^^ this adapter
+  |
+  = help: declare how long after a failure the rail may still commit, e.g. `abort_final_after = 24h` (assumption A1′, ADR-0023)

@@ -1,0 +1,31 @@
+/// Mojaloop FSPIOP v1.1 (subset): `import rails::mojaloop` (`08` §1, ADR-0037).
+adapter Mojaloop_FSPIOP_v1_1 {
+  idempotency = replay            // a duplicate POST re-sends the same callback
+  async = callback
+  timeout = 2s
+  not_found_final_after = 30s
+  idempotency_retention = 30d
+
+  op transfer(hold: Hold<C, h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = outbound
+    http POST "/transfers"
+    status GET "/transfers/{key}"
+    lookup GET "/transfers/{key}"   // transferId = key: key-addressable (ADR-0025)
+    request {
+      transferId: key,
+      payee: { partyIdInfo: { partyIdType: "MSISDN", partyIdentifier: payee } },
+      amount: { amount: hold.amount, currency: hold.amount.currency },
+    }
+    response {
+      status = $.transferState,
+      reference = $.transferId,
+      amount = $.amount.amount,
+    }
+    map_state {
+      "COMMITTED" => Committed,
+      "ABORTED" => Aborted,
+      "RECEIVED" => Unknown,
+      "RESERVED" => Unknown,
+      _ => Unknown,
+    }
+}

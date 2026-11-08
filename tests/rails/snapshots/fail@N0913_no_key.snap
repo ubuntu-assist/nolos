@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0913]: operation `transfer` must take exactly one `IdemKey`, not 0
+  --> tests/rails/fail/N0913_no_key.rail.nolos:7:6
+  |
+7 |   op transfer(hold: Hold<C, h>, payee: Msisdn) -> Outcome<h>
+  |      ^^^^^^^^ every rail operation declares its key (`01` §7)
+  |
+  = help: see the adapter grammar in `docs/02-grammar.md` §7.2 (ADR-0037)

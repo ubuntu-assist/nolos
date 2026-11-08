@@ -244,10 +244,11 @@ currency's default scale, so `reserve`, `hold_funds` and `R::expect` take an
 - **Evidence fields** (`@copy`): `Receipt<ι>` has `.reference: String` and `.amount`.
   `Abort<ι>` has `.reason: Reason`. `Insufficient` has `.reason`, `.requested` and
   `.available`.
-- **Built-in adapters** (until the M4 loader):
+- **Built-in adapters** are loaded from `rails/*.rail.nolos` (`08` §1, ADR-0037), and each rail
+  call is typed from its operation's parameters and custody:
   - `GsmaMM_v1_2`: `debit` (a `Collection`) and `credit` (a `Hold`);
   - `Mojaloop_FSPIOP_v1_1`: `transfer` (a `Hold`);
-  - `Aggregator_Generic`: no operations yet.
+  - `Aggregator_Generic`: no operations yet (M4).
 - **Comparisons** need Copy operands (N0312), because a comparison consumes them. Compare
   `@copy` fields instead.
 - **Records.** `@copy` is allowed only on a field of a Copy type (**N0318**). Reading a field of a

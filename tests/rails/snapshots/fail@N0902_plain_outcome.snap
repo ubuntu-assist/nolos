@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0902]: adapter operation `transfer` takes a hold but returns a plain `Outcome`
+  --> tests/rails/fail/N0902_plain_outcome.rail.nolos:7:73
+  |
+7 |   op transfer(hold: Hold<C, h>, payee: Msisdn, key: IdemKey) -> Outcome<T>
+  |                                                                         ^ this does not name the hold `h`
+  |
+  = help: return `Outcome<h>`, the outcome of the hold it takes (ADR-0022)

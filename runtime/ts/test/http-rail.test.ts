@@ -1,0 +1,249 @@
+// `HttpRail` (ADR-0037 decisions 4, 6 and 9): one test per rule, over a fake `fetch`.
+import { describe, expect, it } from "vitest";
+
+import { Abort, Amount, HoldProbe, HttpRail, Receipt } from "../src/index.js";
+import type { Collection, Fetch, Hold, HoldOutcome, RailSpec } from "../src/index.js";
+
+const spec: RailSpec = {
+  adapter: "Test_Rail",
+  idempotency: "reject",
+  timeoutMs: 50,
+  keyHeader: "X-CorrelationID",
+  ops: {
+    credit: {
+      custody: "outbound",
+      keyIndex: 3,
+      http: { method: "POST", path: "/transfers" },
+      status: { method: "GET", path: "/states/{serverId}" },
+      lookup: { method: "GET", path: "/responses/{key}" },
+      request: {
+        t: "object",
+        members: [
+          ["amount", { t: "param", index: 0, field: "amount" }],
+          ["currency", { t: "param", index: 0, field: "currency" }],
+          ["party", { t: "array", items: [{ t: "object", members: [["msisdn", { t: "param", index: 1, field: "whole" }]] }] }],
+          ["count", { t: "param", index: 2, field: "whole" }],
+          ["version", { t: "int", value: "12345678901234567890" }],
+          ["kind", { t: "string", value: "disbursement" }],
+          ["test", { t: "bool", value: false }],
+          ["note", { t: "null" }],
+        ],
+      },
+      response: {
+        status: ["status"],
+        reference: ["result", "ref"],
+        amount: ["amount"],
+        reason: ["error"],
+        captures: { serverId: ["serverCorrelationId"] },
+      },
+      mapState: { completed: "Committed", failed: "Aborted", pending: "Unknown" },
+    },
+  },
+};
+
+const hold: Hold = { kind: "hold", id: "h1", amount: Amount.of(123_450n, "USD"), expiry: 0 };
+
+interface Sent {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+}
+
+function rail(answer: (s: Sent) => Promise<{ status: number; body: string }> | { status: number; body: string }) {
+  const sent: Sent[] = [];
+  const fetch: Fetch = async (url, init) => {
+    const s: Sent = { url, method: init.method, headers: init.headers, ...(init.body === undefined ? {} : { body: init.body }) };
+    sent.push(s);
+    const a = await answer(s);
+    return { status: a.status, text: async () => a.body };
+  };
+  const r = new HttpRail("pkg::Bank", spec, { baseUrl: "https://rail.test/v1/", fetch, headers: { authorization: "Bearer t" } });
+  return { r, sent };
+}
+
+const ok = (o: object, status = 200) => () => ({ status, body: JSON.stringify(o) });
+const credit = (r: HttpRail) => r.call("credit", [hold, "+237600000000", 7n, "key/1"]);
+const committedAnswer = { status: "completed", result: { ref: "R-9" }, amount: "1234.50" };
+
+function expectUnknown(out: HoldOutcome, r: HttpRail, cause: string) {
+  expect(out.tag).toBe("Unknown");
+  expect(r.lastUnknown).toBe(cause);
+  const p = out.value as HoldProbe;
+  expect(p).toBeInstanceOf(HoldProbe);
+  expect([p.holdId, p.binding, p.key, p.op]).toEqual(["h1", "pkg::Bank", "key/1", "credit"]);
+  expect(p.amount).toBe(hold.amount);
+}
+
+describe("HttpRail requests", () => {
+  it("sends the template, the key header and exact amounts", async () => {
+    const { r, sent } = rail(ok(committedAnswer));
+    await credit(r);
+    expect(sent).toHaveLength(1);
+    const s = sent[0]!;
+    expect(s.url).toBe("https://rail.test/v1/transfers");
+    expect(s.method).toBe("POST");
+    expect(s.headers["X-CorrelationID"]).toBe("key/1");
+    expect(s.headers["authorization"]).toBe("Bearer t");
+    expect(s.headers["content-type"]).toBe("application/json");
+    expect(s.body).toBe(
+      '{"amount":"1234.50","currency":"USD","party":[{"msisdn":"+237600000000"}],"count":7,' +
+        '"version":12345678901234567890,"kind":"disbursement","test":false,"note":null}',
+    );
+  });
+
+  it("sends a zero-decimal currency without decimals", async () => {
+    const { r, sent } = rail(ok({ ...committedAnswer, amount: "5000" }));
+    const xaf: Collection = { kind: "collection", id: "c1", binding: "pkg::Bank", amount: Amount.of(5_000n, "XAF"), expiry: 0 };
+    const out = await r.call("credit", [xaf, "+237600000000", 1n, "k"]);
+    expect(JSON.parse(sent[0]!.body!).amount).toBe("5000");
+    expect(out.tag).toBe("Committed");
+  });
+});
+
+describe("HttpRail answers", () => {
+  it("commits with the reference, for the hold's amount", async () => {
+    const { r } = rail(ok(committedAnswer));
+    const out = await credit(r);
+    expect(out.tag).toBe("Committed");
+    const receipt = out.value as Receipt;
+    expect(receipt).toBeInstanceOf(Receipt);
+    expect([receipt.holdId, receipt.reference]).toEqual(["h1", "R-9"]);
+    expect(receipt.amount).toBe(hold.amount);
+  });
+
+  it("aborts only on a mapped state, with the rail's reason", async () => {
+    const { r } = rail(ok({ status: "failed", error: "insufficient_funds" }, 400));
+    const out = await credit(r);
+    expect(out.tag).toBe("Aborted");
+    const a = out.value as Abort;
+    expect(a).toBeInstanceOf(Abort);
+    expect([a.holdId, a.reason]).toEqual(["h1", "insufficient_funds"]);
+  });
+
+  it("is Unknown for a pending state", async () => {
+    const { r } = rail(ok({ status: "pending" }));
+    expectUnknown(await credit(r), r, "unknown_state");
+  });
+
+  it("is Unknown for an unmapped state, never Aborted", async () => {
+    const { r } = rail(ok({ status: "FAILED_PERMANENTLY", error: "x" }));
+    expectUnknown(await credit(r), r, "unmapped_state");
+  });
+
+  it("is Unknown when the status field is missing", async () => {
+    const { r } = rail(ok({ state: "completed", result: { ref: "R" } }));
+    expectUnknown(await credit(r), r, "missing_field");
+  });
+
+  it("is Unknown when a committed answer has no reference", async () => {
+    const { r } = rail(ok({ status: "completed", amount: "1234.50" }));
+    expectUnknown(await credit(r), r, "missing_field");
+  });
+
+  it("is Unknown when an aborted answer has no mapped reason", async () => {
+    const { r } = rail(ok({ status: "failed" }));
+    expectUnknown(await credit(r), r, "missing_field");
+  });
+
+  it("is Unknown when the amount is missing", async () => {
+    const { r } = rail(ok({ status: "completed", result: { ref: "R" } }));
+    expectUnknown(await credit(r), r, "missing_field");
+  });
+
+  for (const bad of [1234.5, "1234.505", "1,234.50", "1.2345e3", "-1234.50", " 1234.50", "USD 1234.50", ""]) {
+    it(`is Unknown for the amount ${JSON.stringify(bad)}`, async () => {
+      const { r } = rail(ok({ ...committedAnswer, amount: bad }));
+      expectUnknown(await credit(r), r, "bad_amount");
+    });
+  }
+
+  it("is Unknown when the rail committed another amount (ADR-0023)", async () => {
+    const { r } = rail(ok({ ...committedAnswer, amount: "1234.49" }));
+    expectUnknown(await credit(r), r, "amount_mismatch");
+  });
+
+  it("accepts the amount with fewer decimals", async () => {
+    const { r } = rail(ok({ ...committedAnswer, amount: "1234.5" }));
+    expect((await credit(r)).tag).toBe("Committed");
+  });
+
+  for (const status of [500, 502, 503, 504]) {
+    it(`is Unknown on HTTP ${status}, whatever the body says`, async () => {
+      const { r } = rail(ok({ status: "failed", error: "x" }, status));
+      expectUnknown(await credit(r), r, "server_error");
+    });
+  }
+
+  it("is Unknown on a duplicate-key rejection (409)", async () => {
+    const { r } = rail(ok({ status: "failed", error: "duplicate" }, 409));
+    expectUnknown(await credit(r), r, "duplicate_key");
+  });
+
+  it("is Unknown on invalid JSON", async () => {
+    const { r } = rail(() => ({ status: 200, body: "<html>gateway</html>" }));
+    expectUnknown(await credit(r), r, "invalid_json");
+  });
+
+  it("is Unknown on a network error", async () => {
+    const { r } = rail(() => {
+      throw new TypeError("fetch failed");
+    });
+    expectUnknown(await credit(r), r, "network");
+  });
+
+  it("is Unknown on a timeout (the adapter's `timeout`, 50ms here)", async () => {
+    const hangs: Fetch = (_url, init) =>
+      new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    const timed = new HttpRail("pkg::Bank", spec, { baseUrl: "https://rail.test", fetch: hangs });
+    expectUnknown(await credit(timed), timed, "timeout");
+  });
+
+  it("does not read a mapped state that is not a string", async () => {
+    const { r } = rail(ok({ status: 1 }));
+    expectUnknown(await credit(r), r, "missing_field");
+  });
+
+  it("does not follow inherited properties", async () => {
+    const { r } = rail(ok({ status: "constructor" }));
+    expectUnknown(await credit(r), r, "unmapped_state");
+  });
+});
+
+describe("HttpRail status", () => {
+  it("asks lookup under the key, without a body", async () => {
+    const { r, sent } = rail(ok({ status: "pending" }));
+    const first = await credit(r);
+    const p = first.value as HoldProbe;
+    const { r: r2, sent: sent2 } = rail(ok(committedAnswer));
+    const out = await r2.status(p);
+    expect(sent).toHaveLength(1);
+    expect(sent2[0]!.url).toBe("https://rail.test/v1/responses/key%2F1");
+    expect(sent2[0]!.method).toBe("GET");
+    expect(sent2[0]!.body).toBeUndefined();
+    expect(sent2[0]!.headers["content-type"]).toBeUndefined();
+    expect(out.tag).toBe("Committed");
+    expect((out.value as Receipt).holdId).toBe("h1");
+  });
+
+  it("treats a lookup 404 as Unknown: not found is final only later (A4)", async () => {
+    const { r } = rail(ok({ status: "pending" }));
+    const p = (await credit(r)).value as HoldProbe;
+    const { r: r2 } = rail(ok({ status: "failed", error: "x" }, 404));
+    expectUnknown((await r2.status(p)) as HoldOutcome, r2, "not_found");
+  });
+
+  it("checks the amount on lookup too", async () => {
+    const { r } = rail(ok({ status: "pending" }));
+    const p = (await credit(r)).value as HoldProbe;
+    const { r: r2 } = rail(ok({ ...committedAnswer, amount: "1.00" }));
+    expectUnknown((await r2.status(p)) as HoldOutcome, r2, "amount_mismatch");
+  });
+
+  it("refuses a probe of another binding", async () => {
+    const { r } = rail(ok({ status: "pending" }));
+    const p = (await credit(r)).value as HoldProbe;
+    const other = new HttpRail("pkg::Other", spec, { baseUrl: "https://x" });
+    await expect(other.status(p)).rejects.toThrow("asked");
+  });
+});

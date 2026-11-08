@@ -5,53 +5,120 @@ an MNO wallet API, a switch, a bank, an aggregator.
 
 ## 1. Adapter definition (`*.rail.nolos`)
 
-Adapters are declared in a restricted Nolos sub-language that describes operations, their
-outcome semantics and their protocol — not their implementation.
+Adapters are declared in a restricted dialect (`02` §7.2, ADR-0037) that describes operations,
+their outcome semantics and their protocol: what to send, and how to read the answer. The
+built-in adapters live in `rails/` and are embedded in the compiler; the two blocks below are
+those files, byte for byte (a test checks it). An error in a built-in is an internal compiler
+error. Adapter files of a package's own (`nolos.toml` `[rails]`) come later, and
+`Aggregator_Generic` is M4.
 
 ```nolos
-/// GSMA Mobile Money API v1.2 (subset)
+/// GSMA Mobile Money API v1.2 (subset): `import rails::gsma` (`08` §1, ADR-0037).
 adapter GsmaMM_v1_2 {
-  idempotency = reject            // duplicate correlation id → rejected
-  async       = callback | poll
-  timeout     = 3s                // worst-case synchronous latency per call
+  idempotency = reject            // a duplicate correlation id is rejected: delivered as Unknown
+  async = callback | poll
+  timeout = 3s                    // worst-case synchronous latency per call (G4, M5)
   max_status_polls = 20
-  aborts_final = true             // a reported failure is final (default; ADR-0022)
-  not_found_final_after = 60s     // a lookup "not found" this long after the request is final (A4, ADR-0025)
+  aborts_final = true             // a reported failure is final (ADR-0022)
+  not_found_final_after = 60s     // a lookup "not found" this long after the request is final (A4)
   idempotency_retention = 7d      // how long the rail remembers a correlation id
+  key_header = "X-CorrelationID"  // the idempotency key travels as a header
 
-  op debit(c: Collection<R,C,h>, payer: Msisdn, key: IdemKey) -> Outcome<h>
-     custody = internal            // Committed: funds deposited in the collection account; post() yields Money
-     http POST "/transactions/type/merchantpay"
-     status   GET "/requeststates/{serverCorrelationId}"
-     lookup   GET "/responses/{clientCorrelationId}"
-     map_state { "completed" => Committed, "failed" => Aborted, "pending" => Unknown }
+  op debit(c: Collection<R, C, h>, payer: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = internal            // Committed: the funds are deposited in our collection account
+    http POST "/transactions/type/merchantpay"
+    status GET "/requeststates/{serverCorrelationId}"
+    lookup GET "/responses/{key}"
+    request {
+      amount: c.amount,
+      currency: c.amount.currency,
+      debitParty: [{ key: "msisdn", value: payer }],
+      creditParty: [{ key: "walletid", value: "collection" }],
+    }
+    response {
+      status = $.status,
+      reference = $.objectReference,
+      amount = $.amount,
+      reason = $.errorReason,
+      serverCorrelationId = $.serverCorrelationId,
+    }
+    map_state { "completed" => Committed, "failed" => Aborted, "pending" => Unknown, _ => Unknown }
 
-  op credit(hold: Hold<C,h>, to: Msisdn, key: IdemKey) -> Outcome<h>
-     custody = outbound            // funds leave to the rail: post() yields ()
-     http POST "/transactions/type/disbursement"
-     status   GET "/requeststates/{serverCorrelationId}"
-     lookup   GET "/responses/{clientCorrelationId}"
-     map_state { "completed" => Committed, "failed" => Aborted, "pending" => Unknown }
+  op credit(hold: Hold<C, h>, to: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = outbound            // Committed: the funds have left through the rail
+    http POST "/transactions/type/disbursement"
+    status GET "/requeststates/{serverCorrelationId}"
+    lookup GET "/responses/{key}"
+    request {
+      amount: hold.amount,
+      currency: hold.amount.currency,
+      debitParty: [{ key: "walletid", value: "disbursement" }],
+      creditParty: [{ key: "msisdn", value: to }],
+    }
+    response {
+      status = $.status,
+      reference = $.objectReference,
+      amount = $.amount,
+      reason = $.errorReason,
+      serverCorrelationId = $.serverCorrelationId,
+    }
+    map_state { "completed" => Committed, "failed" => Aborted, "pending" => Unknown, _ => Unknown }
 }
 ```
 
 ```nolos
-/// Mojaloop FSPIOP v1.1 (subset)
+/// Mojaloop FSPIOP v1.1 (subset): `import rails::mojaloop` (`08` §1, ADR-0037).
 adapter Mojaloop_FSPIOP_v1_1 {
-  idempotency = replay            // duplicate POST → same callback re-sent
-  async       = callback
-  timeout     = 2s
+  idempotency = replay            // a duplicate POST re-sends the same callback
+  async = callback
+  timeout = 2s
   not_found_final_after = 30s
   idempotency_retention = 30d
-  op transfer(hold: Hold<C,h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
-     custody = outbound
-     http POST "/transfers"
-     status   GET "/transfers/{transferId}"
-     lookup   GET "/transfers/{key}"   // transferId = key: key-addressable (ADR-0025)
-     map_state { "COMMITTED" => Committed, "ABORTED" => Aborted,
-                 "RECEIVED" => Unknown, "RESERVED" => Unknown }
+
+  op transfer(hold: Hold<C, h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = outbound
+    http POST "/transfers"
+    status GET "/transfers/{key}"
+    lookup GET "/transfers/{key}"   // transferId = key: key-addressable (ADR-0025)
+    request {
+      transferId: key,
+      payee: { partyIdInfo: { partyIdType: "MSISDN", partyIdentifier: payee } },
+      amount: { amount: hold.amount, currency: hold.amount.currency },
+    }
+    response {
+      status = $.transferState,
+      reference = $.transferId,
+      amount = $.amount.amount,
+    }
+    map_state {
+      "COMMITTED" => Committed,
+      "ABORTED" => Aborted,
+      "RECEIVED" => Unknown,
+      "RESERVED" => Unknown,
+      _ => Unknown,
+    }
 }
 ```
+
+**The HTTP mapping (ADR-0037).**
+- `request { … }` is a JSON template. It may only use the operation's parameters, a hold's
+  `amount` (sent as a decimal string in major units, at the currency's exponent) and
+  `amount.currency`, and constants (**N0914**). `key_header` sends the key as a header.
+- `response { … }` maps dotted paths (`$.a.b`, no filters or indexes, N0913) in the answer.
+  `status` and `reference` are required (**N0912**); `amount` and `reason` are optional; any
+  other name is a capture, usable as a `{name}` placeholder in `status`.
+- `map_state` maps rail states to outcomes. The wildcard `_` may only map to `Unknown`
+  (**N0911**).
+- **Anything uncertain is `Unknown`, never `Aborted`:** a timeout or network error, a 5xx, a 409
+  duplicate-key rejection, invalid JSON, a missing field, an unmapped state, an amount that does
+  not parse exactly, and a committed amount other than the hold's. Only a mapped `Aborted`
+  state aborts.
+- Amounts in answers are decimal strings in major units, parsed exactly to minor units: a sign,
+  an exponent, a separator or more decimals than the currency has is not an amount.
+- `nolos build` writes `rails/<file>.ts` for each adapter a package uses: a typed client over
+  `HttpRail` (`07`). It sends the request, and `p.status()` asks `lookup` under the key.
+  Resending under `replay`, polling and callbacks are M4. `timeout` is kept for G4's budgets
+  (M5).
 
 **Hold identity (ADR-0021, ADR-0022, ADR-0023).** An operation that takes a `Hold` or
 `Collection` borrows it and returns an outcome indexed by it, written with a hold-name
@@ -66,11 +133,16 @@ created by another binding is rejected in programs with **N0308**. The loader ch
 - `custody = outbound` operations take a `Hold`, and `custody = internal` operations take a
   `Collection` (**N0903**);
 - `aborts_final = false` requires `abort_final_after = D` (**N0904**);
-- every operation declares a **key-addressable** `lookup` (its path uses `{key}` or the
-  correlation id derived from it), with "not found" as a defined answer (**N0905**,
-  ADR-0025);
+- every operation declares a **key-addressable** `lookup`: its path uses `{key}` and no other
+  placeholder, with "not found" as a defined answer (**N0905**, ADR-0025);
 - the adapter declares `not_found_final_after = D` and `idempotency_retention = D`
   (**N0906**, ADR-0025).
+- a `map_state` wildcard maps only to `Unknown` (**N0911**); a response maps `status` and
+  `reference` (**N0912**); a request uses only parameters and constants (**N0914**);
+- anything else malformed is **N0913**: a syntax error, a non-dotted path, an unknown or
+  repeated setting or clause, a missing `idempotency`, `async`, `http` or `map_state`, an
+  operation named `expect`, `status` or `collection`, a hold that is not the first parameter,
+  not exactly one `IdemKey`, or an unknown placeholder (ADR-0037).
 
 **FX rates (ADR-0033).** An FX adapter declares `rate_source = remote` (the default) or
 `rate_source = local`. A remote rate may be a network wait, so `fx::quote` ends the segment with a

@@ -1874,6 +1874,82 @@ yet: crash safety arrives in M4, behind a flag that cannot be forgotten.
   gains `nolos build`.
 - New dependency: the `sha2` crate.
 
+## ADR-0037 — Rail adapters: the loader, the HTTP mapping, and generated clients
+**Status:** Accepted
+**Context:** Prompt 29 asked for `nolos-rails`: parse `*.rail.nolos` files, give the type checker
+their types and custody, and generate TypeScript HTTP clients. Checking it found that
+`InternalLedger` had been removed (ADR-0024), that the type of `post()` already follows custody
+through the hold kind (ADR-0022), that `02` had no grammar for adapters, and that no adapter
+said what to send or how to read the answer.
+
+**Decision:**
+1. **`InternalLedger` stays removed** (ADR-0024 decision 9). Internal transfers are `capture` and
+   `credit`.
+2. **Custody types `post()` through the hold kind**, as before: an `internal` operation takes a
+   `Collection`, whose `post` gives `Money`, and an `outbound` one a `Hold`, whose `post` gives
+   `()` (N0903). The loaded adapters replace the type checker's hard-coded table, and they give
+   each operation's parameter types.
+3. **The adapter dialect has a grammar** (`02` §7.2), and `nolos-rails` parses it with its own
+   hand-written lexer: an adapter's strings have `{key}` placeholders, not interpolation.
+4. **Option A: the adapter says what to send and how to read the answer.**
+   - `request { … }` is a JSON template. It may only reference op parameters, their `@copy`
+     fields (`hold.amount`, `hold.amount.currency`) and constants; anything else is **N0914**.
+     An amount is sent as a decimal string in major units.
+   - `response { status = $.a, reference = $.b, amount = $.c, reason = $.d, … }` maps the answer.
+     Paths are dotted only, `$.a.b`: no filters, indexes or expressions (N0913). `status` and
+     `reference` are required (**N0912**). Any other name is a capture, usable as a `{name}`
+     placeholder in a path.
+   - `map_state { "completed" => Committed, …, _ => Unknown }`. The wildcard `_` may only map to
+     `Unknown` (**N0911**).
+   - `key_header = "X-CorrelationID"` sends the idempotency key as a header, for a rail that takes
+     it there (GSMA) rather than in the body (Mojaloop).
+5. **Amounts in responses are decimal strings in major units**, parsed exactly to minor units
+   with the currency's exponent, and never through a float. More decimals than the exponent, a
+   sign, an exponent or any other character is not an amount.
+6. **Anything uncertain is `Unknown`, never `Aborted`:** a missing response field, an
+   unparseable amount, an unmapped state, an HTTP timeout or network error, a 5xx, invalid JSON,
+   and a duplicate-key rejection (409, ADR-0025). A committed amount other than the hold's is
+   `Unknown` too (ADR-0023). Only a mapped `Aborted` state aborts.
+7. **The loader checks** N0902 to N0906 (moved here from M4), N0911 to N0914, and that every
+   operation declares one `IdemKey`, takes its hold or collection first, and is not named
+   `expect`, `status` or `collection`.
+8. **Built-in adapters ship in `rails/`**: `gsma_mm_v1_2.rail.nolos` and
+   `mojaloop_fspiop_v1_1.rail.nolos`, embedded in the compiler like the prelude. An error in
+   one is an internal compiler error. Mojaloop is added now because `p2p` and `payroll` use it.
+   Adapter files named in `nolos.toml` `[rails]` come later, and `Aggregator_Generic` stays M4.
+9. **Generated clients.** For each adapter a package's bindings use, `nolos build` writes
+   `rails/<file>.ts`: a typed client over a declarative spec. The engine, `HttpRail` in
+   `@nolos/runtime`, does the mapping, the amount parsing and every rule of decision 6, so each
+   rule has one implementation and one set of tests.
+   - The client sends the request, and asks `lookup` under the key for `p.status()`.
+   - Resending under `replay`, polling and callbacks are M4 (G5).
+   - A `HoldProbe` names its operation, so `status` knows which `lookup` to ask.
+   - The deposit rule for collections (ADR-0025) belongs to the M4 rail-report checker, not to
+     the client.
+10. **`timeout` is parsed and kept**, for G4's budgets at M5.
+11. **One amount parser, tested twice.** `nolos_rails::parse_major` is the reference, with a
+    `proptest`. It writes the shared vectors `tests/rails/amounts.json`, which the runtime's
+    `parseMajor` must agree with.
+
+**Guarantees affected:** none weakened. G2: an uncertain answer is never an abort. A rail's
+outcome is now typed from its adapter, not from a table.
+
+**Consequences:**
+- New codes N0911 to N0914. `02` §7 gains §7.2. `08` §1's adapters are rewritten in the new syntax.
+- The roadmap's M3 adapter item gains Mojaloop and the loader checks, and M4's loses them.
+
+**Settled while building:**
+- Every operation takes a hold or collection (decision 7), so `02` §7.2 drops `Outcome<T>`
+  for an operation without one.
+- `idempotency` and `async` are required settings (N0913).
+- `lookup` is asked with nothing but the key, possibly long after a crash, so `{key}` is its
+  only placeholder. `http` has only `{key}`, and `status` may also use a capture (M4 polls it).
+- A `HoldProbe` carries its hold's amount as well as its operation: a `Committed` from
+  `lookup` must match the amount and issues a `Receipt` for it. `StoredProbe` keeps both.
+- A lookup 404 is `Unknown`; making "not found" final after `not_found_final_after` (A4) is M4's.
+- An `Int` parameter is written into the request body as exact JSON digits, never through a
+  float.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0911]: the wildcard `_` maps to `Committed`
+   --> tests/rails/fail/N0911_wildcard_committed.rail.nolos:13:59
+   |
+13 |     map_state { "DONE" => Committed, "FAILED" => Aborted, _ => Committed }
+   |                                                           ^ a state nobody named
+   |
+   = help: map `_ => Unknown`, and name each state that commits or aborts: an unrecognised answer is never final (ADR-0037)

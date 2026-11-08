@@ -8,5 +8,9 @@
     { "module": "payroll", "file": "payroll.ts", "source": "examples/payroll.nolos", "irHash": "8bc420f819c3cc85351fb0115ce0ddcfba3d61f160bd7685194564f0a609e681" },
     { "module": "remittance", "file": "remittance.ts", "source": "examples/remittance.nolos", "irHash": "e634895bbf5d5c5cc0ec5f7f9e3eec3adb1e7a02b6cfa88a4dca704793972f33" },
     { "module": "tests", "file": "tests.ts", "source": "examples/tests.nolos", "irHash": "d7a405d6be05ac773f70e368276899476d20a06fba0d7acdd7c7b2d9f2591d82" }
+  ],
+  "rails": [
+    { "adapter": "GsmaMM_v1_2", "file": "rails/gsma_mm_v1_2.ts", "source": "rails/gsma_mm_v1_2.rail.nolos" },
+    { "adapter": "Mojaloop_FSPIOP_v1_1", "file": "rails/mojaloop_fspiop_v1_1.ts", "source": "rails/mojaloop_fspiop_v1_1.rail.nolos" }
   ]
 }

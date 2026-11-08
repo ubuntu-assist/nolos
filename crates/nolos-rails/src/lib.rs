@@ -1,5 +1,132 @@
-//! Rail adapter schema loader and built-in adapters.
+//! Rail adapters (`08` §1, ADR-0037): the `*.rail.nolos` loader and the built-in adapters.
+//!
+//! [`load`] lexes, parses and checks one adapter file (`02` §7.2). The built-in adapters in
+//! `rails/` are embedded like the prelude; [`builtins`] loads them once, and an error in one is
+//! an internal compiler error. The type checker reads each operation's parameters and custody
+//! from here, and the TypeScript backend generates a client from the same [`Adapter`].
 //!
 //! See `docs/04-compiler-architecture.md` §2.
 
 #![deny(unsafe_code)]
+
+mod amount;
+mod check;
+mod lex;
+mod model;
+mod parse;
+
+use std::sync::OnceLock;
+
+use nolos_diagnostics::Diagnostic;
+use nolos_span::{FileId, SourceMap};
+
+pub use amount::{format_major, parse_major};
+pub use check::RESERVED_OPS;
+pub use model::{
+    Adapter, AsyncMode, Custody, Endpoint, Field, Idempotency, Json, Method, OpDef, Param, ParamTy,
+    Response, Variant,
+};
+
+/// Loads the adapter in `text`, the contents of `file`.
+pub fn load(file: FileId, text: &str) -> Result<Adapter, Vec<Diagnostic>> {
+    let tokens = lex::lex(file, text).map_err(|d| vec![*d])?;
+    let raw = parse::parse(&tokens).map_err(|d| vec![*d])?;
+    check::check(raw)
+}
+
+/// A built-in adapter and the file it came from.
+#[derive(Debug)]
+pub struct Builtin {
+    /// The file name in `rails/`, e.g. `gsma_mm_v1_2.rail.nolos`.
+    pub file: &'static str,
+    /// The loaded adapter.
+    pub adapter: Adapter,
+}
+
+impl Builtin {
+    /// The file name without `.rail.nolos`, e.g. `gsma_mm_v1_2`: the generated client's name.
+    pub fn stem(&self) -> &'static str {
+        self.file.strip_suffix(".rail.nolos").unwrap_or(self.file)
+    }
+}
+
+/// The built-in adapter files, embedded (ADR-0037 decision 8).
+pub const BUILTIN_FILES: &[(&str, &str)] = &[
+    (
+        "gsma_mm_v1_2.rail.nolos",
+        include_str!("../../../rails/gsma_mm_v1_2.rail.nolos"),
+    ),
+    (
+        "mojaloop_fspiop_v1_1.rail.nolos",
+        include_str!("../../../rails/mojaloop_fspiop_v1_1.rail.nolos"),
+    ),
+];
+
+/// The built-in adapters, loaded once. `Err` is the rendered diagnostics of a broken built-in:
+/// an internal compiler error.
+pub fn builtins() -> Result<&'static [Builtin], String> {
+    static LOADED: OnceLock<Result<Vec<Builtin>, String>> = OnceLock::new();
+    LOADED
+        .get_or_init(|| {
+            let mut sources = SourceMap::new();
+            let mut out = Vec::new();
+            for (name, text) in BUILTIN_FILES {
+                let file = sources
+                    .add(format!("rails/{name}"), (*text).to_owned())
+                    .map_err(|e| e.to_string())?;
+                match load(file, text) {
+                    Ok(adapter) => out.push(Builtin {
+                        file: name,
+                        adapter,
+                    }),
+                    Err(diags) => {
+                        let mut text = format!("the built-in adapter `rails/{name}` is broken:\n");
+                        for d in diags {
+                            text.push_str(&d.render(&sources).map_err(|e| e.to_string())?);
+                        }
+                        return Err(text);
+                    }
+                }
+            }
+            Ok(out)
+        })
+        .as_ref()
+        .map(Vec::as_slice)
+        .map_err(Clone::clone)
+}
+
+/// The built-in adapter called `name`, if it exists and the built-ins load.
+pub fn find(name: &str) -> Option<&'static Builtin> {
+    builtins().ok()?.iter().find(|b| b.adapter.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtins_load() {
+        let b = builtins().unwrap_or_else(|e| panic!("{e}"));
+        let names: Vec<_> = b.iter().map(|b| b.adapter.name.as_str()).collect();
+        assert_eq!(names, ["GsmaMM_v1_2", "Mojaloop_FSPIOP_v1_1"]);
+        let gsma = find("GsmaMM_v1_2").map(|b| &b.adapter);
+        let debit = gsma.and_then(|a| a.op("debit"));
+        assert_eq!(debit.map(|o| o.custody), Some(Custody::Internal));
+        assert_eq!(debit.map(|o| o.params[0].ty), Some(ParamTy::Collection));
+        assert_eq!(debit.map(OpDef::key_index), Some(2));
+        let credit = gsma.and_then(|a| a.op("credit"));
+        assert_eq!(credit.map(|o| o.custody), Some(Custody::Outbound));
+        assert_eq!(
+            gsma.and_then(|a| a.key_header.as_deref()),
+            Some("X-CorrelationID")
+        );
+        let mojaloop = find("Mojaloop_FSPIOP_v1_1").map(|b| &b.adapter);
+        assert_eq!(mojaloop.map(|a| a.idempotency), Some(Idempotency::Replay));
+        assert_eq!(mojaloop.map(|a| a.not_found_final_after_ms), Some(30_000));
+        assert_eq!(
+            mojaloop.map(|a| a.idempotency_retention_ms),
+            Some(30 * 86_400_000)
+        );
+        assert!(find("Aggregator_Generic").is_none());
+    }
+}

@@ -53,6 +53,10 @@ export class HoldProbe {
     readonly binding: string,
     /** The key the request was sent with, so the binding can be asked again (ADR-0036). */
     readonly key: string,
+    /** The operation that was asked, so `status` knows which `lookup` to use (ADR-0037). */
+    readonly op: string,
+    /** The hold's amount, which a later `Committed` must match (ADR-0023). */
+    readonly amount: Amount,
   ) {
     invariant(token === ISSUE, "only the runtime issues a Probe");
   }

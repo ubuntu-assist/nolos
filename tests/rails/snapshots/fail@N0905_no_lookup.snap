@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0905]: adapter operation `transfer` has no key-addressable `lookup`
+  --> tests/rails/fail/N0905_no_lookup.rail.nolos:7:6
+  |
+7 |   op transfer(hold: Hold<C, h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
+  |      ^^^^^^^^ no `lookup` clause
+  |
+  = help: declare `lookup GET "…/{key}"`, so a request is never resent blind (ADR-0025)

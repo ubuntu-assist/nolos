@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0913]: `$.ids[0]` is not a dotted path
+   --> tests/rails/fail/N0913_index_path.rail.nolos:12:46
+   |
+12 |     response { status = $.state, reference = $.ids[0] }
+   |                                              ^^^^^^^^ paths are `$.a.b`: no filters, indexes, wildcards or expressions
+   |
+   = help: see the adapter grammar in `docs/02-grammar.md` §7.2 (ADR-0037)
