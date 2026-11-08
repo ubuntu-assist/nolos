@@ -3,6 +3,15 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, `@nolos/runtime/postgres` (ADR-0035): `PostgresLedger` over `pg` or PGlite, with the
+  complete `07` §2 DDL as migrations. The database enforces conservation per transaction, the
+  hold typestate, write-ahead and version bumps. Every transaction is `SERIALIZABLE`, retried on
+  a serialization failure. The `DeferScheduler` follows `07` §3 (leases with `SKIP LOCKED`,
+  version checks, the arm's first segment with the row, `until` clamped and journaled).
+  Escalations are persisted and listed, and the Postgres journal shares the hash chain. One
+  conformance suite runs on every ledger, including a race of expiry against write-ahead, and
+  the real Postgres 16 run is a required CI job. A fuzzer-found printer bug (a switch with only
+  `otherwise`) is fixed.
 - M3, `@nolos/runtime` (TS, ADR-0034): `Amount`, `Money` and `Remainder` in `bigint` minor
   units, exact `Decimal` and `Percent`, the four rounding modes, rendering in `en` and `fr`
   (`[build] locale` in `nolos.toml`, N0909 for an unknown one), `Outcome`/`Result`/`Option` with

@@ -48,6 +48,8 @@ interface State {
   unattributed: Unattributed[];
   suspense: { currency: string; minor: bigint; escalation: string }[];
   escalations: Escalation[];
+  /** `binding|key` → the hold it is bound to (ADR-0024, ADR-0035). */
+  keys: Map<string, string>;
   next: number;
 }
 
@@ -77,6 +79,7 @@ export class InMemoryLedger implements Ledger {
       unattributed: [],
       suspense: [],
       escalations: [],
+      keys: new Map(),
       next: 1,
     },
     tx: undefined,
@@ -314,6 +317,11 @@ export class InMemoryLedger implements Ledger {
       if (r.kind === "collection") {
         invariant(r.binding === request.binding, `collection ${hold.id} belongs to ${r.binding}`);
       }
+      const bound = `${request.binding}|${request.key}`;
+      const other = this.st.s.keys.get(bound);
+      // M4 turns this into `Aborted(DuplicateKey)` (ADR-0024, ADR-0035).
+      invariant(other === undefined || other === hold.id, `key ${request.key} is bound to hold ${other ?? "?"}`);
+      this.st.s.keys.set(bound, hold.id);
       r.state = "Pending";
       r.binding = request.binding;
       r.key = request.key;

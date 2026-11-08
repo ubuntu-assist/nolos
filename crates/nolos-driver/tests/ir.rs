@@ -350,6 +350,19 @@ fn pending_rules_have_breaking_modules() {
     }
 }
 
+/// Inputs the fuzzer found that once printed text the parser could not read back.
+#[test]
+fn printed_text_parses_back() {
+    // A non-enum switch with only `otherwise` printed `%o, , otherwise: bb1` (CI run 42457143708).
+    let found =
+        "; expect5\nmodule t\n\nfn @t::f(%o: Outcomcheckpointe<Int>) -> () effects{} {\nbb0:\n  \
+                 switch.outcome %o, otherwise: bb1\nbb1(%n: Int):\n  return ()\n}\n";
+    let module = nolos_ir::parse(found).unwrap();
+    let text = nolos_ir::print(&module);
+    let again = nolos_ir::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(nolos_ir::print(&again), text);
+}
+
 /// The parser reports what it cannot read, however hostile, and never panics.
 #[test]
 fn malformed_kir_is_an_error() {

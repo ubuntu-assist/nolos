@@ -81,17 +81,24 @@ fn term(f: &Function, t: &Term) -> String {
             arms,
             otherwise,
         } => {
-            let shown = list(arms.iter().map(|(n, t)| format!("{n}: {}", target(f, t))));
-            let mut out = format!("{} %{}, ", kind.as_str(), f.value_name(*value));
-            if *kind == SwitchKind::Enum {
-                let _ = write!(out, "[{shown}]");
+            let shown = arms.iter().map(|(n, t)| format!("{n}: {}", target(f, t)));
+            let mut parts: Vec<String> = if *kind == SwitchKind::Enum {
+                vec![format!("[{}]", list(shown))]
             } else {
-                out.push_str(&shown);
-            }
-            if let Some(t) = otherwise {
-                let _ = write!(out, ", otherwise: {}", target(f, t));
-            }
-            out
+                shown.collect()
+            };
+            // One list, so a switch with only `otherwise` has no empty arm before it.
+            parts.extend(
+                otherwise
+                    .iter()
+                    .map(|t| format!("otherwise: {}", target(f, t))),
+            );
+            format!(
+                "{} %{}, {}",
+                kind.as_str(),
+                f.value_name(*value),
+                parts.join(", ")
+            )
         }
         Term::Return(Some(v)) => format!("return %{}", f.value_name(*v)),
         Term::Return(None) => "return ()".to_owned(),

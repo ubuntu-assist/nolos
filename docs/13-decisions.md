@@ -1746,6 +1746,71 @@ the journal never holds a `Pin`.
   progress note, unticked), CLAUDE.md, `nolos.toml.example` and N0909's wording change.
 - `nolos.toml` gains `[build] locale`.
 
+## ADR-0035 — Postgres ledger, defer scheduler and escalation records
+**Status:** Accepted
+**Context:** Prompt 27 asked for a Postgres ledger, the defer scheduler, the escalation queue and
+integration tests with testcontainers. The `07` §2 schema was an outline, with no types, keys or
+triggers, and it did not match the in-memory ledger. Postgres `bigint` is 64-bit, against `01`
+§3's 128 bits. The escalation queue's resolve API and multi-segment arms are M4 items, and this
+machine has no Docker.
+
+**Decision:**
+1. **Only M3's part of the prompt is built** (ground rule 2), which is what the roadmap's M3
+   runtime item lists:
+   - `PostgresLedger`, a second implementation of `Ledger` (ADR-0034);
+   - the `DeferScheduler`, which runs an arm's first segment atomically with the row's update
+     (`07` §3). Later segments resume from checkpoints with M4's durable flows;
+   - escalation records, persisted and listed. Resolving them stays with the M4
+     `EscalationQueue` item.
+2. **`07` §2 is complete DDL, and the source of the migrations.** A test fails if
+   `runtime/ts/migrations/*.sql` differs from the SQL in `07` §2.
+   - Money columns are `numeric(40, 0)`, read into `bigint`: at least 128 bits (`01` §3).
+   - Account kinds add `custody`, `hold`, `outbound`, `external` and `seed` to `wallet`,
+     `designated`, `collection`, `suspense` and `fx_desk`, so the schema is the in-memory ledger's
+     model.
+   - Entries are append-only. A trigger applies each entry to `balances`, and a deferred
+     constraint trigger checks at commit that every transaction sums to zero per currency.
+   - A trigger allows only the hold transitions of `03` §5, and requires each update to bump
+     `version`. A `CHECK` makes write-ahead visible: a `Pending` or `Posted` hold has its binding
+     and key.
+3. **Every ledger transaction runs at `SERIALIZABLE`**, and is retried on a serialization failure
+   (`40001`) or a deadlock (`40P01`), up to 8 attempts. A retry undoes the attempt's in-process
+   effects: money, evidence and quotes it used.
+4. **One conformance suite for every `Ledger`.** The same tests run against `InMemoryLedger`,
+   against `PostgresLedger` on PGlite (Postgres in WebAssembly, in `npm test`), and against
+   `PostgresLedger` on a real Postgres 16. The suite includes a concurrency test: `expire` and
+   `markPending` raced on the same `Reserved` hold always end with exactly one winner, and the
+   money is conserved.
+5. **The real-Postgres run is a required CI gate.** The `runtime/ts (Postgres 16)` job sets
+   `NOLOS_REQUIRE_PG=1`, and the suite fails rather than skips if no database is configured.
+   Testcontainers is not used: GitHub's service containers give the same Postgres without Docker
+   on developer machines.
+6. **The scheduler** (`07` §3):
+   - `schedule` writes the row in the caller's ledger transaction, and clamps `until` to
+     `sentAt + retention` when both are known, journaling each clamp.
+   - A worker leases due rows with `FOR UPDATE SKIP LOCKED` (30 s by default), asks the injected
+     status source outside any transaction, then runs the arm and moves the row to `done` (or to
+     `running` at segment 1) in one transaction. That transaction checks that the row still has
+     the version the lease took, so a worker whose lease expired changes nothing.
+   - `Unknown` reschedules at `now + every`. At or after `until`, the `Timeout` arm runs instead
+     of a status request.
+   - The status source and the arms are injected interfaces until the M3 rails registry and the
+     TypeScript backend exist.
+7. **Every timestamp comes from the injected `Clock`** (ADR-0034), never from the database's
+   `now()`, so tests and the simulator control time.
+8. **Key binding starts:** `markPending` records `(binding, key) → hold`. A key already bound to
+   another hold throws `NolosInternalError` for now. M4's key-binding item turns that into
+   `Aborted(DuplicateKey)` (ADR-0024).
+9. **Tooling:** `pg` 8.23.1 with `@types/pg` 8.23.1, `@electric-sql/pglite` 0.5.11, pinned. The
+   migrations are numbered `.sql` files, applied once each and recorded in `schema_migrations`.
+
+**Guarantees affected:** none weakened. The database now enforces conservation per transaction,
+the hold typestate, and write-ahead before a hold is `Pending`.
+
+**Consequences:**
+- `07` §2 and §3 are rewritten, and `10` and `11` updated.
+- CI gains a required `runtime/ts (Postgres 16)` job.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

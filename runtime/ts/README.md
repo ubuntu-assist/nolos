@@ -10,10 +10,15 @@ up, by refusing evidence for the wrong hold or money used twice.
 - `Ledger` and `InMemoryLedger`: double-entry, atomic transactions.
 - `Journal`: hash-chained over RFC 8785 canonical JSON, and never records a `Pin`.
 
+`@nolos/runtime/postgres` (ADR-0035) has `PostgresLedger`, the `DeferScheduler`, the
+`EscalationQueue` listing, `PostgresJournal` and the migrations of `docs/07-runtime.md` §2, over
+`pg` (an optional peer dependency) or PGlite.
+
 `@nolos/runtime/internal` is for generated code and rail adapters: it issues evidence, money
 and quotes. Programs never name it.
 
 ```sh
 npm ci
-npm test        # typecheck, the no-floats check, then vitest
+npm test        # typecheck, the no-floats check, then vitest (PGlite included)
+NOLOS_PG_URL=postgres://postgres:postgres@localhost:5432/postgres npm test   # also real Postgres
 ```

@@ -1,0 +1,9 @@
+; expect5
+module t
+
+fn @t::f(%o: Outcomcheckpointe<Int>) -> () effects{} {
+bb0:
+  switch.outcome %o, otherwise: bb1
+bb1(%n: Int):
+  return ()
+}

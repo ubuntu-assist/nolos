@@ -56,6 +56,40 @@ jobs:
       - name: build
         run: npm run build
 
+  # A required gate (ADR-0035): the conformance suite against a real Postgres 16. The suite
+  # fails instead of skipping when NOLOS_REQUIRE_PG is set and no database answers.
+  runtime-ts-postgres:
+    name: runtime/ts (Postgres 16)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      NOLOS_PG_URL: postgres://postgres:postgres@localhost:5432/postgres
+      NOLOS_REQUIRE_PG: "1"
+    defaults:
+      run:
+        working-directory: runtime/ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: runtime/ts/package-lock.json
+      - run: npm ci
+      - name: conformance suite and scheduler on Postgres 16
+        run: npm test
+
   fuzz:
     name: fuzz smoke (5 min per target)
     runs-on: ubuntu-latest
@@ -83,7 +117,7 @@ jobs:
         working-directory: fuzz
         run: |
           mkdir -p corpus/kir_parser
-          cargo +nightly fuzz run kir_parser corpus/kir_parser ../tests/ir/verify \
+          cargo +nightly fuzz run kir_parser corpus/kir_parser ../tests/ir/verify seeds/kir_parser \
             -- -dict=kir.dict -max_total_time=300
       - name: verifier
         working-directory: fuzz

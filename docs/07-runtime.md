@@ -16,65 +16,337 @@ compiler. The runtime must never contain business logic.
 | Key binding (ADR-0024, ADR-0025) | `idem_keys` binds `(binding, key)` on first use to one hold id. A key reused for another hold is never sent: it returns `Aborted(DuplicateKey)`. A resume of the same hold returns the original result, or the rail's current status (lookup or status) if the original was `Unknown`. A rail's own duplicate-key rejection is delivered as `Unknown`, never `Aborted` |
 | Durable flows (ADR-0024, ADR-0025) | Flows and defer arms run as segmented state machines: one atomic ledger transaction per segment, a checkpoint (with its segment index) before each rail request, resume after a crash from the last checkpoint. **A checkpointed request is never resent**: it is resumed only by lookup or status. "Not found" is `Unknown` until the adapter's `not_found_final_after`, then final as never received (A4). A `Reserved` hold that was never sent may expire; expiry aborts the owning flow atomically: the hold returns to its wallet, everything else the flow owns is escalated, and the flow's checkpoints are deleted (as for a failed split) |
 | Rail-report checker | Under assumptions A1 and A1′ (`01` §4), a report that contradicts a final one (e.g. success after a final abort, or after `abort_final_after`) is journaled and sent to the `EscalationQueue` as a reconciliation exception. For adapters with `aborts_final = false`, non-final failures are delivered to programs as `Unknown`. A commit for an amount other than the hold's is journaled, opens a reconciliation exception, and is delivered as `Unknown`, never `Committed`; the hold itself is left to the program (ADR-0023). For a `Collection`, `Committed` is delivered only when the report says committed **and** the recorded deposit equals the expected amount; a deposit with an abort report, a commit with no deposit by `until`, or a short or long deposit is journaled and opens a reconciliation exception (ADR-0025). The same **finality rule** (`aborts_final`, `abort_final_after`, the amount match, `not_found_final_after`) decides whether evidence offered to the `EscalationQueue` is final |
-| Ledger adapters | `PostgresLedger` (double-entry tables, provided migrations), `TigerBeetleLedger`, `FormanceLedger` |
+| Ledger adapters | `PostgresLedger` (`@nolos/runtime/postgres`, ADR-0035): the §2 schema and its migrations, every transaction `SERIALIZABLE` and retried on a serialization failure, through `pg` or PGlite. It passes the same conformance suite as `InMemoryLedger`, including a race of expiry against write-ahead. `TigerBeetleLedger`, `FormanceLedger` later |
 | `Rails` registry | Loads generated rail clients; HTTP, auth, callbacks, signature verification |
 | `DeferScheduler` | Durable timers for `defer reconcile`; stores state in the ledger DB (outbox table); at-least-once wake-up, exactly-once arm execution via a per-defer lease + state version. The arm's first segment commits with the row's move to `running`; a resumed arm continues from its last checkpoint and never restarts (ADR-0025). `until` is clamped to the request's send time plus `idempotency_retention`, and each clamp is journaled. It owns the values a defer captured: a later flow stop does not escalate them, and expiry never touches them (ADR-0023) |
 | `Journal` | Append-only, hash-chained audit log: each entry is the SHA-256 of the RFC 8785 (JCS) canonical JSON of `{ seq, prevHash, kind, payload, createdAt }`, from a `prevHash` of 64 zeros, so the Kotlin and Go runtimes reproduce the same hashes. A `bigint` is a decimal string, a `number` must be a safe integer, an `Amount` is `{ currency, minor, scale }`. Merkle root export later (ADR-0034) |
-| `EscalationQueue` | Persists escalated holds/probes, suspense and unattributed records, and reconciliation exceptions for human review; exposes a list/resolve API. Resolving an escalated `Collection` as *received* moves its **recorded deposit** from the collection account to a named account (journaled); as *not received* it closes it. Either way it leaves `owed(K)` (ADR-0023, ADR-0025). Resolving an outbound `Hold`: *delivered* (counted as posted), *partially delivered* (`n′ < n` delivered, the rest refunded; a commit above `n` is delivered and the excess journaled as a rail dispute) or *refunded* (back to its wallet). A suspense or unattributed **record** is released **in full** to the destination configured for its kind and currency (`[escalation.destinations]`), never to an approver's choice. **Every close requires evidence** (ADR-0024, ADR-0025): a final rail outcome naming the escalation's `(key, hold)` and final under the finality rule; *never sent* (a final "not found", or the runtime's record of `Aborted(DuplicateKey)`), which allows only refunded or not received; or *internal origin* (journal entries, for suspense money that came from our own ledger). A `DuplicateKey` hold can only be refunded. Each deposit or statement line justifies at most one resolution (unique constraint). Evidence is stored with the approvers' identities. Above `[escalation] second_approver_above` (per currency, `nolos.toml`), a second, different approver is required, **per record**. A deposit arriving after a close goes to `U(K)` (ADR-0024) |
-| `Clock` | Injectable (real / simulated) |
+| `EscalationQueue` | M3 persists escalations and lists them (ADR-0035); the resolve API below is M4. Persists escalated holds/probes, suspense and unattributed records, and reconciliation exceptions for human review; exposes a list/resolve API. Resolving an escalated `Collection` as *received* moves its **recorded deposit** from the collection account to a named account (journaled); as *not received* it closes it. Either way it leaves `owed(K)` (ADR-0023, ADR-0025). Resolving an outbound `Hold`: *delivered* (counted as posted), *partially delivered* (`n′ < n` delivered, the rest refunded; a commit above `n` is delivered and the excess journaled as a rail dispute) or *refunded* (back to its wallet). A suspense or unattributed **record** is released **in full** to the destination configured for its kind and currency (`[escalation.destinations]`), never to an approver's choice. **Every close requires evidence** (ADR-0024, ADR-0025): a final rail outcome naming the escalation's `(key, hold)` and final under the finality rule; *never sent* (a final "not found", or the runtime's record of `Aborted(DuplicateKey)`), which allows only refunded or not received; or *internal origin* (journal entries, for suspense money that came from our own ledger). A `DuplicateKey` hold can only be refunded. Each deposit or statement line justifies at most one resolution (unique constraint). Evidence is stored with the approvers' identities. Above `[escalation] second_approver_above` (per currency, `nolos.toml`), a second, different approver is required, **per record**. A deposit arriving after a close goes to `U(K)` (ADR-0024) |
+| `Clock` | Injectable (real / simulated): every timestamp, in the ledger, the scheduler and the journal, comes from it, never from the database (ADR-0035) |
 | `Notifier` | SMS/push abstraction (Africa's Talking, Twilio, etc. via plugins) |
 
-## 2. Postgres reference schema (outline)
+## 2. Postgres schema (ADR-0035)
 
-```
-accounts(id, kind, currency, scale, owner_ref, binding, created_at)
-    -- kind ∈ {wallet, collection, suspense, fx_desk, designated}; binding only for collection
-entries(id, tx_id, account_id, amount_minor, direction, created_at)    -- double-entry
-flows(invocation_id PK, flow, args_hash, state, result_json, created_at, finished_at)
-checkpoints(id, invocation_id, defer_id NULL, segment_index, continuation_json, owned_json,
-            binding NULL, idem_key NULL, hold_id NULL, request_hash NULL, sent_at NULL,
-            created_at)                                 -- deleted when the flow or arm is aborted
-    -- continuation_json is a stack of frames (function, segment, live values), ADR-0033
-holds(id, kind, account_id, binding NULL, idem_key NULL, amount_minor, deposited_minor,
-      state, expires_at, version)                      -- kind ∈ {hold, collection}
-defers(id, invocation_id, defer_id, state, arm NULL, segment_index, next_run_at, until_at,
-       lease_until, version)                           -- state ∈ {scheduled, running, done}
-idem_keys(binding, key, hold_id, request_hash, response_json, created_at,
-          PRIMARY KEY (binding, key))
-deposits(id, binding, rail_ref, currency, amount_minor, hold_id NULL, unattributed_id NULL,
-         received_at, UNIQUE (binding, rail_ref))
-suspense(id, currency, amount_minor, origin_tx_id, escalation_id, destination NULL, status)
-unattributed(id, binding, currency, amount_minor, deposit_id, destination NULL, status)
-escalations(id, kind, ref_id, payload_json, status, evidence_kind NULL, evidence_ref NULL,
-            approver_1 NULL, approver_2 NULL, created_at, resolved_at NULL,
-            UNIQUE (evidence_kind, evidence_ref))
-    -- evidence_kind ∈ {final_status, statement_line, deposit, never_sent, internal_origin}
-journal(seq, prev_hash, hash, kind, payload_json, created_at)
+This is the DDL of `PostgresLedger`, and the source of `runtime/ts/migrations/`: a test fails if
+the two differ. Every runtime's Postgres backend uses it.
+
+- Money is `numeric(40, 0)`: at least 128 bits of minor units (`01` §3). Times are epoch
+  milliseconds from the runtime's `Clock`, never the database's `now()`.
+- Every transaction runs at `SERIALIZABLE`, and is retried on a serialization failure or a
+  deadlock.
+- The database enforces conservation per transaction, the hold typestate and write-ahead: a
+  deferred constraint trigger sums every transaction to zero per currency at commit; a trigger
+  allows only the transitions of `03` §5 and requires each update to bump `version`; a `CHECK`
+  requires a `Pending` or `Posted` hold to name its binding and key.
+
+`0001_ledger.sql`:
+
+```sql
+-- Accounts, double-entry, holds, deposits, suspense, escalations and the journal (ADR-0035).
+-- Money is numeric(40, 0): at least 128 bits of minor units (`01` §3). Times are epoch
+-- milliseconds from the runtime's Clock, never the database's now().
+
+CREATE SEQUENCE ids;
+
+CREATE TABLE accounts (
+  id          text PRIMARY KEY,
+  kind        text NOT NULL CHECK (kind IN ('wallet', 'designated', 'collection', 'suspense',
+                                            'fx_desk', 'custody', 'hold', 'outbound',
+                                            'external', 'seed')),
+  binding     text,
+  created_at  bigint NOT NULL,
+  CHECK ((binding IS NOT NULL) = (kind IN ('collection', 'outbound', 'external')))
+);
+
+-- One row per account and currency. Only accounts outside the ledger may go negative.
+CREATE TABLE balances (
+  account_id  text NOT NULL REFERENCES accounts (id),
+  currency    char(3) NOT NULL,
+  minor       numeric(40, 0) NOT NULL DEFAULT 0,
+  outside     boolean NOT NULL,
+  PRIMARY KEY (account_id, currency),
+  CHECK (outside OR minor >= 0)
+);
+
+CREATE TABLE transactions (
+  id          bigserial PRIMARY KEY,
+  created_at  bigint NOT NULL
+);
+
+CREATE TABLE entries (
+  id          bigserial PRIMARY KEY,
+  tx_id       bigint NOT NULL REFERENCES transactions (id),
+  account_id  text NOT NULL REFERENCES accounts (id),
+  currency    char(3) NOT NULL,
+  delta       numeric(40, 0) NOT NULL CHECK (delta <> 0)
+);
+
+CREATE FUNCTION append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+END $$;
+
+CREATE TRIGGER entries_append_only BEFORE UPDATE OR DELETE ON entries
+  FOR EACH ROW EXECUTE FUNCTION append_only();
+
+-- Each entry moves its account's balance. The row is created at zero, then updated, because
+-- Postgres checks a CHECK on the row an INSERT proposes before it resolves ON CONFLICT: a debit
+-- proposed as a new row would fail even when the existing balance covers it.
+CREATE FUNCTION apply_entry() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO balances (account_id, currency, minor, outside)
+  SELECT NEW.account_id, NEW.currency, 0, kind IN ('outbound', 'external', 'seed')
+  FROM accounts WHERE id = NEW.account_id
+  ON CONFLICT (account_id, currency) DO NOTHING;
+  UPDATE balances SET minor = minor + NEW.delta
+  WHERE account_id = NEW.account_id AND currency = NEW.currency;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER entries_apply AFTER INSERT ON entries
+  FOR EACH ROW EXECUTE FUNCTION apply_entry();
+
+-- Conservation: at commit, every transaction sums to zero in every currency.
+CREATE FUNCTION check_balanced() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (SELECT sum(delta) FROM entries
+      WHERE tx_id = NEW.tx_id AND currency = NEW.currency) <> 0 THEN
+    RAISE EXCEPTION 'transaction % does not balance in %', NEW.tx_id, NEW.currency;
+  END IF;
+  RETURN NULL;
+END $$;
+
+CREATE CONSTRAINT TRIGGER entries_balanced AFTER INSERT ON entries
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION check_balanced();
+
+CREATE TABLE holds (
+  id               text PRIMARY KEY,
+  seq              bigint NOT NULL UNIQUE,
+  kind             text NOT NULL CHECK (kind IN ('hold', 'collection')),
+  state            text NOT NULL CHECK (state IN ('Reserved', 'Pending', 'Posted', 'Voided',
+                                                  'Captured', 'Escalated', 'Expired', 'Split')),
+  currency         char(3) NOT NULL,
+  scale            smallint NOT NULL CHECK (scale BETWEEN 0 AND 6),
+  amount_minor     numeric(40, 0) NOT NULL CHECK (amount_minor >= 0),
+  deposited_minor  numeric(40, 0) NOT NULL DEFAULT 0,
+  source           text NOT NULL,
+  binding          text,
+  idem_key         text,
+  request_hash     text,
+  parent_id        text REFERENCES holds (id),
+  expires_at       bigint NOT NULL,
+  version          integer NOT NULL DEFAULT 0,
+  CHECK (deposited_minor >= 0 AND deposited_minor <= amount_minor),
+  CHECK (kind = 'collection' OR deposited_minor = 0),
+  CHECK (kind = 'hold' OR binding IS NOT NULL),
+  -- Write-ahead (ADR-0024): a hold sent to a rail names the binding and key it was sent with.
+  CHECK (state NOT IN ('Pending', 'Posted') OR (binding IS NOT NULL AND idem_key IS NOT NULL))
+);
+
+-- The typestate of `03` §5, and optimistic concurrency: every update bumps the version.
+CREATE FUNCTION hold_transition() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.version <> OLD.version + 1 THEN
+    RAISE EXCEPTION 'hold % updated without bumping its version', OLD.id;
+  END IF;
+  IF NEW.kind <> OLD.kind OR NEW.currency <> OLD.currency OR NEW.scale <> OLD.scale
+     OR NEW.amount_minor <> OLD.amount_minor OR NEW.seq <> OLD.seq THEN
+    RAISE EXCEPTION 'hold % changed what it holds', OLD.id;
+  END IF;
+  IF NEW.state <> OLD.state AND (OLD.state, NEW.state) NOT IN (
+       ('Reserved', 'Pending'), ('Reserved', 'Voided'), ('Reserved', 'Captured'),
+       ('Reserved', 'Expired'), ('Reserved', 'Split'), ('Reserved', 'Escalated'),
+       ('Pending', 'Posted'), ('Pending', 'Voided'), ('Pending', 'Escalated')) THEN
+    RAISE EXCEPTION 'hold %: % to % is not a transition', OLD.id, OLD.state, NEW.state;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER holds_transition BEFORE UPDATE ON holds
+  FOR EACH ROW EXECUTE FUNCTION hold_transition();
+
+-- A key binds to one hold (ADR-0024, ADR-0025).
+CREATE TABLE idem_keys (
+  binding        text NOT NULL,
+  key            text NOT NULL,
+  hold_id        text NOT NULL REFERENCES holds (id),
+  request_hash   text NOT NULL,
+  response_json  text,
+  created_at     bigint NOT NULL,
+  PRIMARY KEY (binding, key)
+);
+
+-- Only deposits credit a collection account (ADR-0025).
+CREATE TABLE deposits (
+  id                bigserial PRIMARY KEY,
+  binding           text NOT NULL,
+  rail_ref          text NOT NULL,
+  currency          char(3) NOT NULL,
+  amount_minor      numeric(40, 0) NOT NULL CHECK (amount_minor > 0),
+  hold_id           text REFERENCES holds (id),
+  attributed_minor  numeric(40, 0) NOT NULL,
+  received_at       bigint NOT NULL,
+  UNIQUE (binding, rail_ref),
+  CHECK (attributed_minor >= 0 AND attributed_minor <= amount_minor)
+);
+
+CREATE TABLE unattributed (
+  id            bigserial PRIMARY KEY,
+  binding       text NOT NULL,
+  currency      char(3) NOT NULL,
+  amount_minor  numeric(40, 0) NOT NULL CHECK (amount_minor > 0),
+  deposit_id    bigint REFERENCES deposits (id),
+  rail_ref      text NOT NULL,
+  destination   text,
+  status        text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'released'))
+);
+
+CREATE TABLE escalations (
+  id             text PRIMARY KEY,
+  kind           text NOT NULL CHECK (kind IN ('hold', 'collection', 'suspense', 'probe',
+                                               'exception')),
+  ref_id         text,
+  payload_json   text NOT NULL,
+  status         text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+  evidence_kind  text CHECK (evidence_kind IN ('final_status', 'statement_line', 'deposit',
+                                               'never_sent', 'internal_origin')),
+  evidence_ref   text,
+  approver_1     text,
+  approver_2     text,
+  created_at     bigint NOT NULL,
+  resolved_at    bigint,
+  -- One resolution per deposit or statement line (ADR-0025).
+  UNIQUE (evidence_kind, evidence_ref),
+  CHECK (approver_2 IS NULL OR approver_2 <> approver_1),
+  CHECK ((status = 'resolved') = (resolved_at IS NOT NULL))
+);
+
+-- One record per escalation of money, released in full (ADR-0025).
+CREATE TABLE suspense (
+  id             bigserial PRIMARY KEY,
+  currency       char(3) NOT NULL,
+  amount_minor   numeric(40, 0) NOT NULL CHECK (amount_minor > 0),
+  origin_tx_id   bigint NOT NULL REFERENCES transactions (id),
+  escalation_id  text NOT NULL REFERENCES escalations (id),
+  destination    text,
+  status         text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'released'))
+);
+
+CREATE TABLE journal (
+  seq           bigint PRIMARY KEY CHECK (seq >= 0),
+  prev_hash     char(64) NOT NULL,
+  hash          char(64) NOT NULL UNIQUE,
+  kind          text NOT NULL,
+  payload_json  text NOT NULL,
+  created_at    bigint NOT NULL
+);
+
+CREATE TRIGGER journal_append_only BEFORE UPDATE OR DELETE ON journal
+  FOR EACH ROW EXECUTE FUNCTION append_only();
 ```
 
-Invariants enforced by DB constraints where possible: sum of entries per tx = 0; hold state
-transitions via a `CHECK` + trigger; `deposited_minor ≤ amount_minor` for collections; one
-resolution per deposit or statement line (the `UNIQUE` on `escalations`); `approver_2 ≠
-approver_1`; only `collection` accounts have a `binding` (ADR-0025).
+`0002_flows.sql`:
+
+```sql
+-- Invocations, defers and checkpoints (ADR-0025, ADR-0033, ADR-0035).
+
+CREATE TABLE flows (
+  invocation_id  text PRIMARY KEY,
+  flow           text NOT NULL,
+  args_hash      text NOT NULL,
+  state          text NOT NULL CHECK (state IN ('running', 'done', 'aborted')),
+  result_json    text,
+  created_at     bigint NOT NULL,
+  finished_at    bigint,
+  CHECK ((state = 'running') = (finished_at IS NULL))
+);
+
+-- The outbox of `defer reconcile` (`07` §3).
+CREATE TABLE defers (
+  id             text PRIMARY KEY,
+  invocation_id  text REFERENCES flows (invocation_id),
+  defer_id       text NOT NULL,
+  state          text NOT NULL CHECK (state IN ('scheduled', 'running', 'done')),
+  arm            text CHECK (arm IN ('committed', 'aborted', 'timeout')),
+  segment_index  integer NOT NULL DEFAULT 0 CHECK (segment_index >= 0),
+  probe_json     text NOT NULL,
+  captured_json  text NOT NULL,
+  every_ms       bigint NOT NULL CHECK (every_ms > 0),
+  next_run_at    bigint NOT NULL,
+  until_at       bigint NOT NULL,
+  lease_owner    text,
+  lease_until    bigint,
+  version        integer NOT NULL DEFAULT 0,
+  created_at     bigint NOT NULL,
+  CHECK ((state = 'scheduled') = (arm IS NULL)),
+  CHECK ((state = 'scheduled') = (segment_index = 0)),
+  CHECK ((lease_owner IS NULL) = (lease_until IS NULL))
+);
+
+CREATE INDEX defers_due ON defers (next_run_at) WHERE state = 'scheduled';
+
+CREATE FUNCTION bump_version() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.version <> OLD.version + 1 THEN
+    RAISE EXCEPTION '% % updated without bumping its version', TG_TABLE_NAME, OLD.id;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER defers_version BEFORE UPDATE ON defers
+  FOR EACH ROW EXECUTE FUNCTION bump_version();
+
+-- A checkpoint belongs to one flow invocation or one defer arm, and stores its frames (ADR-0033).
+CREATE TABLE checkpoints (
+  id                 bigserial PRIMARY KEY,
+  invocation_id      text REFERENCES flows (invocation_id) ON DELETE CASCADE,
+  defer_row          text REFERENCES defers (id) ON DELETE CASCADE,
+  segment_index      integer NOT NULL CHECK (segment_index >= 1),
+  continuation_json  text NOT NULL,
+  owned_json         text NOT NULL,
+  binding            text,
+  idem_key           text,
+  hold_id            text REFERENCES holds (id),
+  request_hash       text,
+  sent_at            bigint,
+  created_at         bigint NOT NULL,
+  CHECK (num_nonnulls(invocation_id, defer_row) = 1)
+);
+```
 
 ## 3. Defer execution contract
 
+The `DeferScheduler` (ADR-0035) runs this over the `defers` table of §2. Its collaborators are
+injected: a **status source** that asks a binding about a probe, the **arms** of each defer as
+generated code, a `Clock`, and a journal.
+
 0. **Write-ahead (ADR-0023, ADR-0025).** Before any rail request, the hold's `Pending` state,
-   the idempotency key and the request hash are written in one transaction, as a checkpoint
-   with its segment index. A crash after that point is resumed by status or lookup, never by
-   a new request, even if the request was never transmitted.
-1. `schedule` writes a `defers` row inside the same DB transaction as the hold state. From
+   the idempotency key and the request hash are written in one transaction (`markPending`,
+   with a checkpoint and its segment index once durable flows exist, M4). A crash after that
+   point is resumed by status or lookup, never by a new request, even if the request was never
+   transmitted.
+1. **Schedule.** `schedule` inserts a `scheduled` row (`segment_index` 0, `next_run_at = now +
+   every`) inside the caller's ledger transaction, the one that leaves the hold `Pending`. From
    then on the scheduler, not the flow, owns the captured values.
-2. A worker polls rows where `next_run_at <= now` and acquires a lease.
-3. It calls `rail.status(probe)`. On `Committed`/`Aborted`, it runs the **first segment** of
-   the arm and, in the same transaction, moves the row to `running` with the arm and segment
-   index 1 (ADR-0025). Later segments advance the segment index; the last one marks the row
-   `done`. On `Unknown`, reschedules at `now + every`.
-4. If `now >= until_at`, runs the `Timeout` arm the same way. `until_at` is always finite
-   (N0206), and is clamped to the request's `sent_at + idempotency_retention` (journaled).
-5. Crash safety: lease expiry lets another worker resume; state `version` prevents double
-   execution. A `running` row resumes its arm from the last checkpoint, never from the
-   start: each arm is segmented and checkpointed like a flow (ADR-0024, ADR-0025).
+   - `until_at` is always finite (N0206). If the request's send time and the adapter's
+     `idempotency_retention` are known, it is clamped to `sent_at + idempotency_retention`, and
+     the clamp is journaled.
+2. **Lease.** A worker selects due rows (`state = 'scheduled' AND next_run_at <= now`, with no
+   lease or an expired one) `FOR UPDATE SKIP LOCKED`, sets `lease_owner` and `lease_until =
+   now + lease` (30 s by default) and bumps `version`, in one transaction. Two workers never
+   lease the same row.
+3. **Ask.** At or after `until_at` the row takes the `timeout` arm without asking. Otherwise
+   the worker asks the status source, outside any transaction (a network wait). `Unknown`
+   releases the lease and reschedules at `now + every`.
+4. **Run the arm.** On `Committed`, `Aborted` or the timeout, the worker runs the arm's
+   **first segment**, and in the same `SERIALIZABLE` transaction moves the row to `done` (an arm
+   of one segment) or to `running` with the arm and `segment_index` 1 (ADR-0025). That
+   transaction first re-reads the row and requires the version and owner its lease set, so a
+   worker whose lease expired, and whose row another worker took, changes nothing.
+5. **Crash safety.** A crash before step 4 commits leaves the row `scheduled`. Its lease expires,
+   and another worker repeats steps 2 to 4, so the arm's effects happen once. A `running` row
+   resumes its arm from its last checkpoint, never from the start (ADR-0024, ADR-0025), with
+   M4's durable flows; until then the scheduler leaves `running` rows alone.
 
 ## 4. Configuration
 

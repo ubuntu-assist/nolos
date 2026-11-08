@@ -61,8 +61,10 @@ sensible diagnostics and a full module.
       invocations, `deposits` table, per-currency accounts, the `07` §2 schema (ADR-0025).
       *Done (ADR-0034):* `Amount`, `Money`, `Decimal`, `Percent`, rounding, `en`/`fr` rendering,
       `Outcome`/`Result`/`Option`, unforgeable evidence, `Pin`, the `Ledger` interface, the
-      in-memory ledger with deposits and `U(K)`, the JCS hash-chained journal. Remaining: Postgres,
-      the scheduler, invocations, key binding
+      in-memory ledger with deposits and `U(K)`, the JCS hash-chained journal. *Done (ADR-0035):* `PostgresLedger` with
+      the `07` §2 migrations, `SERIALIZABLE` with retry, the `DeferScheduler` (lease, version,
+      outbox; first segments), persisted escalations, the Postgres journal. Remaining:
+      invocations
 - [ ] Adapters: `GsmaMM_v1_2` (`InternalLedger` removed by ADR-0024: internal transfers are `capture` + `credit`)
 
 **Accept:** `nolos build examples/p2p.nolos --target ts` produces code passing `tsc --strict`;
