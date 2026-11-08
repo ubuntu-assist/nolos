@@ -45,9 +45,9 @@ Read this file first in every session. Then read the doc relevant to your curren
 7. **Keep phases separate.** Lexer knows nothing about types; the type checker never emits
    code; backends consume only verified Nolos IR, never the AST.
 8. **Never commit or push unless the full test run has just passed:** `cargo fmt --all --check`,
-   `cargo clippy --workspace --all-targets -- -D warnings` and
-   `cargo test --workspace --no-fail-fast`, with the result read before `git commit`. Never chain
-   a commit after a test command.
+   `cargo clippy --workspace --all-targets -- -D warnings`,
+   `cargo test --workspace --no-fail-fast` and `npm test` in `runtime/ts`, with the result read
+   before `git commit`. Never chain a commit after a test command.
 
 ## Tech stack
 
@@ -74,6 +74,7 @@ cargo +nightly fuzz run parser corpus/parser ../examples ../tests/parser/ok ../t
 cargo +nightly fuzz run kir_parser corpus/kir_parser ../tests/ir/verify -- -dict=kir.dict -max_total_time=300   # from fuzz/
 cargo +nightly fuzz run verifier corpus/verifier ../tests/ir/verify ../tests/ir/pending -- -dict=kir.dict -max_total_time=300   # from fuzz/
 cargo run -p nolos-cli -- ir examples/p2p.nolos         # print verified IR
+(cd runtime/ts && npm ci && npm test)                   # typecheck, no-floats check, vitest
 cargo fmt --all
 ```
 

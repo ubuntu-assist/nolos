@@ -13,6 +13,7 @@
 | MIR | `tests/mir/`, `tests/mir/snapshots/` | `insta` | One snapshot per example and per lowering rule; every passing program builds verified MIR (ADR-0029); invalid programs declare `// expect: N0102 line 14`, and any other diagnostic fails (ADR-0030) |
 | Phases on programs | `crates/nolos-tests/tests/` | `cargo test` | A phase run on compiled programs, e.g. dataflow fixed points; a separate crate so that no phase crate depends on `nolos-driver` |
 | IR | `tests/ir/`, `tests/ir/snapshots/` | `insta` | One `.kir` snapshot per example and per lowering rule; every program that compiles lowers to verified IR and round-trips through `.kir`; `tests/ir/verify/*.kir` break one rule each, named in `; expect: rule 3`; rule 2 is broken once per opcode; `tests/ir/pending/*.kir` break each deferred rule, accepted until it is implemented; a tripwire per deferred rule (ADR-0033) |
+| Runtime (TS) | `runtime/ts/test/` | `vitest` | Values, rounding, rendering per locale, outcomes, money and evidence used once, the in-memory ledger (typestate, deposits, `U(K)`, settlement, conversion, rollback, conservation over a seeded random run), the journal (RFC 8785 vectors, chaining, tampering, `Pin` refused). `npm test` also type-checks and runs the no-floats check (ADR-0034) |
 | Codegen golden | `tests/codegen/<target>/` | `insta` | Generated source snapshots |
 | Host compile | CI job | `tsc`, `kotlinc`, `go vet` | Generated code compiles cleanly |
 | Simulation | `tests/sim/` | `nolos test --simulate` | Fault scenarios per example |

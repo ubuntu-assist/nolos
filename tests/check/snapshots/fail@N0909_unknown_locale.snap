@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0909]: unknown locale `de` in nolos.toml
+  --> fail/N0909_unknown_locale/nolos.toml:2:17
+  |
+2 | locale = ["en", "de"]
+  |                 ^^^^ here
+  |
+  = help: write `locale = "en"` or a list such as `locale = ["en", "fr"]`; the runtime renders amounts in `en` and `fr` (ADR-0034)

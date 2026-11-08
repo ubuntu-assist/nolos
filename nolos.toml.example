@@ -5,6 +5,7 @@ version = "0.1.0"
 [build]
 targets = ["ts"]
 keywords = "en"          # or "fr"
+locale = ["en", "fr"]    # how amounts render: en 1,234.50 USD, fr 1 234,50 EUR (ADR-0034)
 
 [ledger]
 backend = "postgres"     # postgres | tigerbeetle | formance

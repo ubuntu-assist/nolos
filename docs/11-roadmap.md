@@ -58,7 +58,11 @@ sensible diagnostics and a full module.
 - [ ] TypeScript backend for flows, match, rail calls, defers
 - [ ] `@nolos/runtime` (TS): Money, in-memory ledger, Postgres ledger, scheduler, journal;
       write-ahead before rail requests; per-binding collection accounts (ADR-0023); flow
-      invocations, `deposits` table, per-currency accounts, the `07` §2 schema (ADR-0025)
+      invocations, `deposits` table, per-currency accounts, the `07` §2 schema (ADR-0025).
+      *Done (ADR-0034):* `Amount`, `Money`, `Decimal`, `Percent`, rounding, `en`/`fr` rendering,
+      `Outcome`/`Result`/`Option`, unforgeable evidence, `Pin`, the `Ledger` interface, the
+      in-memory ledger with deposits and `U(K)`, the JCS hash-chained journal. Remaining: Postgres,
+      the scheduler, invocations, key binding
 - [ ] Adapters: `GsmaMM_v1_2` (`InternalLedger` removed by ADR-0024: internal transfers are `capture` + `credit`)
 
 **Accept:** `nolos build examples/p2p.nolos --target ts` produces code passing `tsc --strict`;

@@ -1666,6 +1666,86 @@ last point and decision 6's "no checkpoint" where they differ:
 25. **The verifier runs after lowering in every build.** Backends consume only verified IR
     (CLAUDE.md rule 7). Running it in debug builds only applies to optimization passes (`05` §6).
 
+## ADR-0034 — The TypeScript runtime: values, evidence, ledger, journal
+**Status:** Accepted
+**Context:** Building `@nolos/runtime` (prompt 26) against the spec found a stale `06` example, a
+`07` ledger interface missing operations the IR emits, no runtime rule for `Pin`, and no
+definition of rendering, `Decimal`, `Percent`, rounding modes or the journal's hash.
+
+**Decision:**
+1. **`06` §2 follows ADRs 0021-0033.** `reserve` returns `Result<Hold, Insufficient>`, `Aborted`
+   carries `Abort` evidence, and write-ahead (`markPending`) precedes the rail call. Every
+   variant of `Outcome` and `Result` carries one field: `{ tag: "Committed", value }`,
+   `{ tag: "Aborted", value }`, `{ tag: "Unknown", value }`, `{ tag: "Ok", value }`,
+   `{ tag: "Err", error }`. A hold-bound outcome is `Outcome<Receipt, Abort, HoldProbe>`, and a
+   plain one `Outcome<T, Reason, Probe<T>>`.
+2. **The `Ledger` interface covers every ledger instruction of the IR** (`05` §2): `reserve`,
+   `holdFunds`, `expect`, `markPending`, `post`, `void`, `capture`, `splitBy`, `credit`,
+   `convert`, `absorb`, `escalate`, `expire`, `recordDeposit`, `settle`, `balance` and
+   `transaction`. Splitting `Money` is a pure function of the values, not a ledger operation.
+   - Business failures return a `Result`. A misuse that the compiler should have prevented (a
+     wrong state, evidence for another hold, a value used twice) throws `NolosInternalError`,
+     the runtime's ICE. A failed split throws `SplitFailed`, which stops the flow (ADR-0024).
+3. **A `Pin` never reaches the journal.** `Pin` renders as `<pin>` and refuses `toJSON`. The
+   journal rejects a payload that contains one at any depth, and throws.
+4. **Rendering is locale-aware.** `nolos.toml` `[build] locale = ["en", "fr"]` lists the locales a
+   package renders in; the default is `["en"]`.
+   - `en`: `1,234.50 USD`. `fr`: `1 234,50 EUR` and `1 234 XAF`.
+   - The separator is a plain ASCII space: a narrow no-break space is not in GSM-7, and would
+     halve what fits on a USSD or SMS screen.
+   - Digits group by three, with the currency's scale after the decimal sign, then a space and
+     the ISO code. An unknown locale in `nolos.toml` is N0909.
+   - N0602's maximum length of an amount is the maximum over the configured locales:
+     `maxRenderedLength(currency, scale, maxMinor, locales)`, the same function in the runtime and,
+     at M5, in the compiler.
+5. **Amounts are never negative.** `-` needs a proof, and `checked_sub` returns `Option`
+   otherwise (`01` §3.3), so the runtime refuses a negative `Amount`.
+6. **`Decimal` and `Percent` are exact:** an integer count of digits and a power of ten, parsed
+   from the literal text. `Percent` is a `Decimal` divided by 100.
+7. **Rounding modes are defined on non-negative quantities:** `down` toward zero, `up` away from
+   zero, `half_up` to nearest with ties away from zero, `half_even` to nearest with ties to the
+   even neighbour.
+8. **Evidence cannot be forged.** Only the runtime issues a `Receipt`, `Abort` or `Probe`, through
+   an entry point generated code and adapters use and programs cannot name (`@nolos/runtime/
+   internal`). Each names its hold. The ledger accepts each piece once, for that hold only.
+9. **Money is used once.** The runtime refuses a `Money` or `Remainder` used twice, as a backstop
+   to G1.
+10. **The journal hashes RFC 8785 (JCS) canonical JSON**, so the Kotlin and Go runtimes reproduce
+    the same hashes at M6 and M7.
+    - Each entry hashes `{ seq, prevHash, kind, payload, createdAt }` with SHA-256, in lowercase
+      hex. The first `prevHash` is 64 zeros. `verify` replays the chain.
+    - A `bigint` serializes as a decimal string. A `number` must be a safe integer, because JCS
+      numbers are IEEE doubles. An `Amount` serializes as `{ currency, minor, scale }`.
+    - Merkle export is left for later.
+11. **The in-memory ledger is a reference, not a toy.**
+    - It has wallets, house accounts and per-binding collection accounts per currency, plus the
+      FX desk and suspense.
+    - Holds and collections go through `Reserved`, `Pending`, `Posted`, `Voided`, `Captured`,
+      `Escalated`, `Expired` and `Split`.
+    - `transaction` is atomic, and every operation is double-entry and balances.
+    - Deposits count up to their collection's expected amount, and the rest is unattributed
+      (`U(K)`). `settle` respects `W(K) − owed(K) − U(K)`. `convert` runs against the desk.
+      Escalated money becomes a suspense record.
+    - Left for later items: invocations, key binding, defers, the escalation queue, the
+      rail-report checker, and Postgres.
+12. **The currency table has one source.** `runtime/ts/src/currencies.ts` is generated from
+    `nolos-currency`, and a Rust test fails if they differ.
+13. **No floats.** Amounts, money, `Decimal` and `Percent` are `bigint`. A `number` is only a
+    small integer: a scale, a count, a sequence number, or milliseconds. CI rejects `parseFloat`,
+    `toFixed`, `toPrecision`, `Math.round`, `Math.floor`, `Math.ceil` and decimal literals in
+    `runtime/ts/src`.
+14. **Tooling.** Node 20 or later, ESM, strict `tsc`, vitest, a committed lockfile, and
+    `private: true` until release. CI gains a `runtime/ts` job, and CLAUDE.md rule 8 adds
+    `npm test` in `runtime/ts` to the commit gate.
+
+**Guarantees affected:** none weakened. Evidence and money gain runtime backstops (G1, G3), and
+the journal never holds a `Pin`.
+
+**Consequences:**
+- `06` §2's example, `07` §1's components and §4's configuration, `11`'s M3 runtime item (with a
+  progress note, unticked), CLAUDE.md, `nolos.toml.example` and N0909's wording change.
+- `nolos.toml` gains `[build] locale`.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

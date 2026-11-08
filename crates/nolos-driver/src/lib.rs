@@ -19,7 +19,7 @@ use nolos_span::{FileId, SourceMap};
 use nolos_typeck::Typeck;
 use nolos_types::TyCtxt;
 
-pub use config::{check_accounts, AccountEntry, Config};
+pub use config::{check_accounts, AccountEntry, Config, LOCALES};
 pub use package::{discover, module_path, PackageFiles, CONFIG_FILE, SIGNATURE_EXTENSION};
 pub use prelude::{load_prelude, signature_file_error, Ice, PRELUDE_FILE};
 

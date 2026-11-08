@@ -1,2 +1,5 @@
 [accounts]
 revenue = "acct:revenue"
+
+[build]
+locale = ["en", "fr"]

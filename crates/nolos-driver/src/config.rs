@@ -13,7 +13,13 @@ pub struct Config {
     pub file: FileId,
     /// `[accounts]`: each house account name and its ledger id.
     pub accounts: Vec<AccountEntry>,
+    /// `[build] locale`: the locales amounts render in, `["en"]` unless it says otherwise
+    /// (ADR-0034). N0602 measures an amount over all of them.
+    pub locales: Vec<String>,
 }
+
+/// The locales the runtime renders amounts in (ADR-0034 decision 4).
+pub const LOCALES: &[&str] = &["en", "fr"];
 
 /// One `[accounts]` entry: `revenue = "acct:revenue"`.
 #[derive(Clone, Debug)]
@@ -92,8 +98,72 @@ impl Config {
                 });
             }
         }
-        Ok(Config { file, accounts })
+        let locales = locales(file, &table)?;
+        Ok(Config {
+            file,
+            accounts,
+            locales,
+        })
     }
+}
+
+/// `[build] locale`: one locale or a list of them, each in [`LOCALES`].
+fn locales(
+    file: FileId,
+    table: &toml::Spanned<DeTable<'_>>,
+) -> Result<Vec<String>, Box<Diagnostic>> {
+    let build = table
+        .get_ref()
+        .iter()
+        .find(|(k, _)| k.get_ref().as_ref() == "build");
+    let Some((_, build)) = build else {
+        return Ok(vec!["en".to_owned()]);
+    };
+    let DeValue::Table(build) = build.get_ref() else {
+        return Ok(vec!["en".to_owned()]);
+    };
+    let Some((_, value)) = build.iter().find(|(k, _)| k.get_ref().as_ref() == "locale") else {
+        return Ok(vec!["en".to_owned()]);
+    };
+    let help =
+        "write `locale = \"en\"` or a list such as `locale = [\"en\", \"fr\"]`; the runtime \
+                renders amounts in `en` and `fr` (ADR-0034)";
+    let items: Vec<&toml::Spanned<DeValue<'_>>> = match value.get_ref() {
+        DeValue::String(_) => vec![value],
+        DeValue::Array(list) if !list.is_empty() => list.iter().collect(),
+        _ => {
+            return Err(malformed(
+                file,
+                Some(value.span()),
+                "`build.locale` in nolos.toml must be a locale or a non-empty list of them"
+                    .to_owned(),
+                help,
+            ))
+        }
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let DeValue::String(name) = item.get_ref() else {
+            return Err(malformed(
+                file,
+                Some(item.span()),
+                "a locale in nolos.toml must be a string".to_owned(),
+                help,
+            ));
+        };
+        if !LOCALES.contains(&name.as_ref()) {
+            return Err(malformed(
+                file,
+                Some(item.span()),
+                format!("unknown locale `{name}` in nolos.toml"),
+                help,
+            ));
+        }
+        if !out.iter().any(|l: &String| l == name.as_ref()) {
+            out.push(name.to_string());
+        }
+    }
+    Ok(out)
 }
 
 /// N0907 for each declared account missing from `[accounts]`, and N0908 for each entry no
@@ -132,4 +202,47 @@ pub fn check_accounts(package: &Package, accounts: &[DefId], config: &Config) ->
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use nolos_span::SourceMap;
+
+    fn locales_of(text: &str) -> Result<Vec<String>, String> {
+        let mut sources = SourceMap::new();
+        let file = sources.add("nolos.toml", text).unwrap();
+        Config::parse(file, text)
+            .map(|c| c.locales)
+            .map_err(|d| d.message.clone())
+    }
+
+    #[test]
+    fn locales_default_to_english() {
+        assert_eq!(locales_of("").unwrap(), ["en"]);
+        assert_eq!(locales_of("[build]\ntargets = [\"ts\"]\n").unwrap(), ["en"]);
+    }
+
+    #[test]
+    fn a_locale_or_a_list_of_them() {
+        assert_eq!(locales_of("[build]\nlocale = \"fr\"\n").unwrap(), ["fr"]);
+        assert_eq!(
+            locales_of("[build]\nlocale = [\"fr\", \"en\", \"fr\"]\n").unwrap(),
+            ["fr", "en"]
+        );
+    }
+
+    #[test]
+    fn anything_else_is_n0909() {
+        for bad in [
+            "[build]\nlocale = []\n",
+            "[build]\nlocale = 3\n",
+            "[build]\nlocale = [\"en\", 1]\n",
+            "[build]\nlocale = \"de\"\n",
+        ] {
+            assert!(locales_of(bad).is_err(), "{bad}");
+        }
+    }
 }

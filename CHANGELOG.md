@@ -3,6 +3,13 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3, `@nolos/runtime` (TS, ADR-0034): `Amount`, `Money` and `Remainder` in `bigint` minor
+  units, exact `Decimal` and `Percent`, the four rounding modes, rendering in `en` and `fr`
+  (`[build] locale` in `nolos.toml`, N0909 for an unknown one), `Outcome`/`Result`/`Option` with
+  `assertNever`, evidence only the runtime issues, a `Pin` the journal refuses, the `Ledger`
+  interface, a double-entry in-memory ledger, and a journal hash-chained over RFC 8785. The
+  currency table is generated from `nolos-currency`. `06`'s TypeScript example follows ADRs
+  0021-0034, and the commit gate includes `npm test`.
 - Verifier rule 9 runs, apart from its reconciliation-context part (M5). N0111, N0112 and rule 8
   move to M4's first item, and the M3 gate no longer depends on the linearity box (ADR-0033
   decisions 23 to 25). Each rule's breaking `.kir` is checked through the driver, as an internal

@@ -34,6 +34,28 @@ jobs:
       - name: test
         run: cargo test --workspace
 
+  runtime-ts:
+    name: runtime/ts (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ["20.19", "22", "24"]
+    defaults:
+      run:
+        working-directory: runtime/ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: runtime/ts/package-lock.json
+      - run: npm ci
+      - name: typecheck, no floats, vitest
+        run: npm test
+      - name: build
+        run: npm run build
+
   fuzz:
     name: fuzz smoke (5 min per target)
     runs-on: ubuntu-latest

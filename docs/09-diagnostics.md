@@ -116,7 +116,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0906 | adapter `{a}` must declare `{field}` (`not_found_final_after` and `idempotency_retention`) | rails loader |
 | N0907 | house account `{a}` is not mapped in nolos.toml (ADR-0026) | driver (config) |
 | N0908 | nolos.toml maps account `{a}`, which no module declares (ADR-0026) | driver (config) |
-| N0909 | nolos.toml is not valid TOML, or `[accounts]` has the wrong shape (ADR-0026) | driver (config) |
+| N0909 | nolos.toml is not valid TOML, `[accounts]` has the wrong shape (ADR-0026), or `[build] locale` names an unknown locale (ADR-0034) | driver (config) |
 | N0910 | signature files are reserved for the compiler's prelude (ADR-0028) | driver |
 
 ## 4. Rules for adding a code

@@ -38,18 +38,30 @@ Nolos runtime library for that host (`07-runtime.md`).
 - Example mapping:
 
 ```ts
-export async function p2p(rt: Runtime, from: Wallet, to: Msisdn, amt: Amount, key: IdemKey) {
-  const hold = await rt.ledger.reserve(from, amt, { expiresMs: 120_000 });
+export async function p2p(
+  rt: Runtime, from: WalletRef, to: Msisdn, amt: Amount, key: IdemKey,
+): Promise<Result<void, Insufficient>> {
+  const r = await rt.ledger.reserve(from, amt, { expiresAt: rt.clock.now() + 120_000 });
+  if (r.tag === "Err") return r;
+  const hold = r.value;
+  // Write-ahead (ADR-0024): the checkpoint, then the request.
+  await rt.checkpoint(frame_p2p_1, { hold }, { binding: "Switch", key, hold });
   const o = await rt.rails.Switch.transfer(hold, to, { key });
   switch (o.tag) {
-    case "Committed": await rt.ledger.post(hold, o.value); return;
-    case "Aborted":   await rt.ledger.void(hold, o.reason); return;
-    case "Unknown":   await rt.defer.schedule(defer_p2p_0, { hold, probe: o.probe },
-                        { everyMs: 30_000, until: hold.expiry }); return;
-    default: assertNever(o);
+    case "Committed": await rt.ledger.post(hold, o.value); return ok(undefined);   // Receipt
+    case "Aborted":   await rt.ledger.void(hold, o.value); return ok(undefined);   // Abort
+    case "Unknown":   await rt.defer.schedule(defer_p2p_0, { probe: o.value, captured: [hold],
+                        everyMs: 30_000, until: hold.expiry });
+                      return ok(undefined);
+    default: return assertNever(o);
   }
 }
 ```
+
+Every variant of `Outcome` and `Result` has one field (ADR-0034): `value` (`error` for `Err`). A
+hold-bound outcome is `Outcome<Receipt, Abort, HoldProbe>`, and a plain one
+`Outcome<T, Reason, Probe<T>>`. Generated code and adapters issue evidence, money and quotes
+through `@nolos/runtime/internal`, which programs never name.
 
 ## 3. Kotlin backend (M6)
 
