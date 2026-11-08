@@ -1,0 +1,18 @@
+// A test that an earlier test on the same path already decided does not create a path: here
+// `Some(m)` is tested twice, and `(None, _)` is only reached when the first element is `None`.
+fn exact(a: Option<Money<XAF, 0>>, b: Option<Int>, w: Wallet) {
+  match (a, b) {
+    (Some(m), Some(n)) => w.credit(m)
+    (Some(m), None) => w.credit(m)
+    (None, _) => ()
+  }
+}
+
+fn three_columns(a: Option<Money<XAF, 0>>, b: Option<Int>, c: Option<Int>, w: Wallet) {
+  match (a, b, c) {
+    (Some(m), Some(x), Some(y)) => w.credit(m)
+    (Some(m), Some(x), None) => w.credit(m)
+    (Some(m), None, _) => w.credit(m)
+    (None, _, _) => ()
+  }
+}

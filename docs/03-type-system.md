@@ -319,6 +319,8 @@ Each function has an effect row:
 - Inside `defer reconcile` arms: `session(_)`, `reserve`, `hold_funds` and `expect` are
   forbidden (N0603, ADR-0023).
 - The function given to `split_by` must have no effects → **N0606** (ADR-0023).
+- A lambda has no durable frame: a rail call, status request or FX quote in one, a call from one
+  to a durable function, and a durable function used as a value → **N0607** (ADR-0033).
 - Pure `fn`s (no effects) may be called anywhere, including tariffs.
 
 ### 7.2 Budgets

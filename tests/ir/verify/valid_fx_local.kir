@@ -1,0 +1,8 @@
+; An adapter that declares its rate local needs no checkpoint before a quote.
+module t
+
+fn @t::f(%u: Amount<USD, 2>) -> Result<Quote<USD, XAF>, Reason> effects{ledger} {
+bb0:
+  %q: Result<Quote<USD, XAF>, Reason> = fx.quote USD, XAF, valid=60s, max=%u, rate=local
+  return %q
+}

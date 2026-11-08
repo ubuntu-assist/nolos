@@ -41,8 +41,14 @@ pub fn lower_ir(checked: &Checked, currencies: &CurrencyTable) -> Result<nolos_i
         .ok_or_else(|| Ice("the IR needs a package with no errors".to_owned()))?;
     let module =
         nolos_ir::lower(&checked.package, mir, &checked.tcx, currencies, "package").map_err(Ice)?;
-    nolos_ir::verify::verify(&module).map_err(|e| Ice(e.join("\n")))?;
+    verify_ir(&module)?;
     Ok(module)
+}
+
+/// Runs the verifier. A failure is an internal compiler error, never a user diagnostic: the
+/// checks should have rejected the program first (`docs/05-ir.md` §4).
+pub fn verify_ir(module: &nolos_ir::Module) -> Result<(), Ice> {
+    nolos_ir::verify::verify(module).map_err(|e| Ice(e.join("\n")))
 }
 
 /// The result of [`check`].
@@ -105,6 +111,7 @@ pub fn check(
         .then(|| nolos_mir::build(&resolved.package, &types, &mut tcx));
     if let Some(mir) = &mir {
         diagnostics.extend(nolos_check::recursion::check(&resolved.package, mir));
+        diagnostics.extend(nolos_check::frames::check(&resolved.package, mir));
         let report = nolos_check::exhaustive::check(&resolved.package, &types, &mut tcx);
         diagnostics.extend(report.diagnostics);
         diagnostics.extend(nolos_check::linearity::check(

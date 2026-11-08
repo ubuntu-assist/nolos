@@ -47,7 +47,7 @@ fn uses(body: &Body, package: &Package) -> Vec<(DefId, Span)> {
     out
 }
 
-fn operand_item(op: &Operand, f: &mut dyn FnMut(DefId)) {
+pub(crate) fn operand_item(op: &Operand, f: &mut dyn FnMut(DefId)) {
     if let Operand::Item(Res::Def(d), tail) = op {
         if tail.is_empty() {
             f(*d);
@@ -55,7 +55,7 @@ fn operand_item(op: &Operand, f: &mut dyn FnMut(DefId)) {
     }
 }
 
-fn rvalue_items(value: &Rvalue, f: &mut dyn FnMut(DefId)) {
+pub(crate) fn rvalue_items(value: &Rvalue, f: &mut dyn FnMut(DefId)) {
     match value {
         Rvalue::Use(a) | Rvalue::Unary(_, a) => operand_item(a, f),
         Rvalue::Binary(_, a, b) => {

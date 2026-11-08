@@ -1,0 +1,9 @@
+; expect: rule 4
+; `post` needs a Pending hold: this one was never sent to a rail.
+module t
+
+fn @t::f(%h: Hold<XAF, ι0>, %r: Receipt<ι0>) -> () effects{ledger} {
+bb0:
+  ledger.post %h, %r
+  return ()
+}

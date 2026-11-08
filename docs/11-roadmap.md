@@ -68,7 +68,8 @@ bug-corpus items 1, 3, 5, 6, 9 rejected with the right codes.
 - [ ] **Typestate (G3)** for Hold: N0102 (orphan), N0103
 - [ ] **Idempotency (G5)**: N0401–N0403; retry/lookup protocols in codegen
 - [ ] Adapters: `Mojaloop_FSPIOP_v1_1`, `Aggregator_Generic`; loader checks N0902–N0906
-      (key-addressable lookup, `not_found_final_after`, `idempotency_retention`, ADR-0025)
+      (key-addressable lookup, `not_found_final_after`, `idempotency_retention`, ADR-0025);
+      an FX adapter's `rate_source`, which lets lowering skip the quote checkpoint (ADR-0033)
 - [ ] `nolos-sim` IR interpreter with the full fault vocabulary (`08-rails.md` §3), incl.
       `commit_amount`, `late_success_after_abort(after)`, `host_retry`, `not_found`,
       `duplicate_rejected` and `deposit_mismatch` (ADR-0025)

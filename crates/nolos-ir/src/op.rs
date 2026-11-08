@@ -26,6 +26,9 @@ macro_rules! ops {
         pub enum Op { $(#[doc = $text] $variant,)* }
 
         impl Op {
+            /// Every opcode.
+            pub const ALL: &'static [Op] = &[$(Op::$variant,)*];
+
             /// Its text.
             pub fn as_str(self) -> &'static str {
                 match self { $(Op::$variant => $text,)* }

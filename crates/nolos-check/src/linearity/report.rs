@@ -119,7 +119,7 @@ impl<'a> Report<'a> {
                 Some(format!("{rail}::{op}"))
             }
             (_, Edge::Arm { variant, .. }) => Some(variant.clone()),
-            (_, Edge::Otherwise) => Some("otherwise".to_owned()),
+            (_, Edge::Otherwise { .. }) => Some("otherwise".to_owned()),
             (_, Edge::Branch(value)) => Some(format!("if {value}")),
             (_, Edge::DeferEntry(_)) => Some("reconcile".to_owned()),
             _ => None,

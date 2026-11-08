@@ -7,6 +7,7 @@ defer #4 (Hold<XAF, ι7>) committed=@remittance::remit$d4$committed, aborted=@re
 
 flow @remittance::remit(%s: Sender, %r: Msisdn, %usd: Amount<USD, 2>, %key: IdemKey) -> Result<(), Reason> effects{journal,ledger,rail(remittance::MTN_MoMo),reconcile} durable audit {
 bb0:
+  checkpoint #seg_1, live=[%s, %r, %usd, %key]
   %t6: Result<Quote<USD, XAF>, Reason> = fx.quote USD, XAF, valid=60s, max=%usd
   switch.result %t6, ok: bb1, err: bb2
 bb1(%quote: Quote<USD, XAF>):
@@ -34,7 +35,7 @@ bb5(%converted: (Money<XAF, 0>, Money<USD, 2>)):
   journal.emit hold_funds, [%part.3, remittance::payout_pool]
   %out: Hold<XAF, ι7> = ledger.hold_funds remittance::payout_pool, %part.3, expires=10m
   journal.emit rail_call, [%out, %r, %key]
-  checkpoint #seg_1, live=[%out], key=%key, hold=%out, request=[%out, %r]
+  checkpoint #seg_2, live=[%out], key=%key, hold=%out, request=[%out, %r]
   %t21: Outcome<ι7> = rail.call remittance::MTN_MoMo::credit(%out, %r), key=%key
   switch.outcome %t21, committed: bb7, aborted: bb8, unknown: bb9
 bb6(%payload.2: (Insufficient, Money<USD, 2>)):

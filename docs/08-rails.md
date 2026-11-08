@@ -72,6 +72,11 @@ created by another binding is rejected in programs with **N0308**. The loader ch
 - the adapter declares `not_found_final_after = D` and `idempotency_retention = D`
   (**N0906**, ADR-0025).
 
+**FX rates (ADR-0033).** An FX adapter declares `rate_source = remote` (the default) or
+`rate_source = local`. A remote rate may be a network wait, so `fx::quote` ends the segment with a
+checkpoint. A local one, read from the ledger's own rate table, does not. The loader reads it from
+M4; until then every quote has a checkpoint.
+
 **Abort finality (ADR-0022).** Agreement with the rail rests on assumption A1 (`01` §4): a
 rail's reports agree with one fate that never changes once final. An adapter declares
 `aborts_final`:

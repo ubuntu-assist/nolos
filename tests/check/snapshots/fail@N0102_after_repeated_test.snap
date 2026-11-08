@@ -1,0 +1,12 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0102]: linear value `m` of type `Money<XAF, 0>` is dropped
+  --> fail/N0102_after_repeated_test.nolos:6:24
+  |
+6 |     (Some(m), None) => ()
+  |           -            ^^ dropped at the end of this path
+  |           |             
+  |           created here
+  |
+  = help: `credit` it, or return it from a `fn`

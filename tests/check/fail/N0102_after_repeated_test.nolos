@@ -1,0 +1,9 @@
+// N0102: pruning decided tests removes impossible paths only. The second arm can run, and it
+// drops `m`.
+fn drops(a: Option<Money<XAF, 0>>, b: Option<Int>, w: Wallet) {
+  match (a, b) {
+    (Some(m), Some(n)) => w.credit(m)
+    (Some(m), None) => ()
+    (None, _) => ()
+  }
+}

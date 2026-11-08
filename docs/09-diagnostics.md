@@ -104,6 +104,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0604 | flow `{f}` worst case {t} exceeds deadline {d} | budgets |
 | N0605 | loop over list of unknown length in a deadline-bound flow | budgets |
 | N0606 | the function passed to `split_by` must be pure | effects |
+| N0607 | a request cannot run inside a lambda, and a function that needs a durable frame cannot be a value (ADR-0033) | effects |
 | N0701 | recursion is not allowed in Nolos | control flow |
 | N0702 | `assert` is only allowed in @test functions | resolve |
 | N0703 | `@audit(off)` needs a reason | resolve |

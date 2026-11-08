@@ -1,0 +1,17 @@
+; expect: rule 10
+; The same key for two requests on one path.
+module t
+rail t::R : rails::gsma::GsmaMM_v1_2
+
+flow @t::f(%h: Hold<XAF, ι0>, %g: Hold<XAF, ι1>, %to: Msisdn, %k: IdemKey) -> () effects{rail(t::R)} durable {
+bb0:
+  checkpoint #seg_1, live=[%g, %h], key=%k, hold=%h, request=[%h, %to]
+  %o: Outcome<ι0> = rail.call t::R::send(%h, %to), key=%k
+  checkpoint #seg_2, live=[%h, %o], key=%k, hold=%g, request=[%g, %to]
+  %q: Outcome<ι1> = rail.call t::R::send(%g, %to), key=%k
+  escalate %g
+  escalate %h
+  switch.outcome %o, committed: bb1, aborted: bb1, unknown: bb1
+bb1(%x: Receipt<ι0>):
+  return ()
+}

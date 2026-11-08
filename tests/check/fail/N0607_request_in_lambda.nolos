@@ -1,0 +1,37 @@
+// N0607: a lambda has no durable frame, so it cannot make a request, directly or through a
+// function that does; and a function that reaches a rail cannot be a value (ADR-0033).
+import rails::mojaloop
+import fx
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn send(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => escalate(hold, p)
+  }
+}
+
+fn quote_in_a_lambda(xs: [Int], usd: Amount<USD, 2>) -> [Int] {
+  xs.map(x -> {
+    let q = fx::quote(USD, XAF, valid = 60s, max = usd)
+    x
+  })
+}
+
+fn status_in_a_lambda(ps: [Probe<Int>]) -> [Outcome<Int>] {
+  ps.map(p -> p.status())
+}
+
+fn through_a_function(xs: [Int]) -> [Int] {
+  xs.map(x -> rate(x))
+}
+
+fn durable_as_a_value(xs: [Int]) -> [Int] {
+  xs.map(rate)
+}
+
+fn rate(x: Int) -> Int {
+  let q = fx::quote(USD, XAF, valid = 60s, max = 1.00 USD)
+  x
+}

@@ -2,7 +2,8 @@
 //! stage can break one. A failure is an internal compiler error: `nolos-check` should have
 //! rejected the program first.
 //!
-//! Rules 1, 2, 3, 5, 6, 7, 11 and 12 run here. [`DEFERRED`] lists the others, each with the
+//! Rules 1, 2, 3, 5, 6, 7, 11 and 12 run here, with rule 2's instructions in
+//! [`crate::inst_types`]. [`DEFERRED`] lists the others, each with the
 //! roadmap item it waits for (ADR-0033 decision 16).
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -19,14 +20,14 @@ pub const DEFERRED: &[(u32, &str)] = &[
     (10, "**Idempotency (G5)**"),
 ];
 
-struct V<'a> {
-    m: &'a Module,
-    f: &'a Function,
-    errors: Vec<String>,
+pub(crate) struct V<'a> {
+    pub(crate) m: &'a Module,
+    pub(crate) f: &'a Function,
+    pub(crate) errors: Vec<String>,
 }
 
 impl V<'_> {
-    fn err(&mut self, rule: u32, text: String) {
+    pub(crate) fn err(&mut self, rule: u32, text: String) {
         self.errors
             .push(format!("rule {rule}: @{}: {text}", self.f.name));
     }
@@ -35,7 +36,7 @@ impl V<'_> {
         format!("%{}", self.f.value_name(v))
     }
 
-    fn ty(&self, v: ValueId) -> Option<&Ty> {
+    pub(crate) fn ty(&self, v: ValueId) -> Option<&Ty> {
         self.f.value_ty(v)
     }
 
@@ -283,119 +284,6 @@ impl V<'_> {
         }
     }
 
-    fn val(item: Option<&Item>) -> Option<ValueId> {
-        match item {
-            Some(Item::Val(v)) => Some(*v),
-            _ => None,
-        }
-    }
-
-    /// Rules 2 and 6 for instructions.
-    fn inst_types(&mut self, inst: &Inst) {
-        match inst.op {
-            Op::Call => {
-                let Some(name) = callee(inst) else {
-                    self.err(2, "`call` without a callee".to_owned());
-                    return;
-                };
-                let Some((params, ret, _)) = self.m.signature(name) else {
-                    self.err(2, format!("call to unknown @{name}"));
-                    return;
-                };
-                let args = match inst.items.first() {
-                    Some(Item::Call(_, args)) => args.as_slice(),
-                    _ => &[],
-                };
-                if args.len() != params.len() {
-                    self.err(2, format!("@{name} takes {} arguments", params.len()));
-                    return;
-                }
-                for (a, p) in args.iter().zip(&params) {
-                    if let Item::Val(v) = a {
-                        if let Some(t) = self.ty(*v).cloned() {
-                            if !t.same_shape(p) {
-                                self.err(2, format!("`{t}` passed to @{name} for `{p}`"));
-                            }
-                        }
-                    }
-                }
-                let got = inst.results.first().and_then(|&r| self.ty(r).cloned());
-                match got {
-                    Some(t) if !t.same_shape(&ret) => {
-                        self.err(2, format!("@{name} returns `{ret}`, not `{t}`"));
-                    }
-                    None if ret != Ty::unit() => {
-                        self.err(2, format!("the result of @{name} is not bound"));
-                    }
-                    _ => {}
-                }
-            }
-            Op::AddAmount | Op::SubAmount | Op::MergeMoney => {
-                let a = Self::val(inst.items.first())
-                    .and_then(|v| self.ty(v))
-                    .cloned();
-                let b = Self::val(inst.items.get(1))
-                    .and_then(|v| self.ty(v))
-                    .cloned();
-                if let (Some(a), Some(b)) = (a, b) {
-                    if a != b {
-                        let op = inst.op.as_str();
-                        self.err(2, format!("{op} on `{a}` and `{b}`"));
-                    }
-                }
-            }
-            Op::DeferSchedule => self.schedule_types(inst),
-            Op::LedgerPost | Op::LedgerVoid | Op::Escalate => {
-                let hold = Self::val(inst.items.first())
-                    .and_then(|v| self.ty(v))
-                    .cloned();
-                let evidence = Self::val(inst.items.get(1))
-                    .and_then(|v| self.ty(v))
-                    .cloned();
-                if let (Some(h), Some(e)) = (hold, evidence) {
-                    let held = matches!(h.head(), Some("Hold" | "Collection"));
-                    let proof = matches!(e.head(), Some("Receipt" | "Abort" | "Probe"));
-                    if held && proof && h.hold() != e.hold() {
-                        self.err(6, format!("`{e}` used with `{h}`"));
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn schedule_types(&mut self, inst: &Inst) {
-        let Some(Item::Id(id)) = inst.items.first() else {
-            self.err(2, "`defer.schedule` without a defer".to_owned());
-            return;
-        };
-        let Some(defer) = self.m.defers.iter().find(|d| d.id.to_string() == *id) else {
-            self.err(2, format!("no defer #{id}"));
-            return;
-        };
-        for arm in [&defer.committed, &defer.aborted, &defer.timeout] {
-            if !self.m.functions.iter().any(|f| f.name == *arm) {
-                self.err(2, format!("defer #{id} has no arm @{arm}"));
-            }
-        }
-        if !matches!(inst.get("probe"), Some(Item::Val(_))) {
-            self.err(2, format!("defer #{id} has no probe"));
-        }
-        if inst.get("until").is_none() || inst.get("every").is_none() {
-            self.err(2, format!("defer #{id} needs `every` and `until`"));
-        }
-        let Some(Item::List(captured)) = inst.get("captured") else {
-            self.err(2, format!("defer #{id} has no `captured`"));
-            return;
-        };
-        if captured.len() != defer.captured.len() {
-            self.err(
-                2,
-                format!("defer #{id} captures the wrong number of values"),
-            );
-        }
-    }
-
     /// Consumes `v`, or reports a value used twice.
     fn consume(&mut self, v: ValueId, owned: &mut BTreeSet<ValueId>, block: usize) {
         if self.kind(v) != Kind::Copy && !owned.remove(&v) {
@@ -570,7 +458,10 @@ impl V<'_> {
         for &b in order {
             let insts = &self.f.blocks[b].insts;
             for (i, inst) in insts.iter().enumerate() {
-                let request = matches!(inst.op, Op::RailCall | Op::ProbeStatus);
+                // A rate the adapter declares local is no wait (ADR-0033 decision 18).
+                let local = inst.get("rate") == Some(&Item::Word("local".to_owned()));
+                let request = matches!(inst.op, Op::RailCall | Op::ProbeStatus)
+                    || (inst.op == Op::FxQuote && !local);
                 if request {
                     if self.f.kind == FnKind::Closure {
                         let op = inst.op.as_str();
@@ -643,7 +534,10 @@ impl V<'_> {
         }
         let held = args
             .first()
-            .and_then(|a| Self::val(Some(a)))
+            .and_then(|a| match a {
+                Item::Val(v) => Some(*v),
+                _ => None,
+            })
             .is_some_and(|v| matches!(self.ty(v).and_then(Ty::head), Some("Hold" | "Collection")));
         if held && c.get("hold") != args.first() {
             self.err(11, "a checkpoint does not name the hold".to_owned());
@@ -712,6 +606,7 @@ pub fn verify(m: &Module) -> Result<(), Vec<String>> {
                 v.term_types(b);
                 for inst in &f.blocks[b].insts {
                     v.inst_types(inst);
+                    v.hold_identity(inst);
                 }
             }
             v.linearity();

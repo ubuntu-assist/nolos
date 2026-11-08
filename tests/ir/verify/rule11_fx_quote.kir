@@ -1,0 +1,9 @@
+; expect: rule 11
+; A quote's rate may be a network wait, so it needs a checkpoint unless the rate is local.
+module t
+
+flow @t::f(%u: Amount<USD, 2>) -> Result<Quote<USD, XAF>, Reason> effects{ledger} durable {
+bb0:
+  %q: Result<Quote<USD, XAF>, Reason> = fx.quote USD, XAF, valid=60s, max=%u
+  return %q
+}

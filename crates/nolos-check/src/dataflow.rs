@@ -49,8 +49,13 @@ pub enum Edge {
         /// The arm's variant.
         variant: String,
     },
-    /// A `Switch`'s `otherwise`.
-    Otherwise,
+    /// A `Switch`'s `otherwise`: the place switched on, and the arms it did not match.
+    Otherwise {
+        /// The place switched on.
+        place: Place,
+        /// The variants of the `Switch`'s arms.
+        arms: Vec<String>,
+    },
     /// From a `Defer` into its arms: later, when the runtime has a result.
     DeferEntry(usize),
     /// From a `Defer` on through the flow.
@@ -82,7 +87,13 @@ pub fn edges(body: &Body, term: &TerminatorKind) -> Vec<(Edge, BlockId)> {
                 };
                 (edge, *b)
             })
-            .chain(otherwise.iter().map(|b| (Edge::Otherwise, *b)))
+            .chain(otherwise.iter().map(|b| {
+                let edge = Edge::Otherwise {
+                    place: place.clone(),
+                    arms: arms.iter().map(|(name, _)| name.clone()).collect(),
+                };
+                (edge, *b)
+            }))
             .collect(),
         TerminatorKind::Defer { id, target } => {
             let mut out = vec![(Edge::DeferContinue(*id), *target)];
@@ -126,6 +137,12 @@ pub trait Analysis {
 
     /// The effect of taking one edge, after [`Analysis::terminator`].
     fn edge(&self, _body: &Body, _state: &mut Self::State, _edge: &Edge) {}
+
+    /// Whether control can take `edge` from `state`. The solver does not follow an edge that
+    /// cannot be taken, so a state must only ever make more edges feasible as it grows.
+    fn feasible(&self, _body: &Body, _state: &Self::State, _edge: &Edge) -> bool {
+        true
+    }
 }
 
 /// A point inside a block.
@@ -257,6 +274,9 @@ pub fn solve<A: Analysis>(body: &Body, analysis: &A) -> Results<A::State> {
         };
         transfer(body, analysis, &mut state, block);
         for (edge, target) in edges(body, &body.blocks[block].terminator.kind) {
+            if !analysis.feasible(body, &state, &edge) {
+                continue;
+            }
             let mut out = state.clone();
             analysis.edge(body, &mut out, &edge);
             let changed = match &mut entries[index(target)] {

@@ -153,6 +153,188 @@ fn the_verifier_rejects_what_each_rule_forbids() {
     }
 }
 
+/// Rule 2 checks every opcode: one broken instruction per opcode, and none left out.
+#[test]
+fn rule_2_checks_every_instruction() {
+    let cases: &[(&str, &str)] = &[
+        ("const.int", r#"%v: Int = const.int "x""#),
+        ("const.bool", "%v: Bool = const.bool 3"),
+        ("const.str", r#"%v: Int = const.str "x""#),
+        ("const.dur", "%v: Int = const.dur 30s"),
+        ("const.amount", "%v: Int = const.amount 5 XAF@0"),
+        ("const.percent", r#"%v: Int = const.percent "1%""#),
+        ("const.decimal", r#"%v: Int = const.decimal "1""#),
+        ("const.msisdn", r#"%v: Int = const.msisdn "+1""#),
+        ("const.unit", "%v: Int = const.unit"),
+        ("const.item", "%v: Int = const.item 5"),
+        ("format", r#"%v: Int = format "a", %i"#),
+        ("add.amount", "%v: Amount<XAF, 0> = add.amount %a, %u"),
+        ("sub.amount", "%v: Amount<XAF, 0> = sub.amount %a, %u"),
+        ("add", "%v: Int = add %i, %b"),
+        ("sub", "%v: Int = sub %i, %d"),
+        ("mul", "%v: Int = mul %b, %i"),
+        ("div", "%v: Int = div %i, %d"),
+        ("neg", "%v: Bool = neg %b"),
+        ("not", "%v: Bool = not %i"),
+        ("merge.money", "%v: Money<XAF, 0> = merge.money %m, %a"),
+        ("split", "%v: Money<XAF, 0> = split %a, [%a]"),
+        ("cmp.eq", "%v: Bool = cmp.eq %i, %b"),
+        ("cmp.ne", "%v: Bool = cmp.ne %i, %b"),
+        ("cmp.lt", "%v: Int = cmp.lt %i, %j"),
+        ("cmp.le", "%v: Bool = cmp.le %i, %b"),
+        ("cmp.gt", "%v: Bool = cmp.gt %i, %b"),
+        ("cmp.ge", "%v: Bool = cmp.ge %i, %b"),
+        ("read", "%v: Bool = read %t, field=0"),
+        ("tuple.make", "%v: (Int, Int) = tuple.make %i, %b"),
+        ("tuple.unpack", "%v: Int, %y: Int = tuple.unpack %t"),
+        ("record.make", "%v: R = record.make R, %b"),
+        ("record.unpack", "%v: Int, %y: Bool = record.unpack %t"),
+        ("enum.make", "%v: Option<Int> = enum.make Some, %b"),
+        ("list.make", "%v: [Int] = list.make %i, %b"),
+        ("list.map", "%v: [Int] = list.map %l, %b"),
+        ("list.len", "%v: Int = list.len %i"),
+        (
+            "closure.make",
+            "%v: fn(Int) -> Int = closure.make @t::nope, captured=[]",
+        ),
+        ("call", "%v: Int = call @t::nope(%i)"),
+        ("call.value", "%v: Int = call.value %fun, %b"),
+        (
+            "amount.percent",
+            "%v: Amount<XAF, 0> = amount.percent %a, %i, round=down",
+        ),
+        (
+            "amount.times",
+            "%v: Amount<XAF, 0> = amount.times %a, %i, round=down",
+        ),
+        (
+            "amount.divided_by",
+            "%v: Amount<XAF, 0> = amount.divided_by %a, %d, round=down",
+        ),
+        (
+            "amount.checked_sub",
+            "%v: Option<Amount<XAF, 0>> = amount.checked_sub %a, %i",
+        ),
+        ("amount.sum", "%v: Amount<XAF, 0> = amount.sum %l"),
+        (
+            "quote.apply",
+            "%v: Amount<XAF, 0> = quote.apply %a, %a, round=down",
+        ),
+        (
+            "remainder.into_money",
+            "%v: Money<XAF, 0> = remainder.into_money %m",
+        ),
+        ("idem.new", "%v: Int = idem.new"),
+        ("idem.from", "%v: Int = idem.from %i"),
+        ("idem.derive", "%v: IdemKey = idem.derive %i, %i"),
+        (
+            "ledger.reserve",
+            "%v: Int = ledger.reserve %w, %a, expires=1m",
+        ),
+        ("ledger.expect", "%v: Int = ledger.expect R, %a, expires=1m"),
+        ("ledger.post", "ledger.post %h, %i"),
+        ("ledger.void", "ledger.void %h, %i"),
+        ("ledger.credit", "ledger.credit %w, %a"),
+        ("ledger.capture", "%v: Int = ledger.capture %h"),
+        (
+            "ledger.hold_funds",
+            "%v: Hold<XAF, ι1> = ledger.hold_funds %w, %a, expires=1m",
+        ),
+        (
+            "ledger.split_by",
+            "%v: [Int] = ledger.split_by %i, %l, %fun",
+        ),
+        (
+            "ledger.convert",
+            "%v: Int = ledger.convert %m, %i, round=down",
+        ),
+        ("ledger.absorb", "ledger.absorb %m, %w"),
+        ("fx.quote", "%v: Int = fx.quote USD, XAF, valid=1m, max=%u"),
+        ("escalate", "escalate %i"),
+        ("checkpoint", "checkpoint %i"),
+        ("rail.call", "%v: Int = rail.call t::Nope::send(%h), key=%k"),
+        ("probe.status", "%v: Int = probe.status %i"),
+        (
+            "defer.schedule",
+            "defer.schedule #9, probe=%p, every=1m, until=%i, captured=[]",
+        ),
+        ("notify.sms", "notify.sms %i, %s"),
+        ("journal.emit", "journal.emit %i, [%i]"),
+    ];
+    let params = "%i: Int, %j: Int, %b: Bool, %s: String, %d: Decimal, %a: Amount<XAF, 0>, \
+                  %u: Amount<USD, 2>, %m: Money<XAF, 0>, %w: Wallet, %h: Hold<XAF, ι0>, \
+                  %k: IdemKey, %l: [Int], %p: Probe<Int>, %t: (Int, Bool), \
+                  %fun: fn(Int) -> Int";
+    for op in nolos_ir::Op::ALL {
+        let text = op.as_str();
+        let (_, line) = cases
+            .iter()
+            .find(|(o, _)| *o == text)
+            .unwrap_or_else(|| panic!("no rule 2 test breaks `{text}`"));
+        let src = format!(
+            "module t\ntype R = {{ x: Int }}\n\nfn @t::f({params}) -> () effects{{}} {{\nbb0:\n  \
+             {line}\n  return ()\n}}\n"
+        );
+        let module = nolos_ir::parse(&src).unwrap_or_else(|e| panic!("{text}: {e}"));
+        let errors = verify(&module).expect_err(text);
+        let prefix = format!("rule 2: @t::f: {text}:");
+        assert!(
+            errors.iter().any(|e| e.starts_with(&prefix)),
+            "`{line}` should break rule 2 for `{text}`, but reported:\n{}",
+            errors.join("\n")
+        );
+    }
+    assert_eq!(
+        cases.len(),
+        nolos_ir::Op::ALL.len(),
+        "a case names no opcode"
+    );
+}
+
+/// A verifier failure is an internal compiler error, never a user diagnostic (`05` §4).
+#[test]
+fn a_verifier_failure_is_an_ice() {
+    let text = fs::read_to_string(root().join("tests/ir/verify/rule3_dropped.kir")).unwrap();
+    let module = nolos_ir::parse(&text).unwrap();
+    let ice = nolos_driver::verify_ir(&module).unwrap_err();
+    let shown = ice.to_string();
+    assert!(shown.starts_with("internal compiler error: "), "{shown}");
+    assert!(shown.contains("rule 3:"), "{shown}");
+}
+
+/// `tests/ir/pending/*.kir` break a deferred rule. While it is deferred the verifier accepts
+/// them, and once it is implemented it must report it: each file is then a real test.
+#[test]
+fn pending_rules_have_breaking_modules() {
+    let mut rules = Vec::new();
+    for file in files(&root().join("tests/ir/pending"), "kir") {
+        let name = stem(&file);
+        let text = fs::read_to_string(&file).unwrap();
+        let module = nolos_ir::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let rule: u32 = text
+            .lines()
+            .find_map(|l| l.strip_prefix("; expect: rule "))
+            .and_then(|r| r.trim().parse().ok())
+            .unwrap_or_else(|| panic!("{name} names no rule"));
+        let reported = verify(&module)
+            .err()
+            .unwrap_or_default()
+            .iter()
+            .any(|e| e.starts_with(&format!("rule {rule}:")));
+        let deferred = DEFERRED.iter().any(|(r, _)| *r == rule);
+        assert_eq!(
+            reported,
+            !deferred,
+            "{name}: rule {rule} is {}deferred",
+            if deferred { "" } else { "not " }
+        );
+        rules.push(rule);
+    }
+    for (rule, _) in DEFERRED {
+        assert!(rules.contains(rule), "no pending module breaks rule {rule}");
+    }
+}
+
 /// The parser reports what it cannot read, however hostile, and never panics.
 #[test]
 fn malformed_kir_is_an_error() {

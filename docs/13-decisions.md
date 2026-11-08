@@ -1633,6 +1633,31 @@ acyclic, which G4's budgets assume). Audit coverage widens. None weakened.
 - `05` is rewritten. Changes to `01` §13, §14 and §16, `03` §7, `07`, `10`, `11` and `CLAUDE.md`.
 - Two new fuzz targets, `kir_parser` and `verifier`, add ten minutes to the fuzz job.
 
+**Amendment (prompt 25, accepted).** These follow decisions 1 to 17, and override decision 1's
+last point and decision 6's "no checkpoint" where they differ:
+
+18. **`fx.quote` gets a checkpoint by default.** A rate source may be a network wait, so a quote
+    ends the segment like `probe.status`, with only `live`. An FX adapter that declares its rate
+    local (`rate_source = local`, `08` §1) opts out: lowering then emits
+    `fx.quote …, rate=local` with no checkpoint, and rule 11 accepts that. No FX adapter exists
+    before the M4 loader, so every quote has a checkpoint until then. A `fn` that quotes is
+    durable.
+19. **A request inside a lambda is the user error N0607, never an internal error.** It covers a
+    rail call, a status request or an FX quote in a lambda, a lambda calling a durable function,
+    and a durable function used as a value: `list.map` and `split_by` call their function with no
+    frame to resume. Flows are durable. The verifier keeps its closure check as a backstop.
+20. **Linearity forgets payloads that cannot exist.** On a `Switch` edge where the place is known
+    not to be a variant, that variant's payload is dead: taking an arm rules out the others, and
+    `otherwise` rules out the arms. An edge that an earlier test on the same path decided against
+    is not followed. A path-insensitive join used to keep a payload alive on paths where the value
+    was another variant, a false N0102. Every real execution that takes such an edge has no such
+    payload, so no guarantee is weakened.
+21. **Rule 2 covers every instruction**, with a breaking test per opcode. Two corrections came
+    with it: a list literal has its elements' type (`[10%, 20%]` is `[Percent]`, not the union
+    `split` accepts), and a tuple field is read as `field=0`, an integer.
+22. **A deferred rule has a breaking module in `tests/ir/pending/`.** While the rule is deferred,
+    the verifier must accept it; once the rule is implemented, it must reject it.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

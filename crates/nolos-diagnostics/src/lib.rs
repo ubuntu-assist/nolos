@@ -133,6 +133,8 @@ pub mod codes {
     pub const N0317: Code = Code::new(317);
     /// `@copy` on a field of a non-Copy type (ADR-0030).
     pub const N0318: Code = Code::new(318);
+    /// A request inside a lambda, or a durable function used as a value (ADR-0033).
+    pub const N0607: Code = Code::new(607);
     /// A cycle in the call graph (ADR-0006, ADR-0033).
     pub const N0701: Code = Code::new(701);
     /// `assert` outside a `@test` function.

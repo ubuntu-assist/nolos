@@ -25,12 +25,14 @@ use crate::dataflow::{solve, Analysis, Edge, Lattice, Root};
 use crate::paths::{MovePaths, PathId};
 use crate::visit::{stmt_places, terminator_places, PlaceAccess};
 
-/// The state at a point: three "maybe" bits per path.
+/// The state at a point: three "maybe" bits per path, and one per switched place and variant
+/// saying the place may still be that variant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
     live: BitSet,
     moved: BitSet,
     deferred: BitSet,
+    variants: BitSet,
 }
 
 impl Lattice for State {
@@ -38,7 +40,8 @@ impl Lattice for State {
         let live = self.live.join(&other.live);
         let moved = self.moved.join(&other.moved);
         let deferred = self.deferred.join(&other.deferred);
-        live || moved || deferred
+        let variants = self.variants.join(&other.variants);
+        live || moved || deferred || variants
     }
 }
 
@@ -78,6 +81,42 @@ struct Linearity<'a> {
     defined_in: HashMap<Local, HashSet<BlockId>>,
     /// Locals that are the list of a `for` loop, for N0102's advice.
     lists: HashSet<Local>,
+    /// Each switched place's bits in [`State::variants`].
+    variants: Variants,
+}
+
+/// The bit of "any other variant", which no arm of any `Switch` on the place names.
+const OTHER: &str = "*";
+
+/// Each place something switches on, with a bit per variant tested and one for [`OTHER`].
+#[derive(Default)]
+struct Variants {
+    places: HashMap<Place, Vec<(String, usize)>>,
+    bits: usize,
+}
+
+impl Variants {
+    fn new(body: &Body) -> Self {
+        let mut out = Self::default();
+        for block in body.reachable() {
+            if let TerminatorKind::Switch { place, arms, .. } = &body.blocks[block].terminator.kind
+            {
+                let names = arms.iter().map(|(n, _)| n.as_str());
+                for name in names.chain([OTHER]) {
+                    let bits = out.places.entry(place.clone()).or_default();
+                    if !bits.iter().any(|(n, _)| n == name) {
+                        bits.push((name.to_owned(), out.bits));
+                        out.bits += 1;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn of(&self, place: &Place) -> &[(String, usize)] {
+        self.places.get(place).map_or(&[], Vec::as_slice)
+    }
 }
 
 fn is_variant_part(paths: &MovePaths, path: PathId) -> bool {
@@ -164,15 +203,21 @@ impl<'a> Linearity<'a> {
             loops,
             defined_in,
             lists,
+            variants: Variants::new(body),
         }
     }
 
     fn empty(&self) -> State {
         let n = self.paths.len();
+        let mut variants = BitSet::new(self.variants.bits);
+        for bit in 0..self.variants.bits {
+            variants.insert(bit);
+        }
         State {
             live: BitSet::new(n),
             moved: BitSet::new(n),
             deferred: BitSet::new(n),
+            variants,
         }
     }
 
@@ -184,6 +229,35 @@ impl<'a> Linearity<'a> {
         }
         for &unit in &self.units[path.index()] {
             state.live.insert(unit.index());
+        }
+        // A new value: what earlier tests decided about this local no longer holds.
+        let local = self.paths.place(path).local;
+        for (place, bits) in &self.variants.places {
+            if place.local == local {
+                for (_, bit) in bits {
+                    state.variants.insert(*bit);
+                }
+            }
+        }
+    }
+
+    /// On an edge where `place` cannot be a variant `gone` accepts, that variant's payload never
+    /// existed, so nothing in it is owed. Without this, a join of two paths that tested `place`
+    /// differently would keep a payload alive on a path where the value is another variant.
+    fn forget_payloads(&self, state: &mut State, place: &Place, gone: impl Fn(&str) -> bool) {
+        let Some(path) = self.paths.lookup(place) else {
+            return;
+        };
+        for part in self.paths.parts(path) {
+            let absent = matches!(
+                self.paths.place(part).projection.last(),
+                Some(Projection::Variant(v, _)) if gone(v)
+            );
+            if absent {
+                for p in self.paths.subtree(part) {
+                    state.live.remove(p.index());
+                }
+            }
         }
     }
 
@@ -438,10 +512,34 @@ impl Analysis for Linearity<'_> {
         self.apply_terminator(state, block, &mut |_| {});
     }
 
+    /// An arm is impossible if an earlier test decided the place is another variant, and
+    /// `otherwise` if it decided the place is one of the arms.
+    fn feasible(&self, _body: &Body, state: &State, edge: &Edge) -> bool {
+        match edge {
+            Edge::Arm { place, variant } => self
+                .variants
+                .of(place)
+                .iter()
+                .all(|(name, bit)| name != variant || state.variants.contains(*bit)),
+            Edge::Otherwise { place, arms } => self
+                .variants
+                .of(place)
+                .iter()
+                .any(|(name, bit)| !arms.contains(name) && state.variants.contains(*bit)),
+            _ => true,
+        }
+    }
+
     fn edge(&self, body: &Body, state: &mut State, edge: &Edge) {
         match edge {
             // The switched value becomes this variant's parts; the others never existed.
             Edge::Arm { place, variant } => {
+                for (name, bit) in self.variants.of(place) {
+                    if name != variant {
+                        state.variants.remove(*bit);
+                    }
+                }
+                self.forget_payloads(state, place, |v| v != variant);
                 let Some(path) = self.paths.lookup(place) else {
                     return;
                 };
@@ -498,7 +596,15 @@ impl Analysis for Linearity<'_> {
                 self.define_local(&mut arm, defer.outcome);
                 *state = arm;
             }
-            Edge::Next | Edge::Branch(_) | Edge::Otherwise => {}
+            Edge::Otherwise { place, arms } => {
+                for (name, bit) in self.variants.of(place) {
+                    if arms.contains(name) {
+                        state.variants.remove(*bit);
+                    }
+                }
+                self.forget_payloads(state, place, |v| arms.iter().any(|a| a == v));
+            }
+            Edge::Next | Edge::Branch(_) => {}
         }
     }
 }

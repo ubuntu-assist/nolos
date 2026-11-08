@@ -374,7 +374,10 @@ impl<'a> Lower<'_, 'a> {
                 };
                 self.op(op, items, named, dest, span)
             }
+            // A rate may be a network wait, so a quote ends the segment (ADR-0033 decision 18).
             Callee::Builtin(f) if f == "fx::quote" => {
+                let live = vec![("live".to_owned(), Item::List(Vec::new()))];
+                self.emit(Op::Checkpoint, vec![Item::Id("seg".to_owned())], live, span)?;
                 self.op(Op::FxQuote, items, named, dest, span)
             }
             Callee::Builtin(f) => Err(format!("no IR for `{f}`")),
@@ -500,7 +503,24 @@ impl<'a> Lower<'_, 'a> {
             }
             Rvalue::List(ops) => {
                 let items = self.operands(ops, span)?;
-                self.op(Op::ListMake, items, Vec::new(), dest, span)
+                // A list of `split` parts is typed as the parts' union; the IR says what the
+                // elements are (`[10%, 20%]` is `[Percent]`).
+                let mut tys = Vec::new();
+                for item in &items {
+                    if let Item::Val(v) = item {
+                        tys.push(self.value_ty(*v)?);
+                    }
+                }
+                let declared = self.local_ty(dest.local)?;
+                let actual = match tys.split_first() {
+                    Some((t, rest)) if tys.len() == items.len() && rest.iter().all(|r| r == t) => {
+                        Ty::List(Box::new(t.clone()))
+                    }
+                    _ => declared,
+                };
+                let hint = self.hint(dest.local);
+                let v = self.emit_value(&hint, actual, Op::ListMake, items, span)?;
+                self.put(dest, Slot::Val(v))
             }
             Rvalue::Variant(name, ops) => {
                 let mut items = vec![Item::Word(name.clone())];

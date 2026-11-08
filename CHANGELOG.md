@@ -3,6 +3,11 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- IR follow-ups (ADR-0033 decisions 18 to 22): `fx.quote` ends the segment unless the FX adapter
+  declares its rate local. A request inside a lambda, and a durable function used as a value, is
+  the new user error N0607. Linearity no longer reports a false N0102 when a `match` tests the
+  same place twice. Verifier rule 2 covers every opcode, with a breaking test each, and each
+  deferred rule has a breaking module in `tests/ir/pending/`.
 - M3, Nolos IR (ADR-0033): `nolos-ir` holds SSA with block parameters, lowering from MIR, the
   verifier, and the `.kir` printer and parser. `nolos ir <file>` prints verified IR. Every
   example has a snapshot, and every program that compiles lowers, verifies and round-trips.

@@ -1,0 +1,58 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module repeated_tests
+  (fn exact
+    (params
+      (param a#0 (prelude:Option (prelude:Money cur:XAF int:0)))
+      (param b#1 (prelude:Option prelude:Int))
+      (param w#2 prelude:Wallet))
+    (block
+      (tail
+        (match
+          (tuple a#0 b#1)
+          (arm
+            (tuple (variant prelude:Some m#3) (variant prelude:Some n#4))
+            (method w#2 credit m#3))
+          (arm (tuple (variant prelude:Some m#5) (variant prelude:None)) (method w#2 credit m#5))
+          (arm (tuple (variant prelude:None) _) ())))))
+  (fn three_columns
+    (params
+      (param a#0 (prelude:Option (prelude:Money cur:XAF int:0)))
+      (param b#1 (prelude:Option prelude:Int))
+      (param c#2 (prelude:Option prelude:Int))
+      (param w#3 prelude:Wallet))
+    (block
+      (tail
+        (match
+          (tuple a#0 b#1 c#2)
+          (arm
+            (tuple (variant prelude:Some m#4) (variant prelude:Some x#5) (variant prelude:Some y#6))
+            (method w#3 credit m#4))
+          (arm
+            (tuple (variant prelude:Some m#7) (variant prelude:Some x#8) (variant prelude:None))
+            (method w#3 credit m#7))
+          (arm (tuple (variant prelude:Some m#9) (variant prelude:None) _) (method w#3 credit m#9))
+          (arm (tuple (variant prelude:None) _ _) ()))))))
+
+(module repeated_tests
+  (fn exact
+    (fn(Option<Money<XAF, 0>>, Option<Int>, Wallet) -> ())
+    (a#0 Option<Money<XAF, 0>>)
+    (b#1 Option<Int>)
+    (w#2 Wallet)
+    (m#3 Money<XAF, 0>)
+    (n#4 Int)
+    (m#5 Money<XAF, 0>))
+  (fn three_columns
+    (fn(Option<Money<XAF, 0>>, Option<Int>, Option<Int>, Wallet) -> ())
+    (a#0 Option<Money<XAF, 0>>)
+    (b#1 Option<Int>)
+    (c#2 Option<Int>)
+    (w#3 Wallet)
+    (m#4 Money<XAF, 0>)
+    (x#5 Int)
+    (y#6 Int)
+    (m#7 Money<XAF, 0>)
+    (x#8 Int)
+    (m#9 Money<XAF, 0>)))

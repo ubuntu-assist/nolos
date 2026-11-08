@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0607]: an FX quote cannot run inside a lambda
+   --> fail/N0607_request_in_lambda.nolos:17:13
+   |
+17 |     let q = fx::quote(USD, XAF, valid = 60s, max = usd)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a lambda has no durable frame
+   |
+   = help: a lambda cannot resume after a crash, so this request could be lost or repeated: move it into a `for` loop (ADR-0033)
+
+
+error[N0607]: a status request cannot run inside a lambda
+   --> fail/N0607_request_in_lambda.nolos:23:15
+   |
+23 |   ps.map(p -> p.status())
+   |               ^^^^^^^^^^ a lambda has no durable frame
+   |
+   = help: a lambda cannot resume after a crash, so this request could be lost or repeated: move it into a `for` loop (ADR-0033)
+
+
+error[N0607]: `rate`, which needs a durable frame, cannot run inside a lambda
+   --> fail/N0607_request_in_lambda.nolos:27:15
+   |
+27 |   xs.map(x -> rate(x))
+   |               ^^^^^^^ a lambda has no durable frame
+   |
+   = help: a lambda cannot resume after a crash, so this request could be lost or repeated: move it into a `for` loop (ADR-0033)
+
+
+error[N0607]: `rate` needs a durable frame, so it cannot be used as a value
+   --> fail/N0607_request_in_lambda.nolos:31:3
+   |
+31 |   xs.map(rate)
+   |   ^^^^^^^^^^^^ used as a value here
+   |
+   = help: what calls a function value has no durable frame to resume after a crash: call it by name, in a `for` loop (ADR-0033)

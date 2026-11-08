@@ -231,7 +231,11 @@ impl Lower<'_, '_> {
                         field.as_str()
                     };
                     let r = self.fresh(hint, t);
-                    let named = vec![("field".to_owned(), Item::Word(field))];
+                    let item = match step {
+                        Projection::Tuple(i) => Item::Int(i128::from(*i)),
+                        _ => Item::Word(field),
+                    };
+                    let named = vec![("field".to_owned(), item)];
                     self.emit_into(vec![r], Op::Read, vec![Item::Val(v)], named, span)?;
                     Slot::Val(r)
                 }

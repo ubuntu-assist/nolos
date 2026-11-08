@@ -1,0 +1,9 @@
+; expect: rule 9
+; A ledger operation in a function whose effects do not include `ledger`.
+module t
+
+fn @t::f(%w: Wallet, %m: Money<XAF, 0>) -> () effects{} {
+bb0:
+  ledger.credit %w, %m
+  return ()
+}

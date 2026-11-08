@@ -67,7 +67,7 @@ jobs:
         working-directory: fuzz
         run: |
           mkdir -p corpus/verifier
-          cargo +nightly fuzz run verifier corpus/verifier ../tests/ir/verify \
+          cargo +nightly fuzz run verifier corpus/verifier ../tests/ir/verify ../tests/ir/pending \
             -- -dict=kir.dict -max_total_time=300
       - name: upload crash artifacts
         if: failure()
