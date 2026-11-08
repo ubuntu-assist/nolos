@@ -6,7 +6,9 @@ import { freshDb, REQUIRED, URL } from "./postgres.js";
 
 // Real Postgres 16, with a pool of several connections, so the concurrency test races for real.
 if (URL !== undefined) {
-  conformance("PostgresLedger on Postgres", async (clock) => new PostgresLedger(await freshDb(clock), clock));
+  conformance("PostgresLedger on Postgres", async (clock) => new PostgresLedger(await freshDb(clock), clock), {
+    oneAtATime: false,
+  });
 } else {
   describe("PostgresLedger on Postgres", () => {
     it.skipIf(!REQUIRED)("needs NOLOS_PG_URL", () => {

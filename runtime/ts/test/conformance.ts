@@ -52,8 +52,22 @@ async function sent(ledger: TestLedger, hold: Hold, binding = "mtn"): Promise<vo
   await ledger.markPending(hold, { binding, key: `key-${hold.id}`, requestHash: "rh" });
 }
 
+/** What the suite needs to know about a ledger. */
+export interface LedgerTraits {
+  /**
+   * Whether transactions run one at a time in wall-clock order: true in memory and on PGlite's
+   * single connection. A pool of real Postgres connections runs them concurrently, and
+   * guarantees only `SERIALIZABLE` results (ADR-0035).
+   */
+  readonly oneAtATime: boolean;
+}
+
 /** Runs the whole suite against the ledgers `make` builds, one per test. */
-export function conformance(name: string, make: (clock: ManualClock) => Promise<TestLedger>): void {
+export function conformance(
+  name: string,
+  make: (clock: ManualClock) => Promise<TestLedger>,
+  traits: LedgerTraits = { oneAtATime: true },
+): void {
   const setup = () => setupWith(make);
 
   describe(name, () => {
@@ -302,7 +316,7 @@ export function conformance(name: string, make: (clock: ManualClock) => Promise<
       await balanced(ledger);
     });
 
-    it("keep their work when they succeed, and run one at a time", async () => {
+    it.runIf(traits.oneAtATime)("keep their work when they succeed, and run one at a time", async () => {
       const { ledger, alice, revenue } = await setup();
       const coin = await ledger.mint(xaf(1n));
       const order: string[] = [];
@@ -325,6 +339,27 @@ export function conformance(name: string, make: (clock: ManualClock) => Promise<
       expect(order.indexOf("first ends")).toBeLessThan(order.indexOf("outside"));
       expect(order.indexOf("first ends")).toBeLessThan(order.indexOf("second"));
       expect(await ledger.balance(revenue, "XAF")).toEqual(xaf(1n));
+    });
+
+    it("never let a call made outside a transaction join it", async () => {
+      const { ledger, alice } = await setup();
+      let started = (): void => undefined;
+      const running = new Promise<void>((r) => (started = r));
+      const first = ledger.transaction(async () => {
+        started();
+        await new Promise((r) => setTimeout(r, 5));
+        throw new Error("the first transaction rolls back");
+      });
+      await running;
+      // Had it joined the first transaction, the rollback would undo it.
+      const outside = ledger.reserve(alice, xaf(1n), { expiresAt });
+      await expect(first).rejects.toThrow();
+      const r = await outside;
+      expect(r.tag).toBe("Ok");
+      if (r.tag === "Ok") {
+        expect(await ledger.state(r.value)).toBe("Reserved");
+      }
+      expect(await ledger.balance(alice, "XAF")).toEqual(xaf(9_999n));
     });
   });
 
