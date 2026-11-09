@@ -1,0 +1,5 @@
+// N0102, found only by linearity: the hold is reserved and never resolved.
+fn leak(w: Wallet, amt: Amount<XAF, 0>) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 10m)?
+  Ok(())
+}

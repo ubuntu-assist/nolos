@@ -127,6 +127,12 @@ mod tests {
             mojaloop.map(|a| a.idempotency_retention_ms),
             Some(30 * 86_400_000)
         );
+        // ADR-0038: the switch echoes the key, so an answer about another transfer is Unknown.
+        let transfer = mojaloop.and_then(|a| a.op("transfer"));
+        assert_eq!(
+            transfer.and_then(|o| o.response.key.clone()),
+            Some(vec!["transferId".to_owned()])
+        );
         assert!(find("Aggregator_Generic").is_none());
     }
 }

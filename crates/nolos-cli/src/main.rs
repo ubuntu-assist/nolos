@@ -161,9 +161,13 @@ fn check(paths: &[PathBuf]) -> u8 {
     }
 
     let mut errors = 0usize;
+    let mut skipped = false;
     for package in &packages {
         match check_package(package, &requested, &currencies) {
-            Ok(n) => errors += n,
+            Ok((n, s)) => {
+                errors += n;
+                skipped |= s;
+            }
             Err(Failure::Read(message)) => {
                 eprintln!("error: {message}");
                 return EXIT_ERRORS;
@@ -176,6 +180,10 @@ fn check(paths: &[PathBuf]) -> u8 {
     }
     if errors > 0 {
         eprintln!("error: {errors} error(s) found");
+        EXIT_ERRORS
+    } else if skipped {
+        // ADR-0038: the errors are in modules nobody asked about, but they stopped the checks.
+        eprintln!("error: the package has errors, so some checks did not run");
         EXIT_ERRORS
     } else {
         EXIT_OK
@@ -305,20 +313,27 @@ fn build(paths: &[PathBuf], target: Target, out: &Path) -> u8 {
         .filter(|(_, f)| f.canonicalize().is_ok_and(|c| canonical.contains(&c)))
         .cloned()
         .collect();
-    // The whole package first, with its `nolos.toml` (N0907, N0908, ADR-0026). If only
-    // modules that were not asked for fail, the requested ones are built on their own.
-    let mut result = lowered(
-        &package.modules,
-        package.config.as_deref(),
-        &canonical,
-        &currencies,
-    );
-    if matches!(result, Ok(Lowered::OthersFailed)) {
-        result = lowered(&chosen, None, &canonical, &currencies);
-    }
-    let ir = match result {
-        Ok(Lowered::Built(module)) => module,
-        Ok(Lowered::Failed | Lowered::OthersFailed) => return EXIT_ERRORS,
+    // ADR-0038: exactly the given modules, with the package's `nolos.toml`, which is required.
+    let Some(config) = package.config.as_deref() else {
+        let (given, _) = &wanted[0];
+        let mut sources = SourceMap::new();
+        let shown = given.display().to_string();
+        match sources.add(shown, String::new()) {
+            Ok(id) => {
+                let d = nolos_driver::missing_config_error(id, &package.root.display().to_string());
+                match d.render(&sources) {
+                    Ok(text) => eprint!("{text}"),
+                    Err(e) => eprintln!("error: {e}"),
+                }
+            }
+            Err(e) => eprintln!("error: {e}"),
+        }
+        return EXIT_ERRORS;
+    };
+    let whole = chosen.len() == package.modules.len();
+    let ir = match lowered(&chosen, config, whole, &currencies) {
+        Ok(Some(module)) => module,
+        Ok(None) => return EXIT_ERRORS,
         Err(Failure::Read(message)) => {
             eprintln!("error: {message}");
             return EXIT_ERRORS;
@@ -361,36 +376,22 @@ fn build(paths: &[PathBuf], target: Target, out: &Path) -> u8 {
     EXIT_OK
 }
 
-/// What lowering a set of modules gave.
-enum Lowered {
-    /// Verified IR.
-    Built(nolos_ir::Module),
-    /// Errors in a requested file or in `nolos.toml`, printed.
-    Failed,
-    /// Errors only in modules nobody asked for; nothing printed.
-    OthersFailed,
-}
-
-/// Checks `modules` (with `config`, when given) and lowers them to verified IR. Errors are
-/// printed only for the `requested` files and the configuration.
+/// Checks `modules` with `config` and lowers them to verified IR, or prints every error and
+/// returns `None`. `whole` says whether they are the whole package (N0908, ADR-0038).
 fn lowered(
     modules: &[(String, PathBuf)],
-    config: Option<&Path>,
-    requested: &[PathBuf],
+    config: &Path,
+    whole: bool,
     currencies: &CurrencyTable,
-) -> Result<Lowered, Failure> {
+) -> Result<Option<nolos_ir::Module>, Failure> {
     let mut sources = SourceMap::new();
     let mut inputs = Vec::new();
-    let mut shown = Vec::new();
     for (name, source) in modules {
         let text = fs::read_to_string(source)
             .map_err(|e| format!("cannot read `{}`: {e}", source.display()))?;
         let id = sources
             .add(source.display().to_string(), text)
             .map_err(|e| format!("cannot read `{}`: {e}", source.display()))?;
-        if source.canonicalize().is_ok_and(|c| requested.contains(&c)) {
-            shown.push(id);
-        }
         inputs.push(SourceModule {
             path: name.clone(),
             file: id,
@@ -400,48 +401,33 @@ fn lowered(
         Ok(text) => eprint!("{text}"),
         Err(e) => eprintln!("error: {e}"),
     };
-    let config = match config {
-        Some(path) => {
-            let text = fs::read_to_string(path)
-                .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
-            let id = sources
-                .add(path.display().to_string(), text.clone())
-                .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
-            shown.push(id);
-            match Config::parse(id, &text) {
-                Ok(config) => Some(config),
-                // N0909: a broken configuration is never worked around.
-                Err(d) => {
-                    print(&d, &sources);
-                    return Ok(Lowered::Failed);
-                }
-            }
+    let text = fs::read_to_string(config)
+        .map_err(|e| format!("cannot read `{}`: {e}", config.display()))?;
+    let id = sources
+        .add(config.display().to_string(), text.clone())
+        .map_err(|e| format!("cannot read `{}`: {e}", config.display()))?;
+    let config = match Config::parse(id, &text) {
+        Ok(config) => config,
+        // N0909: a broken configuration stops the build.
+        Err(d) => {
+            print(&d, &sources);
+            return Ok(None);
         }
-        None => None,
     };
-    let checked = nolos_driver::check(&sources, &inputs, config.as_ref(), currencies)
+    let checked = nolos_driver::check_modules(&sources, &inputs, Some(&config), whole, currencies)
         .map_err(Failure::Ice)?;
-    let errors: Vec<_> = checked
-        .diagnostics
-        .iter()
-        .filter(|d| d.is_error())
-        .collect();
-    if errors.is_empty() {
+    if !checked.diagnostics.iter().any(|d| d.is_error()) {
         return nolos_driver::lower_ir(&checked, currencies)
-            .map(Lowered::Built)
+            .map(Some)
             .map_err(Failure::Ice);
     }
-    let ours: Vec<_> = errors
-        .iter()
-        .filter(|d| shown.contains(&d.primary.span.file))
-        .collect();
-    if ours.is_empty() {
-        return Ok(Lowered::OthersFailed);
-    }
-    for d in ours {
+    for d in checked.diagnostics.iter().filter(|d| d.is_error()) {
         print(d, &sources);
     }
-    Ok(Lowered::Failed)
+    if let Some(note) = nolos_driver::skipped_checks(&checked, &sources) {
+        print(&note, &sources);
+    }
+    Ok(None)
 }
 
 /// The `.kir` of module `path`, or `None` after printing the errors of `file`, if any.
@@ -490,7 +476,7 @@ fn check_package(
     package: &PackageFiles,
     requested: &[PathBuf],
     currencies: &CurrencyTable,
-) -> Result<usize, Failure> {
+) -> Result<(usize, bool), Failure> {
     let mut sources = SourceMap::new();
     let mut modules = Vec::new();
     let mut shown = Vec::new();
@@ -524,7 +510,7 @@ fn check_package(
                         Ok(text) => eprint!("{text}"),
                         Err(e) => eprintln!("error: {e}"),
                     }
-                    return Ok(1);
+                    return Ok((1, false));
                 }
             }
         }
@@ -544,7 +530,8 @@ fn check_package(
         .diagnostics
         .iter()
         .filter(|d| shown.contains(&d.primary.span.file));
-    for d in signature_errors.iter().chain(module_errors) {
+    let skipped = nolos_driver::skipped_checks(&checked, &sources);
+    for d in signature_errors.iter().chain(module_errors).chain(&skipped) {
         match d.render(&sources) {
             Ok(text) => eprint!("{text}"),
             Err(e) => eprintln!("error: {e}"),
@@ -553,7 +540,7 @@ fn check_package(
             errors += 1;
         }
     }
-    Ok(errors)
+    Ok((errors, skipped.is_some()))
 }
 
 /// Expands directories into the `.nolos` files they contain (recursively, sorted). Plain paths

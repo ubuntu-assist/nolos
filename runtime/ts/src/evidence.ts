@@ -57,6 +57,8 @@ export class HoldProbe {
     readonly op: string,
     /** The hold's amount, which a later `Committed` must match (ADR-0023). */
     readonly amount: Amount,
+    /** The rail's reference, if an `Unknown` answer gave one: a later answer must match it (ADR-0038). */
+    readonly reference: string | undefined = undefined,
   ) {
     invariant(token === ISSUE, "only the runtime issues a Probe");
   }

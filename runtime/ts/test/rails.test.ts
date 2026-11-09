@@ -75,10 +75,11 @@ describe("p2p over the generated Mojaloop client", () => {
   });
 
   for (const [what, status, body] of [
-    ["a 503", 503, { transferState: "ABORTED", transferId: "k" }],
-    ["an unmapped state", 200, { transferState: "EXPIRED", transferId: "k" }],
-    ["RESERVED", 200, { transferState: "RESERVED", transferId: "k" }],
-    ["another amount", 200, { transferState: "COMMITTED", transferId: "k", amount: { amount: "2999" } }],
+    ["a 503", 503, { transferState: "ABORTED", transferId: "key-3" }],
+    ["an unmapped state", 200, { transferState: "EXPIRED", transferId: "key-3" }],
+    ["RESERVED", 200, { transferState: "RESERVED", transferId: "key-3" }],
+    ["another amount", 200, { transferState: "COMMITTED", transferId: "key-3", amount: { amount: "2999" } }],
+    ["an answer about another transfer (ADR-0038)", 200, { transferState: "COMMITTED", transferId: "key-99", amount: { amount: "3000" } }],
   ] as const) {
     it(`keeps the hold Pending and schedules a defer on ${what}`, async () => {
       const { rt, ledger, defers, alice } = setup(() => ({ status, body }));

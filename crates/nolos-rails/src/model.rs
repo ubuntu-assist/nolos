@@ -224,6 +224,9 @@ pub struct Response {
     pub amount: Option<Vec<String>>,
     /// The rail's failure reason.
     pub reason: Option<Vec<String>>,
+    /// The rail's echo of the idempotency key: an answer that maps it must carry the request's
+    /// key (ADR-0038).
+    pub key: Option<Vec<String>>,
     /// Other named values, usable as `{name}` placeholders.
     pub captures: Vec<(String, Vec<String>)>,
 }

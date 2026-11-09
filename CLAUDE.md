@@ -65,7 +65,7 @@ Read this file first in every session. Then read the doc relevant to your curren
 cargo build --workspace
 cargo test --workspace
 cargo insta review                      # accept/reject snapshot changes
-cargo run -p nolos-cli -- check examples/p2p.nolos
+cargo run -p nolos-cli -- check examples/p2p.nolos   # exits 1 (N0916) until offline.nolos compiles (M8)
 cargo run -p nolos-cli -- build examples/p2p.nolos --target ts --out out/
 cargo run -p nolos-cli -- test examples/p2p.nolos --simulate timeout,late_success
 cargo clippy --workspace --all-targets -- -D warnings   # exactly as CI runs it

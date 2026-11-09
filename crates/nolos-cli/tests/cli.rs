@@ -18,20 +18,96 @@ fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-/// `check` runs lexing, parsing and name resolution (M3; ADR-0026).
+/// `check` checks the file's whole package. `examples/offline.nolos` does not compile until M8,
+/// so linearity and exhaustiveness do not run, and `check` says so and exits 1 (ADR-0038), with
+/// nothing to report about `p2p` itself.
 #[test]
-fn check_p2p_succeeds_with_exit_0() {
+fn check_p2p_reports_the_checks_offline_stops() {
     let out = nolos(&["check", "examples/p2p.nolos"]);
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert_eq!(stderr(&out), "");
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("note[N0916]"), "{err}");
+    assert!(err.contains("`examples/offline.nolos` has errors"), "{err}");
+    assert!(!err.contains("error["), "{err}");
 }
 
-/// Unchecked session step bodies are reported as a note, which does not fail the check.
+/// Unchecked session step bodies are reported as a note.
 #[test]
 fn check_reports_unchecked_session_bodies_as_a_note() {
     let out = nolos(&["check", "examples/merchant_pay.nolos"]);
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-    assert!(stderr(&out).contains("note[N0004]"));
+    assert!(stderr(&out).contains("note[N0004]"), "{}", stderr(&out));
+}
+
+/// ADR-0038: `leaks` drops a hold (N0102), which only linearity sees. While `broken` has a type
+/// error, linearity does not run: `check` of `leaks` alone must not exit 0, and says why.
+#[test]
+fn check_never_exits_0_with_linearity_skipped() {
+    let out = nolos(&["check", "tests/cli/skipped_checks/leaks.nolos"]);
+    let err = stderr(&out);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("note[N0916]"), "{err}");
+    assert!(
+        err.contains("skipped_checks/broken.nolos` has errors"),
+        "{err}"
+    );
+    assert!(
+        !err.contains("error[N0301]"),
+        "only the requested file's errors are shown: {err}"
+    );
+    // Once `broken` is not part of what is compiled, linearity runs and finds the leak.
+    let out = out_dir("skipped-leaks");
+    let dir = out.to_string_lossy().into_owned();
+    let run = nolos(&[
+        "build",
+        "tests/cli/skipped_checks/leaks.nolos",
+        "--target",
+        "ts",
+        "--out",
+        &dir,
+    ]);
+    let err = stderr(&run);
+    assert_eq!(run.status.code(), Some(1), "{err}");
+    assert!(err.contains("error[N0102]"), "{err}");
+    assert!(!err.contains("N0916"), "{err}");
+}
+
+/// `build` of the whole two-module package prints the type error and the note, and exits 1.
+#[test]
+fn build_never_exits_0_with_linearity_skipped() {
+    let out = out_dir("skipped-build");
+    let dir = out.to_string_lossy().into_owned();
+    let run = nolos(&[
+        "build",
+        "tests/cli/skipped_checks",
+        "--target",
+        "ts",
+        "--out",
+        &dir,
+    ]);
+    let err = stderr(&run);
+    assert_eq!(run.status.code(), Some(1), "{err}");
+    assert!(err.contains("error[N0301]"), "{err}");
+    assert!(err.contains("note[N0916]"), "{err}");
+    assert!(!out.exists());
+}
+
+/// N0915: `nolos build` requires a `nolos.toml` (ADR-0026, ADR-0038).
+#[test]
+fn build_requires_nolos_toml() {
+    let out = out_dir("no-config");
+    let dir = out.to_string_lossy().into_owned();
+    let run = nolos(&[
+        "build",
+        "tests/corpus/03_fee_never_credited.nolos",
+        "--target",
+        "ts",
+        "--out",
+        &dir,
+    ]);
+    let err = stderr(&run);
+    assert_eq!(run.status.code(), Some(1), "{err}");
+    assert!(err.contains("error[N0915]"), "{err}");
+    assert!(!out.exists());
 }
 
 /// A directory is a package; its modules import each other.

@@ -1,0 +1,4 @@
+// N0301: a type error, which keeps the package from reaching linearity.
+fn mixed(a: Amount<XAF, 0>, b: Amount<USD, 2>) -> Amount<XAF, 0> {
+  a + b
+}

@@ -88,6 +88,7 @@ adapter Mojaloop_FSPIOP_v1_1 {
     response {
       status = $.transferState,
       reference = $.transferId,
+      key = $.transferId,             // our key, echoed: an answer about another transfer is Unknown
       amount = $.amount.amount,
     }
     map_state {
@@ -105,8 +106,12 @@ adapter Mojaloop_FSPIOP_v1_1 {
   `amount` (sent as a decimal string in major units, at the currency's exponent) and
   `amount.currency`, and constants (**N0914**). `key_header` sends the key as a header.
 - `response { … }` maps dotted paths (`$.a.b`, no filters or indexes, N0913) in the answer.
-  `status` and `reference` are required (**N0912**); `amount` and `reason` are optional; any
-  other name is a capture, usable as a `{name}` placeholder in `status`.
+  `status` and `reference` are required (**N0912**); `amount`, `reason` and `key` are optional;
+  any other name is a capture, usable as a `{name}` placeholder in `status`. `key` is the rail's
+  echo of the idempotency key: an answer that maps it must carry exactly the request's key.
+- **An answer about another request is `Unknown` (ADR-0038):** a mapped `key` that differs from
+  the request's, or a `reference` that differs from the one an earlier `Unknown` answer gave
+  (the `HoldProbe` keeps it), never commits or aborts.
 - `map_state` maps rail states to outcomes. The wildcard `_` may only map to `Unknown`
   (**N0911**).
 - **Anything uncertain is `Unknown`, never `Aborted`:** a timeout or network error, a 5xx, a 409

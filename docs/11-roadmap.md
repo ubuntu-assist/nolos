@@ -47,10 +47,9 @@ sensible diagnostics and a full module.
 - [x] Prelude member signatures in the embedded `prelude.sig.nolos` (ADR-0028, N0910)
 - [x] MIR/CFG builder (ADR-0029); N0316 and N0317
 - [x] Dataflow framework in `nolos-check`, over move paths (ADR-0029)
-- [ ] **Linearity (G1)**: N0101, N0102 (incl. early exit from loops over holds), N0104, N0105
-      (from `Local::shadows`, ADR-0026), N0106, N0111, N0112 (ADR-0023). *Done (ADR-0030):*
-      N0101, N0102, N0104, N0105, N0106. N0111 and N0112 moved to M4's first item (ADR-0033),
-      and the M3 gate does not depend on this box
+- [x] **Linearity (G1)**: N0101, N0102 (incl. early exit from loops over holds), N0104, N0105
+      (from `Local::shadows`, ADR-0026), N0106 (ADR-0030). Remaining codes moved to M4: N0111,
+      N0112, with verifier rule 8 (M4's first item, ADR-0033)
 - [x] **Exhaustiveness (G2)**: N0201–N0208 (ADR-0032)
 - [x] Nolos IR + lowering + `.kir` + verifier (ADR-0033): N0701, N0703, N0607; rules 1, 2, 3,
       5, 6, 7, 9, 11, 12 run. Rules 4, 8 and 10 wait for M4, and rule 9's reconciliation-context
@@ -89,7 +88,27 @@ sensible diagnostics and a full module.
 - [ ] **Atomic segments**: each segment one ledger transaction across function frames, resume
       from checkpoints; then remove `createRuntime`'s `allowNonDurable` and the `NOT CRASH-SAFE`
       header (ADR-0036). A tripwire fails if this is ticked while the flag remains
-- [ ] **Typestate (G3)** for Hold: N0102 (orphan), N0103
+- [ ] **Typestate (G3)** for Hold and Collection: N0102 (orphan), N0103, N0108. Decided at the M3
+      review (prompt 30), to implement when M4 starts:
+      - (a) **Order:** "Pending stays local (G1)" (N0111, N0112, verifier rule 8) comes first,
+        then typestate.
+      - (b) **No `Expired` transition:** expiry is a runtime action (`03` §5).
+      - (c) **`03` §5 exactly:** the states include `Pending` and `Captured`; `post` only from
+        `Pending`; the voluntary `void(Reason)` only from `Reserved`; a second rail call on a
+        `Pending` hold is N0103.
+      - (d) **Both `Hold` and `Collection`:** `capture` or `split_by` on a `Collection` is N0103,
+        replacing today's N0313 (M3 drift item 3).
+      - (e) For holds and collections, **N0102 names the state**: "`hold` may reach end of flow
+        in state Reserved".
+      - (f) **N0108** (`escalate(p)` without its hold) is included (M3 drift item 4).
+      - (g) **Defer arms:** a captured hold enters each arm in its state at the `defer`
+        (`Pending` after `Unknown`). A voluntary `void` in an arm is N0103, and `Timeout` must
+        still reach a terminal state. This goes in an ADR line when M4 starts.
+      - (h) **Verifier rule 4** is implemented from `05` §4 and removed from `DEFERRED`, with one
+        breaking `.kir` file per transition rule.
+      - (i) **Tests:** a pass case and a fail case for every allowed and every rejected
+        transition, in straight-line code, branches, defer arms, and `for` loops over
+        `split_by` parts (including early exit).
 - [ ] **Idempotency (G5)**: N0401–N0403; retry/lookup protocols in codegen
 - [ ] Adapters: `Aggregator_Generic`; resending under `replay`, status polling and callbacks
       in the generated clients (G5, ADR-0037); adapter files named in `nolos.toml` `[rails]`; an
@@ -113,6 +132,7 @@ sensible diagnostics and a full module.
 
 ## M5 — Sessions, budgets, tariffs, incrementality, LSP (≈6 weeks)
 
+- [ ] Default scale overrides in `nolos.toml` `[currencies]` (`01` §3.1: planned)
 - [ ] Effects + budgets (G4): N0601–N0606
 - [ ] Session declarations, screen-length checks; resolve and check step bodies, remove N0004
       (ADR-0026: a test fails once any M5 box is ticked while N0004 remains)

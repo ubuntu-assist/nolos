@@ -247,3 +247,79 @@ describe("HttpRail status", () => {
     await expect(other.status(p)).rejects.toThrow("asked");
   });
 });
+
+// ADR-0038: a lookup answer about another request settles nothing.
+describe("HttpRail answers about another request", () => {
+  const credit0 = spec.ops["credit"]!;
+  const keyed: RailSpec = {
+    ...spec,
+    ops: { credit: { ...credit0, response: { ...credit0.response, key: ["clientCorrelationId"] } } },
+  };
+  const keyedRail = (answer: () => { status: number; body: string }) => {
+    const fetch: Fetch = async () => {
+      const a = answer();
+      return { status: a.status, text: async () => a.body };
+    };
+    return new HttpRail("pkg::Bank", keyed, { baseUrl: "https://rail.test", fetch });
+  };
+  const pendingProbe = async (r: HttpRail) => (await credit(r)).value as HoldProbe;
+
+  it("commits when the echoed key is the request's", async () => {
+    const r = keyedRail(ok({ ...committedAnswer, clientCorrelationId: "key/1" }));
+    expect((await credit(r)).tag).toBe("Committed");
+  });
+
+  for (const body of [
+    { ...committedAnswer, clientCorrelationId: "key/2" },
+    { status: "failed", error: "x", result: { ref: "R-9" }, clientCorrelationId: "key/2" },
+  ]) {
+    it(`is Unknown, not ${body.status === "failed" ? "Aborted" : "Committed"}, when the lookup echoes another key`, async () => {
+      const p = await pendingProbe(keyedRail(ok({ status: "pending", clientCorrelationId: "key/1" })));
+      const r = keyedRail(ok(body));
+      expectUnknown((await r.status(p)) as HoldOutcome, r, "key_mismatch");
+    });
+  }
+
+  it("is Unknown when a mapped key echo is missing", async () => {
+    const p = await pendingProbe(keyedRail(ok({ status: "pending", clientCorrelationId: "key/1" })));
+    const r = keyedRail(ok(committedAnswer));
+    expectUnknown((await r.status(p)) as HoldOutcome, r, "missing_field");
+  });
+
+  it("keeps the reference an Unknown answer gave", async () => {
+    const { r } = rail(ok({ status: "pending", result: { ref: "R-1" } }));
+    const p = await pendingProbe(r);
+    expect(p.reference).toBe("R-1");
+    const { r: none } = rail(ok({ status: "pending" }));
+    expect((await pendingProbe(none)).reference).toBeUndefined();
+  });
+
+  it("commits on lookup when the reference is the one it gave before", async () => {
+    const { r } = rail(ok({ status: "pending", result: { ref: "R-1" } }));
+    const p = await pendingProbe(r);
+    const { r: r2 } = rail(ok({ ...committedAnswer, result: { ref: "R-1" } }));
+    const out = await r2.status(p);
+    expect(out.tag).toBe("Committed");
+    expect((out.value as Receipt).reference).toBe("R-1");
+  });
+
+  for (const body of [
+    { ...committedAnswer, result: { ref: "R-2" } },
+    { status: "failed", error: "x", result: { ref: "R-2" } },
+  ]) {
+    it(`is Unknown, not ${body.status === "failed" ? "Aborted" : "Committed"}, when the lookup's reference changed`, async () => {
+      const { r } = rail(ok({ status: "pending", result: { ref: "R-1" } }));
+      const p = await pendingProbe(r);
+      const { r: r2 } = rail(ok(body));
+      const out = (await r2.status(p)) as HoldOutcome;
+      expectUnknown(out, r2, "reference_mismatch");
+      // The probe keeps the first reference, not the other request's.
+      expect((out.value as HoldProbe).reference).toBe("R-1");
+    });
+  }
+
+  it("still aborts on a 4xx only through a mapped Aborted state", async () => {
+    const { r } = rail(ok({ status: "rejected", error: "x" }, 400));
+    expectUnknown(await credit(r), r, "unmapped_state");
+  });
+});

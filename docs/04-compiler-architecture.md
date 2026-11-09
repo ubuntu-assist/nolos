@@ -99,11 +99,11 @@ keywords = "en"          # or "fr"
 backend = "postgres"     # postgres | tigerbeetle | formance
 latency = "50ms"
 
-[currencies]
+[currencies]             # planned (M5): default scale overrides (`01` §3.1)
 XAF = { scale = 0 }
 
-[rails]
-mtn = { path = "rails/mtn_momo.rail.nolos" }
+[rails]                  # planned: user adapters (ADR-0037); `collection_account` is optional
+mtn = { path = "rails/mtn_momo.rail.nolos", collection_account = "acct:mtn-collection" }
 
 [accounts]               # house accounts declared in source, mapped to ledger ids (ADR-0026)
 revenue = "acct:revenue"

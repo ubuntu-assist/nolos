@@ -533,6 +533,7 @@ fn mapping(
 ) -> Option<Response> {
     let mut seen = HashSet::new();
     let (mut status, mut reference, mut amount, mut reason) = (None, None, None, None);
+    let mut key = None;
     let mut captures = Vec::new();
     for (n, p) in m {
         if !seen.insert(n.v.as_str()) {
@@ -543,16 +544,10 @@ fn mapping(
             );
             continue;
         }
-        if n.v == "key" {
-            cx.bad(
-                n.span,
-                "`key` is the idempotency key, not a capture".to_owned(),
-                "reserved",
-            );
-            continue;
-        }
         let path = p.v.clone();
         match n.v.as_str() {
+            // The rail's echo of the idempotency key, checked against the request (ADR-0038).
+            "key" => key = Some(path),
             "status" => status = Some(path),
             "reference" => reference = Some(path),
             "amount" => amount = Some(path),
@@ -585,6 +580,7 @@ fn mapping(
         reference: reference?,
         amount,
         reason,
+        key,
         captures,
     })
 }

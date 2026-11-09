@@ -11,7 +11,7 @@ mod package;
 mod prelude;
 
 use nolos_currency::CurrencyTable;
-use nolos_diagnostics::Diagnostic;
+use nolos_diagnostics::{codes, Diagnostic, Label};
 use nolos_hir::Package;
 use nolos_mir::Mir;
 use nolos_resolve::ModuleInput;
@@ -75,6 +75,18 @@ pub fn check(
     config: Option<&Config>,
     currencies: &CurrencyTable,
 ) -> Result<Checked, Ice> {
+    check_modules(sources, modules, config, true, currencies)
+}
+
+/// [`check`] for `modules`, which are the whole package when `whole_package` is true and some of
+/// its modules otherwise (`nolos build` with a list, ADR-0038): then N0908 is not reported.
+pub fn check_modules(
+    sources: &SourceMap,
+    modules: &[SourceModule],
+    config: Option<&Config>,
+    whole_package: bool,
+    currencies: &CurrencyTable,
+) -> Result<Checked, Ice> {
     let prelude = load_prelude(currencies)?;
     // The built-in adapters type rail calls (ADR-0037); a broken one is an internal error.
     nolos_rails::builtins().map_err(Ice)?;
@@ -107,6 +119,7 @@ pub fn check(
             &resolved.package,
             &resolved.accounts,
             config,
+            whole_package,
         ));
     }
     let mir = (!diagnostics.iter().any(Diagnostic::is_error))
@@ -130,4 +143,55 @@ pub fn check(
         mir,
         diagnostics,
     })
+}
+
+/// N0916 (ADR-0038): when errors kept MIR from being built, linearity, typestate and
+/// exhaustiveness did not run for any module. The note names the modules with errors, so a
+/// command never looks clean while those checks were skipped. `None` when they ran.
+pub fn skipped_checks(checked: &Checked, sources: &SourceMap) -> Option<Diagnostic> {
+    if checked.mir.is_some() {
+        return None;
+    }
+    let errors: Vec<&Diagnostic> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .collect();
+    let first = errors.first()?;
+    let mut files: Vec<FileId> = Vec::new();
+    for d in &errors {
+        if !files.contains(&d.primary.span.file) {
+            files.push(d.primary.span.file);
+        }
+    }
+    let names: Vec<String> = files
+        .iter()
+        .map(|f| format!("`{}`", sources.get(*f).map_or("?", |s| s.name())))
+        .collect();
+    let (verb, list) = match names.as_slice() {
+        [one] => ("has", one.clone()),
+        _ => ("have", names.join(", ")),
+    };
+    Some(Diagnostic::note(
+        codes::N0916,
+        format!("linearity and exhaustiveness were not checked: {list} {verb} errors"),
+        Label::new(first.primary.span, "the first error that stops them"),
+        "these checks run only once every checked module compiles (ADR-0029); fix the errors, \
+         or build an explicit list of modules that compile (ADR-0038)",
+    ))
+}
+
+/// N0915 (ADR-0026, ADR-0038): `nolos build` of `file`, whose package has no `nolos.toml` in
+/// `dir` or above.
+pub fn missing_config_error(file: FileId, dir: &str) -> Diagnostic {
+    Diagnostic::error(
+        codes::N0915,
+        format!("`nolos build` needs a `nolos.toml`: none in `{dir}` or above"),
+        Label::new(
+            nolos_span::Span::new(file, 0, 0),
+            "this module's package has no configuration",
+        ),
+        "create `nolos.toml` at the package root with `[package]` and the `[accounts]` that map \
+         its house accounts to ledger ids (ADR-0026)",
+    )
 }

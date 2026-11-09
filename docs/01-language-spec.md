@@ -152,7 +152,8 @@ but it can only *move* funds it actually holds, and must account for all of them
 
 `5000 XAF` has type `Amount<XAF, default_scale(XAF)>`; `12.50 USD` has type `Amount<USD,2>`.
 Fractional digits beyond the scale → N0011. Default scales come from a built-in ISO 4217
-table, overridable in `nolos.toml`. There is no way to write a `Money` literal.
+table. Overriding them in `nolos.toml` is *planned* (M5); until then the table is fixed. There
+is no way to write a `Money` literal.
 
 ### 3.2 Amount operations (pure, Copy)
 
@@ -548,9 +549,11 @@ plain `Outcome` there (N0902). `custody = outbound` operations take a `Hold`, an
 `custody = internal` operations take a `Collection` from the same binding's
 `R::expect(amount, expires = D)` (§5, N0903, N0308).
 
-**Collection accounts.** Each rail binding `R` has its own collection account, configured in
-`nolos.toml` (`[rails.R] collection_account = "…"`, ADR-0023); two bindings of the same
-adapter never share one. The runtime keeps one sub-account per currency (`K_{R,c}`), and
+**Collection accounts.** Each rail binding `R` has its own collection account (ADR-0023); two
+bindings of the same adapter never share one. `nolos.toml` will configure it under `[rails]`, in
+ADR-0037's shape, with `collection_account` as an optional key:
+`[rails] mtn = { path = "rails/mtn_momo.rail.nolos", collection_account = "…" }`. Until user
+adapters land, the runtime derives the account from the binding, `K:${binding}`. The runtime keeps one sub-account per currency (`K_{R,c}`), and
 `owed`, `U` and settlement are per currency (ADR-0025). `R::collection` has type `CollectionAccount`, a handle distinct
 from `Wallet` and `Account`. Programs can name it (for example in journal entries) but cannot
 move money in or out of it:

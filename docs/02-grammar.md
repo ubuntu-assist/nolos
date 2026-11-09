@@ -341,7 +341,8 @@ sig_ty     = IDENT [ "<" sig_ty { "," sig_ty } ">" ]
 
 A rail adapter file describes one adapter: its protocol and, for each operation, what to send
 and how to read the answer (`08` §1). It has its own lexer: strings have `{name}` placeholders,
-not interpolation, and `//` starts a comment.
+not interpolation, and `//` starts a comment. A string's only escapes are `\"`, `\\`, `\n` and
+`\t`; any other escape, and a line break inside a string, is N0913.
 
 ```ebnf
 rail_file  = "adapter" IDENT "{" { setting | op } "}" EOF ;
@@ -384,9 +385,9 @@ DURATION   = DIGIT { DIGIT | "_" } ( "ms" | "s" | "m" | "h" | "d" ) ;
 - **`request`** may only reference a parameter and its `@copy` fields (`hold.amount`,
   `hold.amount.currency`) or a constant (N0914). An amount is sent as a decimal string in major
   units.
-- **`response`** maps `status` and `reference`, both required (N0912), and optionally `amount` and
-  `reason`; any other name is a capture. A path is dotted only: no filters, indexes or
-  expressions (N0913).
+- **`response`** maps `status` and `reference`, both required (N0912), and optionally `amount`,
+  `reason` and `key`, the rail's echo of the idempotency key (ADR-0038); any other name is a
+  capture. A path is dotted only: no filters, indexes or expressions (N0913).
 - **`map_state`** maps rail states to outcomes. The wildcard `_` may only map to `Unknown`
   (N0911). An answer that is missing a field, has an unmapped state or an amount that does not
   parse is `Unknown`, never `Aborted` (ADR-0037).

@@ -19,6 +19,7 @@ adapter Mojaloop_FSPIOP_v1_1 {
     response {
       status = $.transferState,
       reference = $.transferId,
+      key = $.transferId,             // our key, echoed: an answer about another transfer is Unknown
       amount = $.amount.amount,
     }
     map_state {

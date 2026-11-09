@@ -25,7 +25,8 @@
 | Lexer/parser agreement (property) | `crates/nolos-parser/tests/newline_agreement.rs` | `proptest` | Random nested programs: the lexer's MSISDN rule and §3.2 agree on every line break (ADR-0020); `PROPTEST_CASES` scales the run |
 | Fuzz | `fuzz/` | `cargo-fuzz` | Lexer, parser, IR parser, verifier: no panics |
 | Bug corpus | `tests/corpus/`, `crates/nolos-driver/tests/corpus.rs` | `insta` | Real incident patterns must be rejected with exactly the codes on each file's `// Expected:` line; each file is checked as a package of one, and its diagnostics are snapshotted |
-| Examples to TypeScript | `scripts/tsc-examples.sh` (CI job `examples → nolos build → tsc --strict`) | `nolos build`, `tsc` | The real CLI builds every example but `offline.nolos` (M8) as one package, and `tsc --strict --noEmit` checks the output (the M3 gate) |
+| Examples to TypeScript | `scripts/tsc-examples.sh` (CI job `examples → nolos build → tsc --strict`) | `nolos build`, `tsc` | The real CLI builds the M3 examples, named one by one (every example but `offline.nolos`, M8), with `examples/nolos.toml`, and `tsc --strict --noEmit` checks the output (the M3 gate, ADR-0038) |
+| CLI | `crates/nolos-cli/tests/cli.rs`, `tests/cli/` | `cargo test` | The binary end to end: exit codes, `build` of several modules, N0907/N0908 from `build`, N0915, and N0916 with two modules where one's type error hides the other's N0102 (ADR-0038) |
 
 ## 2. Bug corpus (validation of the product thesis)
 

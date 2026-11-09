@@ -33,6 +33,7 @@ export const spec: RailSpec = {
         status: ["transferState"],
         reference: ["transferId"],
         amount: ["amount", "amount"],
+        key: ["transferId"],
         captures: {  },
       },
       mapState: { "COMMITTED": "Committed", "ABORTED": "Aborted", "RECEIVED": "Unknown", "RESERVED": "Unknown" },

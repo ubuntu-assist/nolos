@@ -22,6 +22,8 @@ export interface StoredProbe {
   readonly op?: string;
   /** The hold's amount, for a hold-bound probe. */
   readonly amount?: JsonValue;
+  /** The rail's reference from an `Unknown` answer, if it gave one (ADR-0038). */
+  readonly reference?: string;
 }
 
 /** What a status request found. */

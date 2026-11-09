@@ -1950,6 +1950,42 @@ outcome is now typed from its adapter, not from a table.
 - An `Int` parameter is written into the request body as exact JSON digits, never through a
   float.
 
+## ADR-0038 — `nolos build` compiles what it is given; skipped checks are never silent; lookup answers must match
+**Status:** Accepted
+**Context:** The M3 review (prompt 30, risks 4 and 5, drift item 5) found three gaps:
+- `nolos check` and `nolos build` exited 0 when MIR was not built because another module of the
+  package had errors, so linearity and exhaustiveness never ran;
+- `nolos build` fell back to building the requested files without their package's `nolos.toml`,
+  although ADR-0026 decision 5 says it requires one;
+- `HttpRail` took a lookup answer as being about the request without checking it.
+
+**Decision:**
+1. **`nolos build <files|dir>` compiles exactly the given modules** of one package, with the
+   package's `nolos.toml`, which is required: without one it is **N0915**. There is no fallback.
+   A directory gives all its modules. N0907 applies to the given modules. N0908 (an entry no
+   module declares) is reported only when every module of the package is given, since a subset
+   cannot know what the others declare; `nolos check`, which always checks the whole package,
+   reports it as before.
+2. **Skipped checks are never silent.** When MIR is not built because the checked modules have
+   errors, `nolos check` and `nolos build` print the note **N0916**, naming the modules with
+   errors, and exit 1, even if none of those errors is in a requested file. `nolos check`
+   keeps checking the whole package, so `nolos check examples/p2p.nolos` exits 1 until
+   `offline.nolos` compiles (M8); `nolos build` takes the M3 examples as an explicit list.
+3. **A lookup answer must be about the request.**
+   - An adapter's `response` may map `key = $.…`, the rail's echo of the idempotency key. An
+     answer that maps it must carry exactly the request's key. Mojaloop maps
+     `key = $.transferId`.
+   - A `HoldProbe` keeps the rail's `reference` from an `Unknown` answer, when the answer has one.
+     A later answer whose reference differs is about another transaction.
+   - Either mismatch is `Unknown`, never `Committed` or `Aborted`. A 4xx is unchanged: it aborts
+     only through a state `map_state` maps to `Aborted`.
+
+**Guarantees affected:** none weakened. G1 and G2 checks can no longer be skipped silently. G2: a
+lookup answer about another request can no longer settle a hold.
+
+**Consequences:** New codes N0915 and N0916. `02` §7.2 and `08` §1 gain the `key` mapping.
+`scripts/tsc-examples.sh` passes the M3 examples by name.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

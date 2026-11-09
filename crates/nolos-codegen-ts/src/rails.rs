@@ -84,6 +84,9 @@ fn op_spec(o: &OpDef) -> String {
     if let Some(a) = &r.reason {
         let _ = writeln!(s, "        reason: {},", path(a));
     }
+    if let Some(a) = &r.key {
+        let _ = writeln!(s, "        key: {},", path(a));
+    }
     let caps: Vec<String> = r
         .captures
         .iter()

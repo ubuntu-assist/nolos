@@ -36,6 +36,8 @@ export interface ResponseSpec {
   readonly reference: readonly string[];
   readonly amount?: readonly string[];
   readonly reason?: readonly string[];
+  /** The rail's echo of the idempotency key (ADR-0038). */
+  readonly key?: readonly string[];
   readonly captures: Readonly<Record<string, readonly string[]>>;
 }
 
@@ -97,7 +99,9 @@ export type UnknownCause =
   | "bad_amount"
   | "amount_mismatch"
   | "not_found"
-  | "unknown_state";
+  | "unknown_state"
+  | "key_mismatch"
+  | "reference_mismatch";
 
 /** One rail binding over HTTP. */
 export class HttpRail implements RailClient {
@@ -119,17 +123,20 @@ export class HttpRail implements RailClient {
     const key = args[o.keyIndex];
     invariant(typeof key === "string", `\`${op}\` has no key`);
     const body = toJson(render(o.request, args));
-    return this.send(op, o, o.http, key, hold.id, hold.amount, body);
+    return this.send(op, o, o.http, key, hold.id, hold.amount, body, undefined);
   }
 
-  /** `p.status()`: asks `lookup` under the probe's key (ADR-0037 decision 9). */
+  /**
+   * `p.status()`: asks `lookup` under the probe's key (ADR-0037 decision 9). The answer must be
+   * about the same request: its key echo and its reference are checked (ADR-0038).
+   */
   async status(probe: HoldProbe | Probe<unknown>): Promise<Outcome<unknown, unknown, unknown>> {
     if (!(probe instanceof HoldProbe)) {
       throw new NolosInternalError(`\`${this.spec.adapter}\` has no plain operations to ask about`);
     }
     invariant(probe.binding === this.binding, `a probe of \`${probe.binding}\` asked \`${this.binding}\``);
     const o = this.op(probe.op);
-    return this.send(probe.op, o, o.lookup, probe.key, probe.holdId, probe.amount, undefined);
+    return this.send(probe.op, o, o.lookup, probe.key, probe.holdId, probe.amount, undefined, probe.reference);
   }
 
   private op(name: string): OpSpec {
@@ -146,10 +153,12 @@ export class HttpRail implements RailClient {
     holdId: string,
     amount: Amount,
     body: string | undefined,
+    /** The rail's reference from an earlier `Unknown` answer, if it gave one. */
+    known: string | undefined,
   ): Promise<HoldOutcome> {
-    const probe = (cause: UnknownCause): HoldOutcome => {
+    const probe = (cause: UnknownCause, reference: string | undefined = known): HoldOutcome => {
       this.lastUnknown = cause;
-      return unknown(issueHoldProbe(holdId, this.binding, key, opName, amount));
+      return unknown(issueHoldProbe(holdId, this.binding, key, opName, amount, reference));
     };
     const headers: Record<string, string> = { accept: "application/json", ...this.options.headers };
     if (body !== undefined) {
@@ -191,16 +200,31 @@ export class HttpRail implements RailClient {
     } catch {
       return probe("invalid_json");
     }
+    // ADR-0038: an answer about another request settles nothing.
+    if (o.response.key !== undefined) {
+      const echoed = at(answer, o.response.key);
+      if (typeof echoed !== "string") {
+        return probe("missing_field");
+      }
+      if (echoed !== key) {
+        return probe("key_mismatch");
+      }
+    }
+    const given = at(answer, o.response.reference);
+    if (known !== undefined && given !== undefined && given !== known) {
+      return probe("reference_mismatch");
+    }
+    const seen = known ?? (typeof given === "string" ? given : undefined);
     const state = at(answer, o.response.status);
     if (typeof state !== "string") {
-      return probe("missing_field");
+      return probe("missing_field", seen);
     }
     const variant = Object.hasOwn(o.mapState, state) ? o.mapState[state] : undefined;
     switch (variant) {
       case undefined:
-        return probe("unmapped_state");
+        return probe("unmapped_state", seen);
       case "Unknown":
-        return probe("unknown_state");
+        return probe("unknown_state", seen);
       case "Aborted": {
         let reason: Reason = state;
         if (o.response.reason !== undefined) {
@@ -214,7 +238,7 @@ export class HttpRail implements RailClient {
         return aborted(issueAbort(holdId, reason));
       }
       case "Committed": {
-        const reference = at(answer, o.response.reference);
+        const reference = given;
         if (typeof reference !== "string") {
           return probe("missing_field");
         }

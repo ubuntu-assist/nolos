@@ -3,6 +3,21 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M3 review follow-ups (ADR-0038):
+  - `nolos check` and `nolos build` never exit 0 with checks skipped. When an error anywhere
+    stops MIR, they print the note N0916, naming the modules with errors, and exit 1.
+    `nolos check examples/p2p.nolos` therefore exits 1 until `offline.nolos` compiles (M8).
+  - `nolos build` compiles exactly the modules it is given, and requires a `nolos.toml` (N0915);
+    the fallback that built without one is gone. N0908 is reported only when every module is
+    given. The CI script names the M3 examples one by one.
+  - `HttpRail`: an answer about another request is `Unknown`, never `Committed` or `Aborted`.
+    That covers a mapped `key` echo that is not the request's key (Mojaloop maps
+    `key = $.transferId`), and a reference other than the one an earlier `Unknown` answer gave,
+    which the `HoldProbe` now keeps. 4xx handling is unchanged.
+  - Docs: the scale override is marked planned, with an M5 item. `[rails]` in `nolos.toml`
+    follows ADR-0037's shape, with an optional `collection_account`. The adapter dialect's
+    string escapes are documented. M3's Linearity box is ticked; its remaining codes moved to M4.
+    The M4 typestate decisions are recorded on the roadmap.
 - M3 gate work: `nolos build` lowers the given modules of one package together (before, only
   the last file's IR reached the backend), checks the package's `nolos.toml` (N0907, N0908) as
   `check` does, and refuses files from two packages. A CI job runs the real `nolos build --target

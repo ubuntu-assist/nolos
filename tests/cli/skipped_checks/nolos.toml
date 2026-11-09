@@ -1,0 +1,7 @@
+# ADR-0038: a package of two modules. `broken` has a type error; `leaks` drops a hold, which only
+# linearity can see, and linearity never runs while `broken` fails.
+[package]
+name = "skipped-checks"
+version = "0.1.0"
+
+[accounts]

@@ -32,9 +32,9 @@ Nolos runtime library for that host (`07-runtime.md`).
 
 ## 2. TypeScript backend (M3, first target, ADR-0036)
 
-- `nolos build <files|dir> --target ts --out DIR` builds the given modules of one package
-  together, checking the whole package with its `nolos.toml` (N0907, N0908) first; if only
-  modules that were not asked for fail, the given ones are built on their own. It writes one
+- `nolos build <files|dir> --target ts --out DIR` compiles exactly the given modules of one
+  package, with its `nolos.toml`, which is required (N0915); N0908 only when every module is
+  given. When an error stops MIR, it prints N0916 and exits 1 (ADR-0038). It writes one
   `.ts` per Nolos module, an `index.ts`
   barrel (`export * as p2p from "./p2p.js"`) and `nolos.manifest.json`. The output is
   deterministic: the same IR gives the same bytes.

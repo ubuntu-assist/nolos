@@ -168,7 +168,16 @@ fn locales(
 
 /// N0907 for each declared account missing from `[accounts]`, and N0908 for each entry no
 /// module declares. Both are build errors (ADR-0026).
-pub fn check_accounts(package: &Package, accounts: &[DefId], config: &Config) -> Vec<Diagnostic> {
+///
+/// `whole_package` is false when only some of the package's modules are compiled (`nolos build`
+/// with a list, ADR-0038): an entry no given module declares may be declared by another, so N0908
+/// is not reported.
+pub fn check_accounts(
+    package: &Package,
+    accounts: &[DefId],
+    config: &Config,
+    whole_package: bool,
+) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for &account in accounts {
         let name = package.defs[account].name;
@@ -182,7 +191,7 @@ pub fn check_accounts(package: &Package, accounts: &[DefId], config: &Config) ->
             ));
         }
     }
-    for entry in &config.accounts {
+    for entry in config.accounts.iter().filter(|_| whole_package) {
         let declared = accounts
             .iter()
             .any(|&a| package.text(package.defs[a].name.symbol) == entry.name);

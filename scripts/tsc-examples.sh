@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The M3 gate (docs/11-roadmap.md): `nolos build --target ts` on every example, through the real
-# CLI, then `tsc --strict --noEmit` on what it wrote. `offline.nolos` is skipped until M8
+# CLI, then `tsc --strict --noEmit` on what it wrote. `offline.nolos` is left out until M8
 # (ADR-0026). Needs `npm ci` in runtime/ts first. Run from the repository root.
 set -euo pipefail
 
@@ -11,18 +11,24 @@ mkdir -p "$OUT"
 echo '{ "type": "module" }' > "$OUT/package.json"
 
 cargo build -q -p nolos-cli
-examples=()
+# The M3 examples, named one by one (ADR-0038): `nolos build` compiles exactly these, with
+# examples/nolos.toml. offline.nolos is left out until M8 (ADR-0026).
+examples=(
+  examples/cash_out.nolos
+  examples/merchant_pay.nolos
+  examples/p2p.nolos
+  examples/payroll.nolos
+  examples/remittance.nolos
+  examples/tests.nolos
+)
+test -f examples/nolos.toml || { echo "examples/nolos.toml is missing" >&2; exit 1; }
+# Every example but offline.nolos is in the list, so a new example cannot be left out unnoticed.
 for src in examples/*.nolos; do
-  if [ "$(basename "$src")" = offline.nolos ]; then
-    echo "skip $src (M8, ADR-0026)"
-    continue
-  fi
-  examples+=("$src")
+  case " ${examples[*]} " in
+    *" $src "*) ;;
+    *) [ "$src" = examples/offline.nolos ] || { echo "$src is not in the list" >&2; exit 1; } ;;
+  esac
 done
-if [ "${#examples[@]}" -eq 0 ]; then
-  echo "no examples to build" >&2
-  exit 1
-fi
 # One package: `tests.nolos` uses the other examples' flows.
 echo "nolos build ${examples[*]} --target ts --out $OUT/examples"
 target/debug/nolos build "${examples[@]}" --target ts --out "$OUT/examples"

@@ -167,6 +167,10 @@ pub mod codes {
     pub const N0913: Code = Code::new(913);
     /// Adapter request referencing something other than a parameter or constant (ADR-0037).
     pub const N0914: Code = Code::new(914);
+    /// `nolos build` without a `nolos.toml` (ADR-0026, ADR-0038).
+    pub const N0915: Code = Code::new(915);
+    /// Linearity and exhaustiveness did not run because of errors (ADR-0038).
+    pub const N0916: Code = Code::new(916);
 }
 
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and

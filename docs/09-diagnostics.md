@@ -122,6 +122,8 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0912 | the response of adapter operation `{op}` does not map `{field}` (`status` and `reference` are required, ADR-0037) | rails loader |
 | N0913 | malformed adapter file: syntax, a non-dotted response path, an unknown or repeated setting or clause, a missing `http` or `map_state`, a reserved operation name, a hold not first, not exactly one `IdemKey`, an unknown placeholder (ADR-0037) | rails loader |
 | N0914 | the request of `{op}` references `{x}`: only parameters, a hold's `amount` and `amount.currency`, and constants (ADR-0037) | rails loader |
+| N0915 | `nolos build` needs a `nolos.toml`: none in `{dir}` or above (ADR-0026, ADR-0038) | driver |
+| N0916 | note: linearity and exhaustiveness were not checked: {modules} have errors (ADR-0038) | driver |
 
 ## 4. Rules for adding a code
 
