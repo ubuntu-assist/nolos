@@ -1,0 +1,11 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0402]: idempotency key `batch.derive("salary")` used for two rail calls on one path
+   --> fail/N0402_loop_invariant.nolos:12:5
+   |
+12 |     send(part, e.msisdn, batch.derive("salary"))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same key again: `send` sends it
+   |
+   = this call already used the same key on the loop's previous iteration
+   = help: a rail treats a repeated key as the same request: derive a key per call, `key.derive("step")`, or per item, `key.derive(item.id)` (`01` §7)

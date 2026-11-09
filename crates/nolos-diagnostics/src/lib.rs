@@ -133,6 +133,12 @@ pub mod codes {
     pub const N0317: Code = Code::new(317);
     /// `@copy` on a field of a non-Copy type (ADR-0030).
     pub const N0318: Code = Code::new(318);
+    /// `IdemKey::new()` outside `@test` (`01` §7).
+    pub const N0401: Code = Code::new(401);
+    /// One key provenance used for two rail calls on one path (`03` §8, ADR-0039).
+    pub const N0402: Code = Code::new(402);
+    /// A rail call without its `IdemKey` (`03` §8, ADR-0039).
+    pub const N0403: Code = Code::new(403);
     /// A request inside a lambda, or a durable function used as a value (ADR-0033).
     pub const N0607: Code = Code::new(607);
     /// A cycle in the call graph (ADR-0006, ADR-0033).

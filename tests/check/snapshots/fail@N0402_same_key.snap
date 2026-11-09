@@ -1,0 +1,57 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0402]: idempotency key `key` used for two rail calls on one path
+  --> fail/N0402_same_key.nolos:8:3
+  |
+7 |   send(a, to, key)
+  |   ---------------- first used here
+8 |   send(b, to, key)
+  |   ^^^^^^^^^^^^^^^^ the same key again: `send` sends it
+  |
+  = help: a rail treats a repeated key as the same request: derive a key per call, `key.derive("step")`, or per item, `key.derive(item.id)` (`01` §7)
+
+
+error[N0402]: idempotency key `key` used for two rail calls on one path
+   --> fail/N0402_same_key.nolos:14:3
+   |
+13 |   send(a, to, key)
+   |   ---------------- first used here
+14 |   send(b, to, again)
+   |   ^^^^^^^^^^^^^^^^^^ the same key again: `send` sends it
+   |
+   = help: a rail treats a repeated key as the same request: derive a key per call, `key.derive("step")`, or per item, `key.derive(item.id)` (`01` §7)
+
+
+error[N0402]: idempotency key `key.derive("pay")` used for two rail calls on one path
+   --> fail/N0402_same_key.nolos:19:3
+   |
+18 |   send(a, to, key.derive("pay"))
+   |   ------------------------------ first used here
+19 |   send(b, to, key.derive("pay"))
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same key again: `send` sends it
+   |
+   = help: a rail treats a repeated key as the same request: derive a key per call, `key.derive("step")`, or per item, `key.derive(item.id)` (`01` §7)
+
+
+error[N0402]: idempotency key `IdemKey::from(order)` used for two rail calls on one path
+   --> fail/N0402_same_key.nolos:24:3
+   |
+23 |   send(a, to, IdemKey::from(order))
+   |   --------------------------------- first used here
+24 |   send(b, to, IdemKey::from(order))
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same key again: `send` sends it
+   |
+   = help: a rail treats a repeated key as the same request: derive a key per call, `key.derive("step")`, or per item, `key.derive(item.id)` (`01` §7)
+
+
+error[N0402]: idempotency key `key` used for two rail calls on one path
+   --> fail/N0402_same_key.nolos:33:3
+   |
+29 |     send(a, to, key)
+   |     ---------------- first used here
+   .
+33 |   send(b, to, key)
+   |   ^^^^^^^^^^^^^^^^ the same key again: `send` sends it
+   |
+   = help: a rail treats a repeated key as the same request: derive a key per call, `key.derive("step")`, or per item, `key.derive(item.id)` (`01` §7)

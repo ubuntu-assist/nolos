@@ -471,11 +471,14 @@ Semantics:
 - Each effectful rail call requires an `IdemKey` argument.
 - The same `IdemKey` value may not be passed to two different rail calls on the same path
   (N0402); use `key.derive("step")`.
-- The rail adapter declares `idempotency = replay | reject`:
-  - `replay` (Mojaloop): retries resend the same request; the rail replays the result.
-  - `reject` (GSMA MM): a retry with the same correlation ID is rejected; the generated code
-    instead queries `/responses/{id}` (lookup protocol).
-  The compiler selects the retry protocol; the programmer never writes retry loops.
+- **A request is never sent twice (ADR-0039).** The rail adapter declares
+  `idempotency = replay | reject`, which only says how a duplicate submission reads:
+  - `replay` (Mojaloop): a repeated key gets the first request's result;
+  - `reject` (GSMA MM): a repeated key is rejected, and a 409 is `Unknown`.
+  Under both, recovery is only by the adapter's own `lookup` under the same key. After a
+  timeout, a network error or a 5xx, the generated client asks it once; any further polling is
+  the program's `defer reconcile`. The compiler selects the protocol from the adapter; the
+  programmer never writes retry loops.
 - **Flow invocations (ADR-0025).** The host starts a flow with an **invocation id**. The
   runtime records the invocation (id, flow, argument hash) in the transaction of the flow's
   first segment, and its result when it ends. A retry with the same id **never re-runs the

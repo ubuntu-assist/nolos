@@ -3,6 +3,13 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M4, Idempotency (G5, ADR-0039): N0401 (`IdemKey::new()` outside `@test`, from name
+  resolution), N0403 (a rail call without its key, instead of N0314), and N0402: a key compared
+  by provenance used twice on one path, through callees and into `defer` arms, fresh per `for`
+  item and invariant otherwise. Verifier rule 10 re-checks it on the IR and leaves `DEFERRED`. A
+  request is never sent twice: after a timeout, a network error or a 5xx, `HttpRail` asks the
+  adapter's own `lookup` once under the same key, under `replay` and `reject` alike, and further
+  polling is the program's `defer reconcile`. `01` §7 is corrected accordingly.
 - M3 review follow-ups (ADR-0038):
   - `nolos check` and `nolos build` never exit 0 with checks skipped. When an error anywhere
     stops MIR, they print the note N0916, naming the modules with errors, and exit 1.

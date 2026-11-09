@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0403]: rail call `Switch::transfer` requires an idempotency key
+  --> fail/N0403_missing_key.nolos:6:9
+  |
+6 |   match Switch::transfer(hold, to) {
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^ no `IdemKey` argument
+  |
+  = help: pass the key as `key`: `IdemKey::from(<business id>)` or `key.derive("step")` (`01` §7)

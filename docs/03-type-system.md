@@ -341,10 +341,22 @@ Each function has an effect row:
 
 ## 8. Idempotency (G5)
 
-- Each rail call site requires an `IdemKey` argument (N0403 missing).
-- Forward analysis of key *usage* per path: the same key value (by provenance: same local and
-  same derivation chain) used twice on one path → **N0402**.
-- `IdemKey::new()` outside `@test` → N0401.
+- Each rail call site requires an `IdemKey` argument (**N0403** when it is missing, not N0314).
+- Forward analysis of key *usage* per path: the same key value by **provenance** (a term of what
+  it was computed from) used twice on one path → **N0402** (ADR-0039):
+  - (a) Nolos has no reassignment, so a value is redefined only when a loop runs again, and a
+    redefinition forgets the uses that depended on its earlier value. A derivation from a `for`
+    binding is a fresh provenance on each iteration; a loop-invariant key used in a loop body
+    is N0402.
+  - (b) A call whose parameter reaches a rail call counts as a use, through a per-function
+    summary of the callee's key terms over its parameters (no recursion, N0701).
+  - (c) `IdemKey::from(x)` twice with the same `x` is the same key; `derive` with different
+    literals gives different keys; copying a key into another local keeps its provenance.
+  - (d) Uses in different match arms are different paths; a use on one arm and another after
+    the join is N0402.
+  - (e) A rail call in a `defer` arm with the same key as the call it reconciles is N0402.
+- `IdemKey::new()` outside `@test` → **N0401** (reported by name resolution).
+- Verifier rule 10 re-checks N0402 and N0403 on the IR (`05` §4).
 - At run time a key binds `(rail binding, key) → hold` (ADR-0025): the hold fixes the
   operation. Host retries are deduplicated one level up, per **flow invocation id**: a retried
   invocation returns the recorded result and never re-runs the flow (`01` §7).

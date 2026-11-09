@@ -82,8 +82,11 @@ describe("p2p over the generated Mojaloop client", () => {
     ["an answer about another transfer (ADR-0038)", 200, { transferState: "COMMITTED", transferId: "key-99", amount: { amount: "3000" } }],
   ] as const) {
     it(`keeps the hold Pending and schedules a defer on ${what}`, async () => {
-      const { rt, ledger, defers, alice } = setup(() => ({ status, body }));
+      const { rt, ledger, defers, alice, sent } = setup(() => ({ status, body }));
       await p2p(rt, alice, msisdn("+237670000000"), xaf(3_000n), idemKey("key-3"));
+      // ADR-0039: the request is never sent twice; a 503 is followed by one lookup.
+      expect(sent.filter((x) => x.method === "POST")).toHaveLength(1);
+      expect(sent.filter((x) => x.method === "GET")).toHaveLength(status === 503 ? 1 : 0);
       // Not aborted: the money is still held, and a defer will ask again.
       expect(await ledger.balance(alice, "XAF")).toEqual(xaf(7_000n));
       expect(defers.records).toHaveLength(1);

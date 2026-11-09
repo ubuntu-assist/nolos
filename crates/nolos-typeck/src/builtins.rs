@@ -20,6 +20,8 @@ pub(crate) struct P {
     name: String,
     named: bool,
     required: bool,
+    /// A rail call's `IdemKey`: missing, it is N0403, not N0314 (ADR-0039).
+    key: bool,
 }
 
 impl P {
@@ -28,6 +30,7 @@ impl P {
             name: name.to_owned(),
             named: false,
             required: true,
+            key: false,
         }
     }
 
@@ -36,6 +39,7 @@ impl P {
             name: name.to_owned(),
             named: true,
             required: true,
+            key: false,
         }
     }
 
@@ -44,6 +48,7 @@ impl P {
             name: name.to_owned(),
             named: true,
             required: false,
+            key: false,
         }
     }
 }
@@ -103,7 +108,19 @@ impl<'p> Checker<'p> {
         }
         for (i, p) in params.iter().enumerate() {
             if p.required && slots[i].is_none() {
-                if p.name == "round" {
+                if p.key {
+                    self.error(
+                        codes::N0403,
+                        span,
+                        format!("rail call `{what}` requires an idempotency key"),
+                        "no `IdemKey` argument",
+                        format!(
+                            "pass the key as `{}`: `IdemKey::from(<business id>)` or \
+                             `key.derive(\"step\")` (`01` §7)",
+                            p.name
+                        ),
+                    );
+                } else if p.name == "round" {
                     self.error(
                         codes::N0304,
                         span,
@@ -549,7 +566,14 @@ impl<'p> Checker<'p> {
             return self.error_ty();
         };
         let custody = def.custody;
-        let params: Vec<P> = def.params.iter().map(|p| P::pos(&p.name)).collect();
+        let params: Vec<P> = def
+            .params
+            .iter()
+            .map(|p| P {
+                key: p.ty == ParamTy::IdemKey,
+                ..P::pos(&p.name)
+            })
+            .collect();
         let s = self.bind_args(bx, &what, span, args, &params);
         let c = self.inf.cur_var();
         let h = self.inf.hold_var();

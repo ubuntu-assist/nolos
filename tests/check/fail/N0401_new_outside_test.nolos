@@ -1,0 +1,54 @@
+// N0401: `IdemKey::new()` is a fresh random key on every run, so a retried request would never
+// be recognised. Only tests may use it (`01` §7).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn in_a_fn(hold: Hold<XAF>, to: Msisdn) {
+  send(hold, to, IdemKey::new())
+}
+
+flow in_a_flow(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 10m)?
+  let key = IdemKey::new()
+  send(hold, to, key)
+  Ok(())
+}
+
+fn in_a_defer_arm(hold: Hold<XAF>, other: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => {
+      hold.post(r)
+      send(other, to, key.derive("other"))
+    }
+    Aborted(why) => {
+      hold.void(why)
+      send(other, to, key.derive("other"))
+    }
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => {
+        hold.post(r)
+        send(other, to, IdemKey::new())
+      }
+      Aborted(r) => {
+        hold.void(r)
+        send(other, to, key.derive("other"))
+      }
+      Timeout => {
+        escalate(hold)
+        escalate(other)
+      }
+    }
+  }
+}
+
+fn send(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+}

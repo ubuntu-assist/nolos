@@ -1,0 +1,11 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module idemkey_new_in_test
+  (fn a_test @test
+    (params)
+    (block
+      (let key#0 (call (path prelude:IdemKey new)))
+      (let other#1 (method key#0 derive (str "x"))))))
+
+(module idemkey_new_in_test (fn a_test (fn() -> ()) (key#0 IdemKey) (other#1 IdemKey)))

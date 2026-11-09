@@ -331,6 +331,20 @@ impl Resolver<'_> {
                 }
             }
         }
+        // N0401 (`01` §7): a random key is a test fixture; real keys come from business ids.
+        if let (Res::PreludeType(PreludeType::IdemKey), Some(&next)) = (res, rest.first()) {
+            if !cx.in_test && self.text(next.symbol) == "new" {
+                self.error(
+                    codes::N0401,
+                    "`IdemKey::new()` is only allowed in tests".to_owned(),
+                    Label::new(next.span, "a fresh random key on every run"),
+                    "derive the key from a stable business id, `IdemKey::from(order.id)`, or \
+                     from the caller's key, `key.derive(\"step\")`: a retried request must reuse \
+                     the same key"
+                        .to_owned(),
+                );
+            }
+        }
         // `Enum::Variant` for an enum of the package.
         if let (Res::Def(def), Some(&next)) = (res, rest.first()) {
             if let Some(variant) = self.variant_of(def, next.symbol) {

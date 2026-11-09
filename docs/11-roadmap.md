@@ -109,7 +109,10 @@ sensible diagnostics and a full module.
       - (i) **Tests:** a pass case and a fail case for every allowed and every rejected
         transition, in straight-line code, branches, defer arms, and `for` loops over
         `split_by` parts (including early exit).
-- [ ] **Idempotency (G5)**: N0401–N0403; retry/lookup protocols in codegen
+- [ ] **Idempotency (G5)**: N0401–N0403; retry/lookup protocols in codegen (ADR-0039): never
+      resend, one lookup under the key after a transport failure, N0402 by provenance with
+      rules (a)–(e), verifier rule 10. *Implemented.* Not ticked: ADR-0027 (d) allows no M4 tick
+      while the test prelude is unchecked (N0006)
 - [ ] Adapters: `Aggregator_Generic`; resending under `replay`, status polling and callbacks
       in the generated clients (G5, ADR-0037); adapter files named in `nolos.toml` `[rails]`; an
       FX adapter's `rate_source`, which lets lowering skip the quote checkpoint (ADR-0033)

@@ -2,8 +2,8 @@
 //! stage can break one. A failure is an internal compiler error: `nolos-check` should have
 //! rejected the program first.
 //!
-//! Rules 1, 2, 3, 5, 6, 7, 9, 11 and 12 run here, with rule 2's instructions in
-//! [`crate::inst_types`]. [`DEFERRED`] lists the others, each with the
+//! Rules 1, 2, 3, 5, 6, 7, 9, 10, 11 and 12 run here, with rule 2's instructions in
+//! [`crate::inst_types`] and rule 10 in [`crate::idem`] (ADR-0039). [`DEFERRED`] lists the others, each with the
 //! roadmap item it waits for (ADR-0033 decision 16).
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -18,7 +18,6 @@ pub const DEFERRED: &[(u32, &str)] = &[
     (4, "**Typestate (G3)**"),
     (8, "**Pending stays local (G1)**"),
     (9, "Effects + budgets (G4)"),
-    (10, "**Idempotency (G5)**"),
 ];
 
 pub(crate) struct V<'a> {
@@ -647,6 +646,8 @@ pub fn verify(m: &Module) -> Result<(), Vec<String>> {
         }
         errors.append(&mut v.errors);
     }
+    // Rule 10 follows keys across functions and defer arms, so it runs on the whole module.
+    errors.extend(crate::idem::check(m));
     if errors.is_empty() {
         Ok(())
     } else {

@@ -1,0 +1,15 @@
+// N0403: every rail call takes its idempotency key (`01` §7, ADR-0039).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn no_key(hold: Hold<XAF>, to: Msisdn) {
+  match Switch::transfer(hold, to) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+}

@@ -2,8 +2,9 @@
 // wrapper around a `RailSpec`, which the compiler writes from the adapter file; the mapping, the
 // amount parsing and every rule that makes an uncertain answer `Unknown` live here, once.
 //
-// M3 sends the request and, for `p.status()`, asks `lookup` under the key. Resending under
-// `replay`, polling and callbacks are M4 (G5).
+// The request is sent once, never again (ADR-0039). After a timeout, a network error or a 5xx,
+// the adapter's `lookup` is asked once under the same key; `p.status()` asks it too. Further
+// polling is the program's `defer reconcile`; callbacks are M4.
 
 import { Amount, defaultScale } from "./amount.js";
 import { invariant, NolosInternalError } from "./errors.js";
@@ -87,6 +88,9 @@ export type HoldOutcome = Outcome<Receipt, Abort, HoldProbe>;
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+/** The causes after which the request may never have been read: one `lookup` follows (ADR-0039). */
+const TRANSPORT: ReadonlySet<UnknownCause> = new Set<UnknownCause>(["timeout", "network", "server_error"]);
+
 /** Why an answer is `Unknown`, for logs and tests. Never a reason to abort. */
 export type UnknownCause =
   | "network"
@@ -123,7 +127,14 @@ export class HttpRail implements RailClient {
     const key = args[o.keyIndex];
     invariant(typeof key === "string", `\`${op}\` has no key`);
     const body = toJson(render(o.request, args));
-    return this.send(op, o, o.http, key, hold.id, hold.amount, body, undefined);
+    const first = await this.send(op, o, o.http, key, hold.id, hold.amount, body, undefined);
+    // ADR-0039: the request is never sent again, under `replay` or `reject`. After a
+    // transport-level Unknown, the adapter's own `lookup` is asked once, under the same key; any
+    // further polling is the program's `defer reconcile`.
+    if (first.tag === "Unknown" && this.lastUnknown !== undefined && TRANSPORT.has(this.lastUnknown)) {
+      return this.send(op, o, o.lookup, key, hold.id, hold.amount, undefined, first.value.reference);
+    }
+    return first;
   }
 
   /**
@@ -167,7 +178,11 @@ export class HttpRail implements RailClient {
     if (this.spec.keyHeader !== undefined) {
       headers[this.spec.keyHeader] = key;
     }
-    const url = this.options.baseUrl.replace(/\/+$/, "") + e.path.replaceAll("{key}", encodeURIComponent(key));
+    let base = this.options.baseUrl;
+    while (base.endsWith("/")) {
+      base = base.slice(0, -1);
+    }
+    const url = base + e.path.replaceAll("{key}", encodeURIComponent(key));
     const timeoutMs = this.options.timeoutMs ?? this.spec.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);

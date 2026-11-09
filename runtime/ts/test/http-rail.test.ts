@@ -323,3 +323,128 @@ describe("HttpRail answers about another request", () => {
     expectUnknown(await credit(r), r, "unmapped_state");
   });
 });
+
+// ADR-0039: never resend. After a transport-level Unknown, exactly one lookup under the same key,
+// through the adapter's own `lookup`, under `replay` and `reject` alike.
+describe("HttpRail recovery: one lookup, never a second POST", () => {
+  const base = spec.ops["credit"]!;
+  const protocols: readonly (readonly [string, RailSpec])[] = [
+    // Mojaloop-like: the key travels in the body, the lookup is `/transfers/{key}`.
+    [
+      "replay",
+      {
+        ...spec,
+        idempotency: "replay",
+        ops: { credit: { ...base, lookup: { method: "GET", path: "/transfers/{key}" } } },
+      },
+    ],
+    // GSMA-like: the key travels in a header, the lookup is `/responses/{key}`.
+    ["reject", { ...spec, idempotency: "reject" }],
+  ];
+  type Reply = { status: number; body: unknown } | "timeout" | "network";
+
+  function run(s: RailSpec, post: Reply, lookup: Reply) {
+    const sent: { method: string; path: string }[] = [];
+    const answer = (r: Reply, init: { signal: AbortSignal }) => {
+      if (r === "network") {
+        return Promise.reject(new TypeError("fetch failed"));
+      }
+      if (r === "timeout") {
+        return new Promise<never>((_, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+      }
+      return Promise.resolve({ status: r.status, text: async () => JSON.stringify(r.body) });
+    };
+    const fetch: Fetch = (url, init) => {
+      sent.push({ method: init.method, path: new URL(url).pathname });
+      return answer(init.method === "POST" ? post : lookup, init);
+    };
+    const r = new HttpRail("pkg::Bank", s, { baseUrl: "https://rail.test", fetch });
+    const posts = () => sent.filter((x) => x.method === "POST").length;
+    const lookups = () => sent.filter((x) => x.method === "GET");
+    return { r, posts, lookups };
+  }
+
+  for (const [name, s] of protocols) {
+    const lookupPath = s.ops["credit"]!.lookup.path.replace("{key}", "key%2F1");
+
+    describe(name, () => {
+      for (const failure of ["timeout", "network", { status: 503, body: { status: "completed" } }] as const) {
+        const what = typeof failure === "string" ? failure : "a 503";
+        it(`after ${what}, one lookup that commits`, async () => {
+          const { r, posts, lookups } = run(s, failure, { status: 200, body: committedAnswer });
+          const out = await credit(r);
+          expect(out.tag).toBe("Committed");
+          expect(posts()).toBe(1);
+          expect(lookups()).toEqual([{ method: "GET", path: lookupPath }]);
+        });
+      }
+
+      it("after a timeout, one lookup that aborts", async () => {
+        const { r, posts, lookups } = run(s, "timeout", { status: 200, body: { status: "failed", error: "declined" } });
+        const out = await credit(r);
+        expect(out.tag).toBe("Aborted");
+        expect((out.value as Abort).reason).toBe("declined");
+        expect(posts()).toBe(1);
+        expect(lookups()).toHaveLength(1);
+      });
+
+      it("after a network error, a pending lookup is Unknown, with no loop", async () => {
+        const { r, posts, lookups } = run(s, "network", { status: 200, body: { status: "pending", result: { ref: "R-7" } } });
+        const out = await credit(r);
+        expectUnknown(out, r, "unknown_state");
+        expect((out.value as HoldProbe).reference).toBe("R-7");
+        expect(posts()).toBe(1);
+        expect(lookups()).toHaveLength(1);
+      });
+
+      it("when the lookup fails too, Unknown: never a second lookup or POST", async () => {
+        const { r, posts, lookups } = run(s, "timeout", "timeout");
+        expectUnknown(await credit(r), r, "timeout");
+        expect(posts()).toBe(1);
+        expect(lookups()).toHaveLength(1);
+      });
+
+      it("a lookup 404 is Unknown: not found is final only later (A4)", async () => {
+        const { r, posts, lookups } = run(s, { status: 502, body: {} }, { status: 404, body: {} });
+        expectUnknown(await credit(r), r, "not_found");
+        expect(posts()).toBe(1);
+        expect(lookups()).toHaveLength(1);
+      });
+
+      it("a lookup answer about another key is Unknown", async () => {
+        const keyed: RailSpec = {
+          ...s,
+          ops: { credit: { ...s.ops["credit"]!, response: { ...base.response, key: ["clientCorrelationId"] } } },
+        };
+        const { r, posts, lookups } = run(keyed, "timeout", {
+          status: 200,
+          body: { ...committedAnswer, clientCorrelationId: "key/2" },
+        });
+        expectUnknown(await credit(r), r, "key_mismatch");
+        expect(posts()).toBe(1);
+        expect(lookups()).toHaveLength(1);
+      });
+
+      it("a 409 duplicate-key answer is Unknown, with no lookup", async () => {
+        const { r, posts, lookups } = run(s, { status: 409, body: { status: "failed" } }, { status: 200, body: committedAnswer });
+        expectUnknown(await credit(r), r, "duplicate_key");
+        expect(posts()).toBe(1);
+        expect(lookups()).toHaveLength(0);
+      });
+
+      it("an answer the rail did read needs no lookup", async () => {
+        const { r, posts, lookups } = run(s, { status: 200, body: { status: "pending" } }, { status: 200, body: committedAnswer });
+        expectUnknown(await credit(r), r, "unknown_state");
+        expect(posts()).toBe(1);
+        expect(lookups()).toHaveLength(0);
+      });
+
+      it("a 4xx aborts only through a mapped state, with no lookup", async () => {
+        const { r, posts, lookups } = run(s, { status: 400, body: { status: "failed", error: "bad_msisdn" } }, { status: 200, body: committedAnswer });
+        expect((await credit(r)).tag).toBe("Aborted");
+        expect(posts()).toBe(1);
+        expect(lookups()).toHaveLength(0);
+      });
+    });
+  }
+});

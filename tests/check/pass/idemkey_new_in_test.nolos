@@ -1,0 +1,6 @@
+// N0401 does not apply inside `@test` (`01` §7).
+@test
+fn a_test() {
+  let key = IdemKey::new()
+  let other = key.derive("x")
+}

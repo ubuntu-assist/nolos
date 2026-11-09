@@ -1986,6 +1986,57 @@ lookup answer about another request can no longer settle a hold.
 **Consequences:** New codes N0915 and N0916. `02` §7.2 and `08` §1 gain the `key` mapping.
 `scripts/tsc-examples.sh` passes the M3 examples by name.
 
+## ADR-0039 — Idempotency (G5): never resend, one lookup, and the provenance rules of N0402
+**Status:** Accepted
+**Context:** M4's Idempotency item asked for N0401–N0403, and for a retry protocol per adapter:
+"replay → resend, reject → lookup via `/responses/{key}`". `01` §7 said that under `replay`
+"retries resend the same request". That contradicts ADR-0025 H1 ("a request whose checkpoint
+was written is resumed only by lookup or status, even if it was never transmitted") and the
+`08` §3 simulator invariant "no request is sent twice for one key": verifier rule 11 puts a
+checkpoint before every rail call, so every retry would resend a checkpointed request. `03` §8
+also left open how N0402 treats loops, calls and `defer` arms, and `payroll.nolos` passes a key
+derived per item to a callee inside a loop.
+
+**Decision:**
+1. **Never resend.** Under both `replay` and `reject`, recovery is only by the adapter's own
+   `lookup` under the same key. `replay` versus `reject` only changes how a duplicate submission
+   is read: under `reject`, a 409 is `Unknown`. ADR-0025 H1 and the `08` §3 invariant are
+   unchanged, and `01` §7 is corrected.
+2. **The adapter's declared `lookup`** is used, never a hard-coded `/responses/{key}`.
+3. **One lookup.** The generated spec selects the protocol and `HttpRail` runs it. After a
+   transport-level `Unknown` (a timeout, a network error or a 5xx), it makes exactly one
+   immediate `lookup` under the key, with no loop. The answer maps to `Committed`, `Aborted` or
+   `Unknown` through the adapter, and an answer about another key is `Unknown` (ADR-0038). All
+   further polling is the program's `defer reconcile`. A 409, or any answer the rail did read,
+   is not followed by a lookup.
+4. **N0403:** a rail call without its `IdemKey` argument is N0403, not N0314.
+5. **N0401** is reported by name resolution, like N0702: `IdemKey::new` outside `@test`.
+6. **N0402 compares keys by provenance**, a term of what the key was computed from:
+   - (a) Nolos has no reassignment, so a value is redefined only when a loop runs again; a
+     redefinition forgets the uses that depended on the earlier value. A derivation from a
+     `for` binding is therefore a fresh provenance on each iteration, and a loop-invariant key
+     used in a loop body is N0402.
+   - (b) A call whose parameter reaches a rail call counts as a use, through a per-function
+     summary of the callee's key terms over its parameters. Recursion is forbidden (N0701), so
+     the summaries are computed callee first.
+   - (c) `IdemKey::from(x)` twice with the same `x` is the same key, `derive` with different
+     literals gives different keys, and copying a key into another local keeps its provenance.
+   - (d) Uses in different match arms are different paths. A key used on one arm and again
+     after the join is N0402: one path uses it twice.
+   - (e) A `defer` arm continues the path of its `defer`: a rail call in an arm with the key of
+     the call it reconciles is N0402.
+7. **Verifier rule 10** re-checks the same rules on the IR: every `rail.call` has a key, and no
+   provenance is used twice on a path, across `call`s and into defer arms through
+   `defer.schedule`'s captured values. A block parameter whose incoming values share one term
+   keeps it. Rule 10 leaves `DEFERRED`.
+
+**Guarantees affected:** G5 is now checked (N0401–N0403, rule 10), and no request is ever sent
+twice. None weakened.
+
+**Consequences:** `01` §7, `03` §8, `05` §4 and `08` are updated. The roadmap's Idempotency (G5)
+item is implemented but stays unticked while ADR-0027 (d) holds: no M4 box is ticked while the
+test prelude is unchecked (N0006). Host retries by invocation id remain M3's open runtime item.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

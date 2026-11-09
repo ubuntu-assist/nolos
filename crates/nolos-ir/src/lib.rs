@@ -9,6 +9,7 @@
 
 mod calls;
 mod finish;
+mod idem;
 mod inst_types;
 mod lower;
 mod op;

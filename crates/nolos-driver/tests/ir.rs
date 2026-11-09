@@ -155,7 +155,7 @@ fn the_verifier_rejects_what_each_rule_forbids() {
             }
         }
     }
-    for rule in [1, 2, 3, 5, 6, 7, 9, 11, 12] {
+    for rule in [1, 2, 3, 5, 6, 7, 9, 10, 11, 12] {
         assert!(covered.contains(&rule), "no test breaks rule {rule}");
     }
 }
@@ -444,15 +444,17 @@ fn deferred_rule_9_effects() {
     tripwire(9);
 }
 
+/// Rule 10's tripwire stays tied to the **Idempotency (G5)** item. Rule 10 runs now
+/// (ADR-0039), so it fires only if the rule is deferred again while the item is ticked.
 #[test]
 fn deferred_rule_10_idempotency() {
     tripwire(10);
 }
 
 /// A rule cannot leave `DEFERRED` by accident: the list is exactly what ADR-0033 deferred,
-/// minus rules a later change implements and removes here too.
+/// minus rules a later change implements and removes here too (rule 10, ADR-0039).
 #[test]
-fn the_deferred_rules_are_the_four_recorded() {
+fn the_deferred_rules_are_the_ones_recorded() {
     let rules: Vec<u32> = DEFERRED.iter().map(|(r, _)| *r).collect();
-    assert_eq!(rules, [4, 8, 9, 10]);
+    assert_eq!(rules, [4, 8, 9]);
 }

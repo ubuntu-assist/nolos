@@ -129,6 +129,11 @@ pub fn check_modules(
         diagnostics.extend(nolos_check::frames::check(&resolved.package, mir));
         let report = nolos_check::exhaustive::check(&resolved.package, &types, &mut tcx);
         diagnostics.extend(report.diagnostics);
+        diagnostics.extend(nolos_check::idempotency::check(
+            &resolved.package,
+            mir,
+            &tcx,
+        ));
         diagnostics.extend(nolos_check::linearity::check(
             &resolved.package,
             mir,

@@ -1,0 +1,28 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0401]: `IdemKey::new()` is only allowed in tests
+  --> fail/N0401_new_outside_test.nolos:7:27
+  |
+7 |   send(hold, to, IdemKey::new())
+  |                           ^^^ a fresh random key on every run
+  |
+  = help: derive the key from a stable business id, `IdemKey::from(order.id)`, or from the caller's key, `key.derive("step")`: a retried request must reuse the same key
+
+
+error[N0401]: `IdemKey::new()` is only allowed in tests
+   --> fail/N0401_new_outside_test.nolos:12:22
+   |
+12 |   let key = IdemKey::new()
+   |                      ^^^ a fresh random key on every run
+   |
+   = help: derive the key from a stable business id, `IdemKey::from(order.id)`, or from the caller's key, `key.derive("step")`: a retried request must reuse the same key
+
+
+error[N0401]: `IdemKey::new()` is only allowed in tests
+   --> fail/N0401_new_outside_test.nolos:30:34
+   |
+30 |         send(other, to, IdemKey::new())
+   |                                  ^^^ a fresh random key on every run
+   |
+   = help: derive the key from a stable business id, `IdemKey::from(order.id)`, or from the caller's key, `key.derive("step")`: a retried request must reuse the same key

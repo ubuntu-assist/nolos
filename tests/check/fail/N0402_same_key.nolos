@@ -1,0 +1,46 @@
+// N0402: one key provenance for two rail calls on one path (`03` §8, ADR-0039 (b), (c), (d)).
+// `send` makes the rail call, so each call to it uses its key.
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn straight_line(a: Hold<XAF>, b: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  send(a, to, key)
+  send(b, to, key)
+}
+
+fn copied(a: Hold<XAF>, b: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  let again = key
+  send(a, to, key)
+  send(b, to, again)
+}
+
+fn same_literal(a: Hold<XAF>, b: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  send(a, to, key.derive("pay"))
+  send(b, to, key.derive("pay"))
+}
+
+fn same_value(a: Hold<XAF>, b: Hold<XAF>, to: Msisdn, order: String) {
+  send(a, to, IdemKey::from(order))
+  send(b, to, IdemKey::from(order))
+}
+
+fn after_a_branch(a: Hold<XAF>, b: Hold<XAF>, to: Msisdn, key: IdemKey, fast: Bool) {
+  if fast {
+    send(a, to, key)
+  } else {
+    send(a, to, key.derive("slow"))
+  }
+  send(b, to, key)
+}
+
+fn send(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+}

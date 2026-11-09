@@ -1,0 +1,43 @@
+// N0402: an arm continues the path of its `defer`, so reusing the reconciled call's key in an
+// arm is a second use (ADR-0039 (e)).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn refund_with_the_same_key(hold: Hold<XAF>, refund: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => {
+      hold.post(r)
+      escalate(refund)
+    }
+    Aborted(why) => {
+      hold.void(why)
+      escalate(refund)
+    }
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => {
+        hold.post(r)
+        escalate(refund)
+      }
+      Aborted(r) => {
+        hold.void(r)
+        send(refund, to, key)
+      }
+      Timeout => {
+        escalate(hold)
+        escalate(refund)
+      }
+    }
+  }
+}
+
+fn send(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+}

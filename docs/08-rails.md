@@ -121,9 +121,12 @@ adapter Mojaloop_FSPIOP_v1_1 {
 - Amounts in answers are decimal strings in major units, parsed exactly to minor units: a sign,
   an exponent, a separator or more decimals than the currency has is not an amount.
 - `nolos build` writes `rails/<file>.ts` for each adapter a package uses: a typed client over
-  `HttpRail` (`07`). It sends the request, and `p.status()` asks `lookup` under the key.
-  Resending under `replay`, polling and callbacks are M4. `timeout` is kept for G4's budgets
-  (M5).
+  `HttpRail` (`07`). It sends the request once, and never again (ADR-0039): under `replay` and
+  `reject` alike, recovery is only by the adapter's own `lookup` under the same key. After a
+  timeout, a network error or a 5xx it asks `lookup` once, and `p.status()` asks it too; any
+  further polling is the program's `defer reconcile`. `idempotency` only says how a duplicate
+  submission reads: under `reject`, a 409 is `Unknown`. Callbacks are M4. `timeout` is kept for
+  G4's budgets (M5).
 
 **Hold identity (ADR-0021, ADR-0022, ADR-0023).** An operation that takes a `Hold` or
 `Collection` borrows it and returns an outcome indexed by it, written with a hold-name

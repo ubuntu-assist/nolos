@@ -1,0 +1,92 @@
+; expect: rule 10
+; A loop-invariant key, sent through @loop::send on every iteration (ADR-0039 (a), (b)).
+module loop
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF, 0> }
+rail loop::Switch : rails::mojaloop::Mojaloop_FSPIOP_v1_1
+defer #0 (Hold<XAF, ι0>) committed=@loop::send$d0$committed, aborted=@loop::send$d0$aborted, timeout=@loop::send$d0$timeout
+
+flow @loop::per_item(%company: Wallet, %staff: [Employee], %batch: IdemKey) -> Result<(), Insufficient> effects{journal,ledger,rail(loop::Switch),reconcile} durable audit {
+bb0:
+  %t6: fn(Employee) -> Amount<XAF, 0> = closure.make @loop::per_item$c0, captured=[]
+  %t5: [Amount<XAF, 0>] = list.map %staff, %t6
+  %total: Amount<XAF, 0> = amount.sum %t5
+  %t10: Result<Hold<XAF, ι1>, Insufficient> = ledger.reserve %company, %total, expires=2h
+  journal.emit reserve, [%company, %total, %t10]
+  switch.result %t10, ok: bb1, err: bb2
+bb1(%pool: Hold<XAF, ι1>):
+  %t12: fn(Employee) -> Amount<XAF, 0> = closure.make @loop::per_item$c1, captured=[]
+  journal.emit split_by, [%pool, %staff, %t12]
+  %parts: [∃ι*.(Employee, Hold<XAF, ι*>)] = ledger.split_by %pool, %staff, %t12, owned=[]
+  jump bb3(%batch, %parts)
+bb2(%payload: Insufficient):
+  %t0: Result<(), Insufficient> = enum.make Err, %payload
+  return %t0
+bb3(%batch.1: IdemKey, %t15: [∃ι*.(Employee, Hold<XAF, ι*>)]):
+  switch.list %t15, cons: bb4, nil: bb5
+bb4(%item: (Employee, Hold<XAF, ι2>), %rest: [∃ι*.(Employee, Hold<XAF, ι*>)]):
+  %part: Employee = read %item, field=0
+  %part.1: Employee, %part.2: Hold<XAF, ι2> = tuple.unpack %item
+  %id: Int = read %part.2, field=id
+  %t20: IdemKey = idem.derive %batch.1, "salary"
+  %msisdn: Msisdn = read %part, field=msisdn
+  call @loop::send(%part.2, %msisdn, %t20), frame=#seg_1, live=[%batch.1, %rest]
+  jump bb3(%batch.1, %rest)
+bb5:
+  %t0.1: Result<(), Insufficient> = enum.make Ok, ()
+  return %t0.1
+}
+
+fn @loop::send(%hold: Hold<XAF, ι0>, %to: Msisdn, %key: IdemKey) -> () effects{journal,ledger,rail(loop::Switch),reconcile} durable audit {
+bb0:
+  journal.emit rail_call, [%hold, %to, %key]
+  checkpoint #seg_1, live=[%hold], key=%key, hold=%hold, request=[%hold, %to]
+  %t4: Outcome<ι0> = rail.call loop::Switch::transfer(%hold, %to), key=%key
+  switch.outcome %t4, committed: bb1, aborted: bb2, unknown: bb3
+bb1(%r: Receipt<ι0>):
+  journal.emit post, [%hold, %r]
+  ledger.post %hold, %r
+  jump bb4
+bb2(%why: Abort<ι0>):
+  journal.emit void, [%hold, %why]
+  ledger.void %hold, %why
+  jump bb4
+bb3(%p: Probe<ι0>):
+  %expiry: Instant = read %hold, field=expiry
+  defer.schedule #0, probe=%p, every=30s, until=%expiry, captured=[%hold]
+  jump bb4
+bb4:
+  return ()
+}
+
+closure @loop::per_item$c0(%e: Employee) -> Amount<XAF, 0> effects{} audit {
+bb0:
+  %salary: Amount<XAF, 0> = read %e, field=salary
+  return %salary
+}
+
+closure @loop::per_item$c1(%e: Employee) -> Amount<XAF, 0> effects{} audit {
+bb0:
+  %salary: Amount<XAF, 0> = read %e, field=salary
+  return %salary
+}
+
+arm @loop::send$d0$committed(%hold: Hold<XAF, ι0>, %payload: Receipt<ι0>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit post, [%hold, %payload]
+  ledger.post %hold, %payload
+  return ()
+}
+
+arm @loop::send$d0$aborted(%hold: Hold<XAF, ι0>, %payload: Abort<ι0>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit void, [%hold, %payload]
+  ledger.void %hold, %payload
+  return ()
+}
+
+arm @loop::send$d0$timeout(%hold: Hold<XAF, ι0>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit escalate, [%hold]
+  escalate %hold
+  return ()
+}

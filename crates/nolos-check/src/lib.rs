@@ -14,6 +14,7 @@ pub mod bitset;
 pub mod dataflow;
 pub mod exhaustive;
 pub mod frames;
+pub mod idempotency;
 pub mod linearity;
 pub mod paths;
 pub mod reaching;
