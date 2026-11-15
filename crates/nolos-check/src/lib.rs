@@ -17,6 +17,7 @@ pub mod frames;
 pub mod idempotency;
 pub mod linearity;
 pub mod paths;
+pub mod pins;
 pub mod reaching;
 pub mod recursion;
 pub mod typestate;

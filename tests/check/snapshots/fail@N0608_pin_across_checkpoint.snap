@@ -1,0 +1,23 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0608]: PIN `pin` is still needed after a checkpoint, which would persist it
+   --> fail/N0608_pin_across_checkpoint.nolos:21:9
+   |
+20 | fn after_a_rail_call(hold: Hold<XAF>, to: Msisdn, key: IdemKey, pin: Pin) -> Bool {
+   |                                                                 --- bound here
+21 |   match Switch::transfer(hold, to, key) {
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a network wait: the flow is checkpointed here
+   |
+   = help: a PIN is never written anywhere (ADR-0026): use it before the rail call, quote or durable call, or ask for it again after (ADR-0043)
+
+
+error[N0608]: PIN `pin` is still needed after a checkpoint, which would persist it
+   --> fail/N0608_pin_across_checkpoint.nolos:30:3
+   |
+29 | fn after_a_durable_call(hold: Hold<XAF>, to: Msisdn, key: IdemKey, pin: Pin) -> Bool {
+   |                                                                    --- bound here
+30 |   send(hold, to, key)
+   |   ^^^^^^^^^^^^^^^^^^^ a network wait: the flow is checkpointed here
+   |
+   = help: a PIN is never written anywhere (ADR-0026): use it before the rail call, quote or durable call, or ask for it again after (ADR-0043)

@@ -1,0 +1,57 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module pin_before_checkpoint
+  (import mojaloop mod:rails::mojaloop)
+  (rail Switch rails::mojaloop::Mojaloop_FSPIOP_v1_1)
+  (fn verify (params (param pin#0 prelude:Pin)) (ret prelude:Bool) (block (tail bool:true)))
+  (fn send
+    (params
+      (param hold#0 (prelude:Hold cur:XAF))
+      (param to#1 prelude:Msisdn)
+      (param key#2 prelude:IdemKey))
+    (block
+      (tail
+        (match
+          (call (path pin_before_checkpoint::Switch transfer) hold#0 to#1 key#2)
+          (arm (variant prelude:Committed r#3) (method hold#0 post r#3))
+          (arm (variant prelude:Aborted why#4) (method hold#0 void why#4))
+          (arm
+            (variant prelude:Unknown p#5)
+            (defer p#5
+              (= every duration:30s)
+              (= until (field hold#0 expiry))
+              (arm (variant prelude:Committed r#6) (method hold#0 post r#6))
+              (arm (variant prelude:Aborted r#7) (method hold#0 void r#7))
+              (arm (variant prelude:Timeout) (escalate hold#0))))))))
+  (fn checked_first
+    (params
+      (param hold#0 (prelude:Hold cur:XAF))
+      (param to#1 prelude:Msisdn)
+      (param key#2 prelude:IdemKey)
+      (param pin#3 prelude:Pin))
+    (ret prelude:Bool)
+    (block
+      (let ok#4 (call pin_before_checkpoint::verify pin#3))
+      (call pin_before_checkpoint::send hold#0 to#1 key#2)
+      (tail ok#4))))
+
+(module pin_before_checkpoint
+  (fn verify (fn(Pin) -> Bool) (pin#0 Pin))
+  (fn send
+    (fn(Hold<XAF, ι0>, Msisdn, IdemKey) -> ())
+    (hold#0 Hold<XAF, ι0>)
+    (to#1 Msisdn)
+    (key#2 IdemKey)
+    (r#3 Receipt<ι0>)
+    (why#4 Abort<ι0>)
+    (p#5 Probe<ι0>)
+    (r#6 Receipt<ι0>)
+    (r#7 Abort<ι0>))
+  (fn checked_first
+    (fn(Hold<XAF, ι1>, Msisdn, IdemKey, Pin) -> Bool)
+    (hold#0 Hold<XAF, ι1>)
+    (to#1 Msisdn)
+    (key#2 IdemKey)
+    (pin#3 Pin)
+    (ok#4 Bool)))

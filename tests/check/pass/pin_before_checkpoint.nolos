@@ -1,0 +1,23 @@
+// A PIN used before the first network wait is never live across a checkpoint (ADR-0043).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+fn verify(pin: Pin) -> Bool { true }
+
+fn send(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+}
+
+fn checked_first(hold: Hold<XAF>, to: Msisdn, key: IdemKey, pin: Pin) -> Bool {
+  let ok = verify(pin)
+  send(hold, to, key)
+  ok
+}

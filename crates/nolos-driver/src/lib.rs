@@ -129,6 +129,7 @@ pub fn check_modules(
         diagnostics.extend(nolos_check::frames::check(&resolved.package, mir));
         let report = nolos_check::exhaustive::check(&resolved.package, &types, &mut tcx);
         diagnostics.extend(report.diagnostics);
+        diagnostics.extend(nolos_check::pins::check(&resolved.package, mir, &tcx));
         diagnostics.extend(nolos_check::typestate::pending_stays_local(
             &resolved.package,
             mir,

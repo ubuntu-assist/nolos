@@ -2178,6 +2178,44 @@ weakened.
 **Consequences:** `01` §5 and `03` §5 say how a use after settling is reported. Only rule 9's
 reconciliation-context part remains deferred (G4).
 
+## ADR-0043 — Atomic segments: segment functions, resume by lookup, PIN, outbox, fallback
+**Status:** Accepted
+**Context:** M4's **Atomic segments** item makes generated code crash-safe (ADR-0036): each
+segment one ledger transaction, resume from checkpoints, then no `allowNonDurable` and no NOT
+CRASH-SAFE header. It overlapped the **Durable segmented flows** item, and left open how code is
+shaped, what a checkpoint may hold, what a re-run segment does to notifications, and when a
+retry cannot resume.
+
+**Decision:**
+1. **The split.** Atomic segments covers flows and durable functions with resume: segment
+   transactions, persisted checkpoints with frames, the invocation recorded in the first
+   segment's transaction (ADR-0040's note), and removing the flag and the header. Durable
+   segmented flows keeps multi-segment defer arms, key binding (`DuplicateKey`), "not found"
+   finality (A4), deposits and the simulator's `crash_after(n)` equivalence.
+2. **One function per segment, plus a dispatcher.** Segment 0 starts a durable function; segment
+   *k* starts after checkpoint *k*'s network step (a rail call, an FX quote or a durable call),
+   with that checkpoint's live values and the step's result. A segment runs in one ledger
+   transaction, which ends with the write-ahead and the checkpoint row, or with the result. The
+   network step happens outside any transaction. After a crash, a rail call's outcome comes from
+   the adapter's `lookup` under its key only, never a resend (ADR-0025 H1, ADR-0039); a quote is
+   asked again (it moves no money); a durable call starts its callee. Output stays
+   deterministic.
+3. **What a checkpoint holds.** Linear values by amount (`Money`, `Remainder`) or id (holds and
+   collections), re-issued on resume; Copy values as JSON (`encodeValue`). **A `Pin` is never
+   persisted:** one live across a checkpoint is **N0608**.
+4. **A notification outbox.** `sms` writes to the outbox inside the segment's transaction; sending
+   happens after commit, idempotently by (invocation, segment, index). A segment that is run again
+   after a crash wrote nothing, so it never sends twice.
+5. **The fallback.** `Interrupted` with escalation (ADR-0040) remains only for a retry whose
+   recorded IR hash differs from the generated code's: resuming would run other code from saved
+   state. It is journaled with both hashes. Every other retry resumes.
+
+**Guarantees affected:** none weakened. A crash at any point now ends in the same ledger state as
+the run without it, with no request sent twice.
+
+**Consequences:** `allowNonDurable` and the NOT CRASH-SAFE header are removed; their tripwire now
+checks that both are gone. New code N0608.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

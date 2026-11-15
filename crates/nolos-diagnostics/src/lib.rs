@@ -148,6 +148,8 @@ pub mod codes {
     pub const N0403: Code = Code::new(403);
     /// A request inside a lambda, or a durable function used as a value (ADR-0033).
     pub const N0607: Code = Code::new(607);
+    /// A `Pin` live across a checkpoint, which would persist it (ADR-0043).
+    pub const N0608: Code = Code::new(608);
     /// A cycle in the call graph (ADR-0006, ADR-0033).
     pub const N0701: Code = Code::new(701);
     /// `assert` outside a `@test` function.
