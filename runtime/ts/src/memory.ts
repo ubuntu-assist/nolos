@@ -49,6 +49,8 @@ interface State {
   unattributed: Unattributed[];
   suspense: { currency: string; minor: bigint; escalation: string }[];
   escalations: Escalation[];
+  /** The escalation of each escalated hold or collection. */
+  escalationOf: Map<string, string>;
   /** `holdId|cause` of each reconciliation exception opened (ADR-0044 decision 6). */
   exceptions: Set<string>;
   /** `binding|key` → the hold it is bound to, and when the write-ahead bound it. */
@@ -83,6 +85,7 @@ export class InMemoryLedger implements Ledger {
       suspense: [],
       escalations: [],
       exceptions: new Set(),
+      escalationOf: new Map(),
       keys: new Map(),
       next: 1,
     },
@@ -506,6 +509,7 @@ export class InMemoryLedger implements Ledger {
         }
         r.state = "Escalated";
         kind = r.kind;
+        this.st.s.escalationOf.set(target.id, id);
       }
       const escalation: Escalation = Object.freeze(context === undefined ? { id, kind } : { id, kind, context });
       this.st.s.escalations.push(escalation);
@@ -564,6 +568,11 @@ export class InMemoryLedger implements Ledger {
       this.st.s.escalations.push(escalation);
       return escalation;
     });
+  }
+
+  async openEscalation(holdId: string): Promise<string | undefined> {
+    await this.gate();
+    return this.st.s.escalationOf.get(holdId);
   }
 
   async collectionDeposit(holdId: string): Promise<{ expected: Amount; deposited: Amount } | undefined> {

@@ -37,8 +37,6 @@ export type {
   CapturedValue,
   CheckpointRecord,
   Checkpoints,
-  DeferArm,
-  DeferArms,
   Defers,
   FxSource,
   JournalSink,
@@ -70,5 +68,9 @@ export type {
 export { decodeValue, encodeLive, encodeValue, InvocationMismatch, LeaseLost } from "./invocations.js";
 export type { EscalatedHold, InvocationResult } from "./invocations.js";
 export { InMemoryDurable } from "./durable.js";
+export { DeferScheduler } from "./scheduler.js";
+export type { ArmName, DeferRow, DeferStore, DeferView, NewDefer, Processed, SchedulerOptions, Status, StatusSource } from "./scheduler.js";
+export { InMemoryDeferStore } from "./defer-store.js";
+export type { ArmEnd } from "./segments.js";
 export type { CheckpointData, DurableStore, OutboxEntry, SegmentWriter, StoredFrame, StoredInvocation } from "./durable.js";
 export type { DurableFn, SegmentFn, SegmentTable, Step } from "./segments.js";

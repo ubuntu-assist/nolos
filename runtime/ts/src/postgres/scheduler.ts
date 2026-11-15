@@ -1,60 +1,28 @@
+// Defer rows on Postgres (`07` §2–§3, ADR-0035, ADR-0044): the `defers` table, one
+// `checkpoints` row per running arm, `defer_holds` and the arm's `outbox` rows. Every write goes
+// through a ledger transaction's `sql`, and every update of a row requires the version its lease
+// set, so a worker whose lease was taken over changes nothing.
+
 import { Amount } from "../amount.js";
-import { Clock, systemClock } from "../clock.js";
+import { Clock } from "../clock.js";
+import { CheckpointData, DurableStore, OutboxEntry, SegmentWriter, StoredInvocation } from "../durable.js";
 import { invariant } from "../errors.js";
-import { Abort, Reason, Receipt } from "../evidence.js";
 import { Collection, Hold } from "../hold.js";
-import { JsonValue } from "../jcs.js";
+import { canonicalValue, decodeHold, LeaseLost } from "../invocations.js";
 import { Ledger } from "../ledger.js";
-import { DeferArm, DeferArms, Defers } from "../runtime.js";
-import { Aborted, Committed } from "../outcome.js";
+import type { JournalSink, StoredProbe } from "../runtime.js";
+import type { ArmName, DeferRow, DeferStore, DeferView, NewDefer } from "../scheduler.js";
 import { Db, Sql } from "./db.js";
 import { PostgresJournal } from "./journal.js";
 import { PostgresLedger } from "./ledger.js";
 
-/** What a defer asks its binding about. */
-/** What a defer asks its binding about (the same shape as `Defers` uses). */
-export interface StoredProbe {
-  readonly binding: string;
-  readonly key: string;
-  /** The hold, for a hold-bound probe. */
-  readonly holdId?: string;
-  /** The operation asked, for a hold-bound probe (ADR-0037). */
-  readonly op?: string;
-  /** The hold's amount, for a hold-bound probe. */
-  readonly amount?: JsonValue;
-  /** The rail's reference from an `Unknown` answer, if it gave one (ADR-0038). */
-  readonly reference?: string;
-}
-
-/** What a status request found. */
-export type Status = Committed<Receipt | JsonValue> | Aborted<Abort | Reason> | { readonly tag: "Unknown" };
-
-/** Asks a rail binding about a probe: a network wait, outside any transaction (`07` §3). */
-export interface StatusSource {
-  status(probe: StoredProbe): Promise<Status>;
-}
-
 /** A value a defer captured: a hold or collection, or a Copy value. */
-export type Captured = Hold | Collection | JsonValue;
+export type Captured = unknown;
 
-/** One arm's first segment (the runtime's `DeferArm`). */
-export type Arm = DeferArm;
+const isHeld = (v: unknown): v is Hold | Collection =>
+  typeof v === "object" && v !== null && ((v as Hold).kind === "hold" || (v as Collection).kind === "collection");
 
-/** A row a worker leased. */
-export interface Leased {
-  readonly id: string;
-  readonly deferId: string;
-  readonly probe: StoredProbe;
-  readonly captured: string;
-  readonly everyMs: number;
-  readonly untilAt: number;
-  readonly version: number;
-}
-
-/** What processing a leased row did. */
-export type Processed = "done" | "running" | "rescheduled" | "lost" | "refused";
-
-class LostLease extends Error {}
+class Lost extends Error {}
 
 /** `captured` as JSON: holds by id, bigints and amounts tagged. */
 function encode(captured: readonly unknown[]): string {
@@ -113,226 +81,319 @@ async function decode(sql: Sql, text: string): Promise<Captured[]> {
   return out;
 }
 
-/** Options of a {@link DeferScheduler}. */
-export interface SchedulerOptions {
-  readonly db: Db;
-  readonly ledger: PostgresLedger;
-  readonly status: StatusSource;
-  readonly arms: Readonly<Record<string, DeferArms>>;
-  readonly clock?: Clock;
-  /** Required: a refused arm is journaled (ADR-0040). */
-  readonly journal: PostgresJournal;
-  /** Who this worker is; leases name it. */
-  readonly workerId: string;
-  /** How long a lease lasts, 30 s by default. */
-  readonly leaseMs?: number;
+interface LeasedRow {
+  id: string;
+  defer_id: string;
+  probe_json: string;
+  captured_json: string;
+  every_ms: string;
+  until_at: string;
+  version: number;
+  state: "scheduled" | "running";
+  arm: ArmName | null;
 }
 
-/** Runs `defer reconcile` blocks durably, as `07` §3 says (ADR-0035). */
-export class DeferScheduler implements Defers {
-  private readonly clock: Clock;
-  private readonly leaseMs: number;
+/** The `DeferStore` of a Postgres database (ADR-0044 decision 3). */
+export class PostgresDeferStore implements DeferStore {
+  constructor(
+    private readonly db: Db,
+    private readonly ledger: PostgresLedger,
+    private readonly journal: PostgresJournal,
+  ) {}
 
-  constructor(private readonly o: SchedulerOptions) {
-    this.clock = o.clock ?? systemClock;
-    this.leaseMs = o.leaseMs ?? 30_000;
-  }
-
-  /**
-   * Step 1: writes the row in `ledger`'s transaction, the one that leaves the hold `Pending`.
-   * `until` is clamped to `sentAt + retentionMs` when both are given, and the clamp journaled.
-   */
-  async schedule(
-    ledger: Ledger,
-    req: {
-      readonly deferId: string;
-      readonly probe: StoredProbe;
-      readonly captured: readonly unknown[];
-      readonly everyMs: number;
-      readonly until: number;
-      readonly sentAt?: number;
-      readonly retentionMs?: number;
-    },
-  ): Promise<string> {
-    invariant(this.o.arms[req.deferId] !== undefined, `no arms for defer ${req.deferId}`);
-    invariant(Number.isSafeInteger(req.everyMs) && req.everyMs > 0, "`every` is a positive duration");
+  async insert(ledger: Ledger, row: NewDefer): Promise<string> {
     invariant(ledger instanceof PostgresLedger, "a Postgres scheduler needs a PostgresLedger transaction");
     return ledger.withTransaction(async (_, sql) => {
-      let until = req.until;
-      if (req.sentAt !== undefined && req.retentionMs !== undefined && req.sentAt + req.retentionMs < until) {
-        until = req.sentAt + req.retentionMs;
-        await this.o.journal.emitIn(sql, "until_clamped", {
-          defer: req.deferId,
-          until: req.until,
-          clampedTo: until,
-        });
-      }
-      const [row] = await sql.query<{ n: string }>("SELECT nextval('ids')::text AS n");
-      invariant(row !== undefined, "no id");
-      const id = `d${row.n}`;
-      const now = this.clock.now();
+      const [n] = await sql.query<{ n: string }>("SELECT nextval('ids')::text AS n");
+      invariant(n !== undefined, "no id");
+      const id = `d${n.n}`;
       await sql.query(
         `INSERT INTO defers (id, defer_id, state, probe_json, captured_json, every_ms, next_run_at, until_at, created_at)
          VALUES ($1, $2, 'scheduled', $3, $4, $5, $6, $7, $8)`,
-        [id, req.deferId, JSON.stringify(req.probe), encode(req.captured), req.everyMs, now + req.everyMs, until, now],
+        [id, row.deferId, JSON.stringify(row.probe), encode(row.captured), row.everyMs, row.nextRunAt, row.untilAt, row.now],
       );
       return id;
     });
   }
 
-  /** Step 2: leases up to `limit` due rows. No two workers lease the same row. */
-  async lease(limit = 10): Promise<Leased[]> {
-    const now = this.clock.now();
-    const rows = await this.o.db.transaction((sql) =>
-      sql.query<{ id: string; defer_id: string; probe_json: string; captured_json: string; every_ms: string; until_at: string; version: number }>(
+  async lease(owner: string, now: number, leaseUntil: number, limit: number): Promise<DeferRow[]> {
+    const rows = await this.db.transaction(async (sql) => {
+      const leased = await sql.query<LeasedRow>(
         `UPDATE defers SET lease_owner = $1, lease_until = $2, version = version + 1
          WHERE id IN (
            SELECT id FROM defers
-           WHERE state = 'scheduled' AND next_run_at <= $3 AND (lease_until IS NULL OR lease_until < $3)
+           WHERE (state = 'scheduled' AND next_run_at <= $3 AND (lease_until IS NULL OR lease_until < $3))
+              OR (state = 'running' AND lease_until < $3)
            ORDER BY next_run_at, id LIMIT $4 FOR UPDATE SKIP LOCKED)
          RETURNING id, defer_id, probe_json, captured_json, every_ms::text AS every_ms,
-                   until_at::text AS until_at, version`,
-        [this.o.workerId, now + this.leaseMs, now, limit],
-      ),
-    );
-    return rows
-      .map((r) => ({
-        id: r.id,
-        deferId: r.defer_id,
-        probe: JSON.parse(r.probe_json) as StoredProbe,
-        captured: r.captured_json,
-        everyMs: Number(r.every_ms),
-        untilAt: Number(r.until_at),
-        version: r.version,
-      }))
-      .sort((a, b) => (a.id < b.id ? -1 : 1));
+                   until_at::text AS until_at, version, state, arm`,
+        [owner, leaseUntil, now, limit],
+      );
+      const out: DeferRow[] = [];
+      for (const r of leased) {
+        out.push(
+          Object.freeze({
+            id: r.id,
+            deferId: r.defer_id,
+            probe: JSON.parse(r.probe_json) as StoredProbe,
+            captured: await decode(sql, r.captured_json),
+            everyMs: Number(r.every_ms),
+            untilAt: Number(r.until_at),
+            version: r.version,
+            state: r.state,
+            ...(r.arm === null ? {} : { arm: r.arm }),
+          }),
+        );
+      }
+      return out;
+    });
+    return rows.sort((a, b) => (a.id < b.id ? -1 : 1));
   }
 
-  /** Steps 3 and 4 for one leased row. */
-  async process(row: Leased): Promise<Processed> {
-    const arms = this.o.arms[row.deferId];
-    invariant(arms !== undefined, `no arms for defer ${row.deferId}`);
-    let arm: Arm;
-    let payload: Receipt | Abort | Reason | JsonValue | undefined;
-    if (this.clock.now() >= row.untilAt) {
-      arm = arms.timeout;
-    } else {
-      const status = await this.o.status.status(row.probe);
-      if (status.tag === "Unknown") {
-        return this.reschedule(row);
-      }
-      arm = status.tag === "Committed" ? arms.committed : arms.aborted;
-      payload = status.value;
-    }
-    const name = arm === arms.timeout ? "timeout" : arm === arms.committed ? "committed" : "aborted";
+  async reschedule(row: DeferRow, owner: string, nextRunAt: number): Promise<boolean> {
+    const updated = await this.db.transaction((sql) =>
+      sql.query(
+        `UPDATE defers SET next_run_at = $2, lease_owner = NULL, lease_until = NULL, version = version + 1
+         WHERE id = $1 AND version = $3 AND lease_owner = $4 RETURNING id`,
+        [row.id, nextRunAt, row.version, owner],
+      ),
+    );
+    return updated.length === 1;
+  }
+
+  async locked<T>(
+    row: DeferRow,
+    owner: string,
+    fn: (tx: Ledger, journal: JournalSink, refuse: (arm: ArmName) => Promise<void>) => Promise<T>,
+  ): Promise<T | undefined> {
     try {
-      return await this.o.ledger.withTransaction(async (tx, sql) => {
+      return await this.ledger.withTransaction(async (tx, sql) => {
         const [now] = await sql.query<{ version: number; lease_owner: string | null }>(
           "SELECT version, lease_owner FROM defers WHERE id = $1 FOR UPDATE",
           [row.id],
         );
-        if (now === undefined || now.version !== row.version || now.lease_owner !== this.o.workerId) {
-          throw new LostLease();
+        if (now === undefined || now.version !== row.version || now.lease_owner !== owner) {
+          throw new Lost();
         }
-        const captured = await decode(sql, row.captured);
-        // ADR-0040: a hold escalated before its arm ran (an interrupted invocation's, in the
-        // window after this defer was scheduled) cannot be posted or voided. The arm does not
-        // run; the row ends, once, with the refusal journaled against the escalation.
-        const escalated = await this.escalatedCaptures(tx, sql, captured);
-        if (escalated.length > 0) {
-          await this.o.journal.emitIn(sql, "defer_refused", {
-            defer: row.id,
-            deferId: row.deferId,
-            arm: name,
-            reason: "hold_already_escalated",
-            holds: escalated,
-          });
+        const journal: JournalSink = { emit: (kind, payload) => this.journal.emitIn(sql, kind, payload) };
+        return fn(tx, journal, async (arm) => {
           await sql.query(
             `UPDATE defers SET state = 'done', arm = $2, refused = true, lease_owner = NULL,
              lease_until = NULL, version = version + 1 WHERE id = $1`,
-            [row.id, name],
+            [row.id, arm],
           );
-          return "refused";
-        }
-        const result = await arm(tx, captured, payload);
-        const state = result === "continues" ? "running" : "done";
-        await sql.query(
-          `UPDATE defers SET state = $2, arm = $3, segment_index = 1, lease_owner = NULL, lease_until = NULL,
-           version = version + 1 WHERE id = $1`,
-          [row.id, state, name],
-        );
-        return state;
+        });
       });
     } catch (e) {
-      if (e instanceof LostLease) {
-        return "lost";
+      if (e instanceof Lost) {
+        return undefined;
       }
       throw e;
     }
   }
 
-  /** The captured holds and collections already `Escalated`, each with its open escalation. */
-  private async escalatedCaptures(
-    tx: PostgresLedger,
-    sql: Sql,
-    captured: readonly Captured[],
-  ): Promise<{ holdId: string; escalation: string | null }[]> {
-    const out: { holdId: string; escalation: string | null }[] = [];
-    for (const c of captured) {
-      const held = typeof c === "object" && c !== null && ((c as Hold).kind === "hold" || (c as Collection).kind === "collection");
-      if (!held || (await tx.state(c as Hold | Collection)) !== "Escalated") {
-        continue;
-      }
-      const id = (c as Hold | Collection).id;
-      const [e] = await sql.query<{ id: string }>(
-        "SELECT id FROM escalations WHERE ref_id = $1 AND status = 'open' ORDER BY created_at DESC, id DESC LIMIT 1",
-        [id],
-      );
-      out.push({ holdId: id, escalation: e?.id ?? null });
-    }
-    return out;
+  run(row: DeferRow, owner: string, arm: ArmName, leaseMs: number, clock: Clock): DurableStore {
+    return new ArmRun(this.db, this.ledger, this.journal, row, owner, arm, leaseMs, clock);
   }
 
-  private async reschedule(row: Leased): Promise<Processed> {
-    const now = this.clock.now();
-    const updated = await this.o.db.transaction((sql) =>
-      sql.query(
-        `UPDATE defers SET next_run_at = $2, lease_owner = NULL, lease_until = NULL, version = version + 1
-         WHERE id = $1 AND version = $3 AND lease_owner = $4 RETURNING id`,
-        [row.id, now + row.everyMs, row.version, this.o.workerId],
-      ),
-    );
-    return updated.length === 1 ? "rescheduled" : "lost";
-  }
-
-  /** Leases and processes due rows, one at a time. */
-  async runDue(limit = 10): Promise<Record<Processed, number>> {
-    const counts: Record<Processed, number> = { done: 0, running: 0, rescheduled: 0, lost: 0, refused: 0 };
-    for (const row of await this.lease(limit)) {
-      counts[await this.process(row)] += 1;
-    }
-    return counts;
-  }
-
-  /** The state of a defer row, for tests and operators. */
-  async row(
-    id: string,
-  ): Promise<{ state: string; arm: string | null; segmentIndex: number; nextRunAt: number; untilAt: number; refused: boolean }> {
-    const [r] = await this.o.db.transaction((sql) =>
-      sql.query<{ state: string; arm: string | null; segment_index: number; next_run_at: string; until_at: string; refused: boolean }>(
-        `SELECT state, arm, segment_index, next_run_at::text AS next_run_at, until_at::text AS until_at, refused
+  async get(id: string): Promise<DeferView> {
+    const [r] = await this.db.transaction((sql) =>
+      sql.query<{
+        state: DeferView["state"];
+        arm: ArmName | null;
+        segment_index: number;
+        next_run_at: string;
+        until_at: string;
+        refused: boolean;
+        interrupted: boolean;
+      }>(
+        `SELECT state, arm, segment_index, next_run_at::text AS next_run_at, until_at::text AS until_at, refused, interrupted
          FROM defers WHERE id = $1`,
         [id],
       ),
     );
     invariant(r !== undefined, `no defer ${id}`);
-    return {
+    return Object.freeze({
       state: r.state,
       arm: r.arm,
       segmentIndex: r.segment_index,
       nextRunAt: Number(r.next_run_at),
       untilAt: Number(r.until_at),
       refused: r.refused,
-    };
+      interrupted: r.interrupted,
+    });
+  }
+}
+
+/** One arm run over its row: the dispatcher's `DurableStore` (ADR-0044 decision 2). */
+class ArmRun implements DurableStore {
+  readonly owner = "defer" as const;
+  /** The row's version this run last leased or wrote: each update requires it. */
+  private version: number;
+
+  constructor(
+    private readonly db: Db,
+    private readonly ledger: PostgresLedger,
+    private readonly journal: PostgresJournal,
+    private readonly row: DeferRow,
+    private readonly worker: string,
+    private readonly arm: ArmName,
+    private readonly leaseMs: number,
+    private readonly clock: Clock,
+  ) {
+    this.version = row.version;
+  }
+
+  async segment<T>(fn: (tx: Ledger, w: SegmentWriter, journal: JournalSink) => Promise<T>): Promise<T> {
+    const id = this.row.id;
+    const [out, version] = await this.ledger.withTransaction(async (tx, sql) => {
+      // Recomputed on a serialization retry: only a commit moves this run's version.
+      let v = this.version;
+      const update = async (set: string, params: unknown[]) => {
+        const rows = await sql.query<{ version: number }>(
+          `UPDATE defers SET ${set}, version = version + 1
+           WHERE id = $1 AND version = $2 AND lease_owner = $3 RETURNING version`,
+          [id, v, this.worker, ...params],
+        );
+        if (rows.length !== 1) {
+          throw new LeaseLost(id);
+        }
+        v = (rows[0] as { version: number }).version;
+      };
+      const lease = () => this.clock.now() + this.leaseMs;
+      const w: SegmentWriter = {
+        begin: async (_id, info) => {
+          // ADR-0025 H3: the arm's first segment commits with the row's move to `running`.
+          await update("state = 'running', arm = $4, ir_hash = $5, segment_index = 1, lease_until = $6", [
+            this.arm,
+            info.irHash,
+            lease(),
+          ]);
+          return true;
+        },
+        claim: async () => {
+          await update("lease_until = $4", [lease()]);
+        },
+        checkpoint: async (_id, cp) => {
+          await sql.query("DELETE FROM checkpoints WHERE defer_row = $1", [id]);
+          await sql.query(
+            `INSERT INTO checkpoints (defer_row, segment_index, continuation_json, owned_json, created_at)
+             VALUES ($1, $2, $3, '[]', $4)`,
+            [id, cp.count, JSON.stringify(cp), this.clock.now()],
+          );
+          await update("segment_index = $4", [cp.count]);
+        },
+        finish: async () => {
+          // The segments the arm committed, this last one included.
+          const [cp] = await sql.query<{ n: number }>("SELECT segment_index AS n FROM checkpoints WHERE defer_row = $1", [id]);
+          await sql.query("DELETE FROM checkpoints WHERE defer_row = $1", [id]);
+          await update("state = 'done', segment_index = $4, lease_owner = NULL, lease_until = NULL", [(cp?.n ?? 0) + 1]);
+        },
+        track: async (_id, h) => {
+          await sql.query(
+            `INSERT INTO defer_holds (defer_row, hold_id, hold_json) VALUES ($1, $2, $3)
+             ON CONFLICT (defer_row, hold_id) DO NOTHING`,
+            [id, h.id, canonicalValue(h)],
+          );
+        },
+        release: async (_id, ids) => {
+          if (ids.length > 0) {
+            await sql.query("UPDATE defer_holds SET released = true WHERE defer_row = $1 AND hold_id = ANY($2::text[])", [
+              id,
+              [...ids],
+            ]);
+          }
+        },
+        sms: async (_id, e) => {
+          await sql.query("INSERT INTO outbox (defer_row, segment_n, idx, recipient, body) VALUES ($1, $2, $3, $4, $5)", [
+            id,
+            e.n,
+            e.i,
+            e.to,
+            e.text,
+          ]);
+        },
+      };
+      const journal: JournalSink = { emit: (kind, payload) => this.journal.emitIn(sql, kind, payload) };
+      return [await fn(tx, w, journal), v] as const;
+    });
+    this.version = version;
+    return out;
+  }
+
+  async load(): Promise<StoredInvocation | undefined> {
+    const [r] = await this.db.transaction((sql) =>
+      sql.query<{ state: string; ir_hash: string | null; lease_owner: string | null; lease_until: string | null; continuation_json: string | null }>(
+        `SELECT d.state, d.ir_hash, d.lease_owner, d.lease_until::text AS lease_until, c.continuation_json
+         FROM defers d LEFT JOIN checkpoints c ON c.defer_row = d.id WHERE d.id = $1`,
+        [this.row.id],
+      ),
+    );
+    if (r === undefined) {
+      return undefined;
+    }
+    return Object.freeze({
+      flow: `${this.row.deferId}$${this.arm}`,
+      argsHash: "",
+      irHash: r.ir_hash ?? "",
+      state: r.state === "done" ? "done" : "running",
+      ...(r.lease_owner === null ? {} : { leaseOwner: r.lease_owner }),
+      ...(r.lease_until === null ? {} : { leaseUntil: Number(r.lease_until) }),
+      ...(r.continuation_json === null ? {} : { checkpoint: JSON.parse(r.continuation_json) as CheckpointData }),
+    });
+  }
+
+  async takeOver(): Promise<boolean> {
+    return false;
+  }
+
+  async abandon(): Promise<boolean> {
+    // ADR-0044 decision 2: the arm fallback ends the row `done`, `interrupted`.
+    return this.db.transaction(async (sql) => {
+      const rows = await sql.query<{ version: number }>(
+        `UPDATE defers SET state = 'done', interrupted = true, lease_owner = NULL, lease_until = NULL,
+         version = version + 1 WHERE id = $1 AND version = $2 AND lease_owner = $3 RETURNING version`,
+        [this.row.id, this.version, this.worker],
+      );
+      if (rows.length === 1) {
+        await sql.query("DELETE FROM checkpoints WHERE defer_row = $1", [this.row.id]);
+        this.version = (rows[0] as { version: number }).version;
+      }
+      return rows.length === 1;
+    });
+  }
+
+  async holds(): Promise<(Hold | Collection)[]> {
+    const rows = await this.db.transaction((sql) =>
+      sql.query<{ hold_json: string }>(
+        "SELECT hold_json FROM defer_holds WHERE defer_row = $1 AND NOT released ORDER BY hold_id",
+        [this.row.id],
+      ),
+    );
+    const captured = this.row.captured.filter(isHeld);
+    const made = rows.map((r) => decodeHold(r.hold_json)).filter((h) => !captured.some((c) => c.id === h.id));
+    return [...captured, ...made];
+  }
+
+  async unsent(): Promise<OutboxEntry[]> {
+    const rows = await this.db.transaction((sql) =>
+      sql.query<{ segment_n: number; idx: number; recipient: string; body: string }>(
+        `SELECT segment_n, idx, recipient, body FROM outbox
+         WHERE defer_row = $1 AND sent_at IS NULL ORDER BY segment_n, idx`,
+        [this.row.id],
+      ),
+    );
+    return rows.map((r) => ({ n: r.segment_n, i: r.idx, to: r.recipient, text: r.body }));
+  }
+
+  async markSent(_id: string, n: number, i: number): Promise<void> {
+    await this.db.transaction((sql) =>
+      sql.query("UPDATE outbox SET sent_at = $4 WHERE defer_row = $1 AND segment_n = $2 AND idx = $3 AND sent_at IS NULL", [
+        this.row.id,
+        n,
+        i,
+        this.clock.now(),
+      ]),
+    );
   }
 }

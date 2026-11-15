@@ -13,13 +13,13 @@ compiler. The runtime must never contain business logic.
 | `Pin` | Renders as `<pin>`, refuses JSON, is read once by the operation that declares it; the journal rejects any payload that contains one (ADR-0026, ADR-0034) |
 | `Ledger` interface | Every ledger instruction of the IR (ADR-0034): `reserve`, `holdFunds`, `expect`, `markPending` (write-ahead), `post`, `void`, `capture`, `splitBy`, `credit`, `convert`, `absorb`, `escalate`, `expire`, `recordDeposit`, `settle`, `balance`, `state`, `transaction(fn)` (no `debit`, ADR-0024). Business failures are a `Result`; a misuse the compiler forbids throws `NolosInternalError`; a failed split throws `SplitFailed`. `InMemoryLedger` is the reference implementation: double-entry, atomic transactions that also undo used money and evidence. Collection accounts are flagged: every operation except an internal-custody `post` and `settle` refuses them, so a host cannot pass one as a `Wallet` (`01` §11). Each rail binding has its own collection account (`nolos.toml`, ADR-0023), with one sub-account per currency (ADR-0025). `settle(K, m)` requires `0 < m ≤ W(K) − owed(K) − U(K)`, per currency, where `owed(K)` is the expected amount of every `Collection` of that binding in `Pending` or `Escalated` and not yet resolved by a human, whatever the rail's outcome (ADR-0022, ADR-0025), and `U(K)` is the unattributed bucket. **Only deposit events credit `K`** (`recordDeposit(binding, railRef, amount)`, unique per `(binding, railRef)`); a report never moves money. A deposit counts up to its collection's expected amount; the excess, deposits matching no open collection, and deposits for closed collections become **unattributed records** in `U(K)` (ADR-0024, ADR-0025). `convert` runs against the **FX desk account** (per currency, not a wallet), consumes the quote, and returns `Err` with the input money when the desk lacks the target currency, the quote has expired, or the amount exceeds its `max`. Escalated money moves to the per-currency **suspense account** in the same transaction as the escalation, as one **suspense record** |
 | Invocations (ADR-0025, ADR-0040, ADR-0043) | `rt.invoke(flow, args, { invocationId })`, over `createRuntime({ segments, durable })` (`InMemoryDurable` or `PostgresDurable`). The invocation (id, flow, argument hash, IR hash) is recorded with a lease in the first segment's transaction, and each later segment's transaction writes the checkpoint (the frames, their live values, the pending step) or the result, as JCS-canonical JSON. A retry with the same id never runs a committed segment again: it returns the recorded result (sending any outbox entries a crash left first), waits while the lease is live, or, once it has lapsed, takes it over and **resumes from the last checkpoint**. A pending rail step's outcome comes from the adapter's lookup under its key, never a resend; a quote is asked again; a durable call starts its callee. Only when the recorded IR hash differs from the generated code's does it return `Interrupted`, after escalating every hold the run left `Reserved` or `Pending`, journaled as `invocation_interrupted` with both hashes. The same id with different arguments fails with `InvocationMismatch`. A run whose lease was taken over stops with `LeaseLost` |
-| Notification outbox (ADR-0043) | `rt.notify.sms` inside a segment writes an `outbox` row in the segment's transaction; after commit the dispatcher sends it with id `<invocation>:<segment>:<index>` and marks it sent. A `Notifier` dedupes by that id, so a crash between sending and marking never sends twice to the user |
+| Notification outbox (ADR-0043) | `rt.notify.sms` inside a segment writes an `outbox` row in the segment's transaction; after commit the dispatcher sends it with id `inv:<invocation>:<segment>:<index>`, or `defer:<row>:<segment>:<index>` for an arm, and marks it sent. Each row has exactly one owner, an invocation or a defer row (ADR-0044 decision 4). A `Notifier` dedupes by that id, so a crash between sending and marking never sends twice to the user |
 | Key binding (ADR-0024, ADR-0025) | `idem_keys` binds `(binding, key)` on first use to one hold id. A key reused for another hold is never sent: `markPending` reports `"duplicate"` and does not bind it, the hold is `Pending` under the key, the segment journals `duplicate_key`, and the program receives `Aborted(DuplicateKey)`, also after a crash, without asking the rail (ADR-0044 decision 5). A resume of the same hold returns the original result, or the rail's current status (lookup or status) if the original was `Unknown`. A rail's own duplicate-key rejection is delivered as `Unknown`, never `Aborted` |
 | Durable flows (ADR-0024, ADR-0025) | Flows and defer arms run as segmented state machines: one atomic ledger transaction per segment, a checkpoint (with its segment index) before each rail request, resume after a crash from the last checkpoint. **A checkpointed request is never resent**: it is resumed only by lookup or status. "Not found" is `Unknown` to the program, always. Once it arrives at least the adapter's `not_found_final_after` after the key's write-ahead, it is final as never received (A4): `rt.status` records it once on the key (`idem_keys.never_received_at`) and journals `never_received` in the same transaction, the "never sent" evidence a person refunds with (ADR-0044 decision 8). A `Reserved` hold that was never sent may expire; expiry aborts the owning flow atomically: the hold returns to its wallet, everything else the flow owns is escalated, and the flow's checkpoints are deleted (as for a failed split) |
 | Rail-report checker | Under assumptions A1 and A1′ (`01` §4), a report that contradicts a final one (e.g. success after a final abort, or after `abort_final_after`) is journaled and sent to the `EscalationQueue` as a reconciliation exception. For adapters with `aborts_final = false`, non-final failures are delivered to programs as `Unknown`. A commit for an amount other than the hold's is journaled, opens a reconciliation exception, and is delivered as `Unknown`, never `Committed`; the hold itself is left to the program (ADR-0023). For a `Collection`, `Committed` is delivered only when the report says committed **and** the recorded deposit equals the expected amount; a deposit with an abort report, a commit with no deposit by `until`, or a short or long deposit is journaled and opens a reconciliation exception (ADR-0025). The check runs in the transaction of the segment the outcome is delivered to: a `Committed` without the whole deposit is delivered as `Unknown`, and `Ledger.exception(holdId, cause)` opens an `exception` escalation once per collection and cause (`committed_without_deposit`, `short_deposit`, `deposit_with_abort`, `no_deposit_by_until`), journaled as `deposit_mismatch` (ADR-0044 decision 6). The same **finality rule** (`aborts_final`, `abort_final_after`, the amount match, `not_found_final_after`) decides whether evidence offered to the `EscalationQueue` is final |
 | Ledger adapters | `PostgresLedger` (`@nolos/runtime/postgres`, ADR-0035): the §2 schema and its migrations, every transaction `SERIALIZABLE` and retried on a serialization failure, through `pg` or PGlite. It passes the same conformance suite as `InMemoryLedger`, including a race of expiry against write-ahead. `TigerBeetleLedger`, `FormanceLedger` later |
 | `Rails` registry | `nolos build` writes `rails/<file>.ts` for each adapter a package's bindings use: a `RailSpec` literal and `connect(binding, options)`, a typed client over the runtime's `HttpRail` (ADR-0037). The spec carries the adapter's `notFoundFinalAfterMs` and `idempotencyRetentionMs`, and the client exposes them as `finality` (ADR-0044 decision 7). `HttpRail` sends the request template (amounts as decimal strings in major units, the key in `key_header` when the adapter has one), reads the dotted response paths, and maps the state through `map_state`. Anything uncertain is `Unknown`, never `Aborted`: a timeout or network error, a 5xx, a 409 duplicate-key rejection, invalid JSON, a missing field, an unmapped state, an amount that does not parse exactly (`parseMajor`), and a committed amount other than the hold's. `p.status()` asks `lookup` under the key; a lookup 404 is `Unknown`, marked `notFound` for the A4 evidence below. A `HoldProbe` names its operation and its hold's amount, and keeps the rail's reference from an `Unknown` answer. An answer about another request is `Unknown`: a mapped `key` echo that is not the request's key, or a reference other than the one kept (ADR-0038). A request is never sent twice (ADR-0039): after a timeout, a network error or a 5xx, `HttpRail` asks the adapter's `lookup` once under the same key, with no loop; further polling is the program's `defer reconcile`. Callbacks, auth schemes and signature verification are M4 |
-| `DeferScheduler` | Durable timers for `defer reconcile`; stores state in the ledger DB (outbox table); at-least-once wake-up, exactly-once arm execution via a per-defer lease + state version. The arm's first segment commits with the row's move to `running`; a resumed arm continues from its last checkpoint and never restarts (ADR-0025). `until` is clamped to the request's send time plus `idempotency_retention`, and each clamp is journaled. It owns the values a defer captured: a later flow stop does not escalate them, and expiry never touches them (ADR-0023) |
+| `DeferScheduler` | Durable timers for `defer reconcile`, one core over a `DeferStore` (`PostgresDeferStore`, `InMemoryDeferStore`, ADR-0044); arms run through the dispatcher as segments, over their row; at-least-once wake-up, exactly-once arm execution via a per-defer lease + state version. The arm's first segment commits with the row's move to `running`; a resumed arm continues from its last checkpoint and never restarts (ADR-0025). `until` is clamped to the request's send time plus `idempotency_retention`, and each clamp is journaled. It owns the values a defer captured: a later flow stop does not escalate them, and expiry never touches them (ADR-0023) |
 | `Journal` | Append-only, hash-chained audit log: each entry is the SHA-256 of the RFC 8785 (JCS) canonical JSON of `{ seq, prevHash, kind, payload, createdAt }`, from a `prevHash` of 64 zeros, so the Kotlin and Go runtimes reproduce the same hashes. A `bigint` is a decimal string, a `number` must be a safe integer, an `Amount` is `{ currency, minor, scale }`. Merkle root export later (ADR-0034) |
 | `EscalationQueue` | M3 persists escalations and lists them (ADR-0035); the resolve API below is M4. Persists escalated holds/probes, suspense and unattributed records, and reconciliation exceptions for human review; exposes a list/resolve API. Resolving an escalated `Collection` as *received* moves its **recorded deposit** from the collection account to a named account (journaled); as *not received* it closes it. Either way it leaves `owed(K)` (ADR-0023, ADR-0025). Resolving an outbound `Hold`: *delivered* (counted as posted), *partially delivered* (`n′ < n` delivered, the rest refunded; a commit above `n` is delivered and the excess journaled as a rail dispute) or *refunded* (back to its wallet). A suspense or unattributed **record** is released **in full** to the destination configured for its kind and currency (`[escalation.destinations]`), never to an approver's choice. **Every close requires evidence** (ADR-0024, ADR-0025): a final rail outcome naming the escalation's `(key, hold)` and final under the finality rule; *never sent* (a final "not found", or the runtime's record of `Aborted(DuplicateKey)`), which allows only refunded or not received; or *internal origin* (journal entries, for suspense money that came from our own ledger). A `DuplicateKey` hold can only be refunded. Each deposit or statement line justifies at most one resolution (unique constraint). Evidence is stored with the approvers' identities. Above `[escalation] second_approver_above` (per currency, `nolos.toml`), a second, different approver is required, **per record**. A deposit arriving after a close goes to `U(K)` (ADR-0024) |
 | `Runtime` (ADR-0036) | What generated code reaches through `rt`: `ledger`, `journal`, `clock`, `rails` (one `RailClient` per binding, typed by the module's `Rails`), `fx` (`FxSource`), `notify` (`Notifier`), `defers` (`DeferScheduler`, or `InMemoryDefers` in tests), `checkpoints`, `accounts`, `tariffs`, `locale`; `status(probe)` asks the probe's binding; `withLedger(tx)` gives a transaction's handle. Helpers: `requestHash`, `journalValue` (a `Pin` throws), `storedProbe`, `idemNew`, `idemFrom`, `idemDerive`, `msisdn`, `mapAsync`, `equal`, `holdNumber`. `Msisdn` and `IdemKey` are branded strings; `Customer`, `Merchant`, `Agent` and `Sender` readonly objects |
@@ -373,6 +373,32 @@ CREATE TABLE outbox (
 -- Durable segmented flows (ADR-0044): A4 as evidence.
 -- When a lookup's "not found" for the key became final (A4): "never sent" evidence, never an abort.
 ALTER TABLE idem_keys ADD COLUMN never_received_at bigint;
+
+-- Arms as segments (ADR-0044 decision 2): the code an arm started with, the fallback's end, one
+-- checkpoint per running arm, and the holds an arm makes.
+ALTER TABLE defers ADD COLUMN ir_hash text;
+ALTER TABLE defers ADD COLUMN interrupted boolean NOT NULL DEFAULT false;
+ALTER TABLE defers ADD CONSTRAINT defers_interrupted_is_done CHECK (NOT interrupted OR state = 'done');
+CREATE UNIQUE INDEX checkpoints_one_per_defer ON checkpoints (defer_row)
+  WHERE defer_row IS NOT NULL;
+CREATE TABLE defer_holds (
+  defer_row  text NOT NULL REFERENCES defers (id) ON DELETE CASCADE,
+  hold_id    text NOT NULL,
+  hold_json  text NOT NULL,
+  released   boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (defer_row, hold_id)
+);
+
+-- The outbox has exactly one owner per notification, an invocation or a defer row
+-- (ADR-0044 decision 4).
+ALTER TABLE outbox ADD COLUMN defer_row text REFERENCES defers (id) ON DELETE CASCADE;
+ALTER TABLE outbox DROP CONSTRAINT outbox_pkey;
+ALTER TABLE outbox ALTER COLUMN invocation_id DROP NOT NULL;
+ALTER TABLE outbox ADD CONSTRAINT outbox_one_owner CHECK (num_nonnulls(invocation_id, defer_row) = 1);
+CREATE UNIQUE INDEX outbox_per_invocation ON outbox (invocation_id, segment_n, idx)
+  WHERE invocation_id IS NOT NULL;
+CREATE UNIQUE INDEX outbox_per_defer ON outbox (defer_row, segment_n, idx)
+  WHERE defer_row IS NOT NULL;
 ```
 
 ## 3. Defer execution contract
@@ -393,27 +419,43 @@ generated code, a `Clock`, and a journal.
      `idempotency_retention` are known, it is clamped to `sent_at + idempotency_retention`, and
      the clamp is journaled.
 2. **Lease.** A worker selects due rows (`state = 'scheduled' AND next_run_at <= now`, with no
-   lease or an expired one) `FOR UPDATE SKIP LOCKED`, sets `lease_owner` and `lease_until =
+   lease or an expired one), and `running` rows whose lease lapsed (step 5), `FOR UPDATE SKIP
+   LOCKED`, sets `lease_owner` and `lease_until =
    now + lease` (30 s by default) and bumps `version`, in one transaction. Two workers never
    lease the same row.
 3. **Ask.** At or after `until_at` the row takes the `timeout` arm without asking. Otherwise
    the worker asks the status source, outside any transaction (a network wait). `Unknown`
    releases the lease and reschedules at `now + every`.
-4. **Run the arm.** On `Committed`, `Aborted` or the timeout, the worker runs the arm's
-   **first segment**, and in the same `SERIALIZABLE` transaction moves the row to `done` (an arm
-   of one segment) or to `running` with the arm and `segment_index` 1 (ADR-0025). That
-   transaction first re-reads the row and requires the version and owner its lease set, so a
-   worker whose lease expired, and whose row another worker took, changes nothing.
+4. **Run the arm.** On `Committed`, `Aborted` or the timeout, the worker runs the arm through the
+   dispatcher (ADR-0043, ADR-0044 decision 2): the arm is the durable function `<defer id>$<arm>`
+   of the generated `segments` table, with the captured values and the outcome's payload. Its
+   **first segment** commits in the `SERIALIZABLE` transaction that moves the row to `running`
+   with the arm, the IR hash and `segment_index` 1 (ADR-0025), and its last moves it to `done`
+   (both at once for an arm of one segment). Every write to the row requires the version and
+   owner its lease set, so a worker whose lease expired, and whose row another worker took,
+   changes nothing. Each later segment renews the lease and writes the row's checkpoint (one per
+   row); its network step (a request, a status, a quote, a durable call) happens after commit,
+   and an SMS goes through the row's outbox, id `defer:<row>:<n>:<i>`.
+   - **Deposits (ADR-0044 decision 6).** For a collection, `Committed` without its whole recorded
+     deposit is `Unknown`: an exception is opened and the row is rescheduled. An abort with a
+     deposit, and a timeout without the whole deposit, open one and run their arm.
    - **A hold escalated before its arm (ADR-0040).** If a captured hold or collection is already
      `Escalated` (an interrupted invocation's retry escalated it, in the window after this
      defer was scheduled), the arm does not run: the ledger would refuse its `post` or `void`.
-     In the same transaction the row ends `done` with `refused`, and a `defer_refused` journal
-     entry names the row, the arm and each hold with its open escalation. It is never leased
-     again.
+     In a transaction that re-checks the lease, before any segment, the row ends `done` with
+     `refused`, and a `defer_refused` journal entry names the row, the arm and each hold with its
+     open escalation. It is never leased again.
 5. **Crash safety.** A crash before step 4 commits leaves the row `scheduled`. Its lease expires,
    and another worker repeats steps 2 to 4, so the arm's effects happen once. A `running` row
-   resumes its arm from its last checkpoint, never from the start (ADR-0024, ADR-0025), with
-   M4's durable flows; until then the scheduler leaves `running` rows alone.
+   whose lease lapsed is leased again and resumes its arm from its last checkpoint, never from
+   the start (ADR-0024, ADR-0025 H3, ADR-0044): a pending request by lookup only, never a
+   resend; unsent outbox entries first. If the arm's recorded IR hash differs from the generated
+   code's, it is not resumed: its captured holds and the holds it made, still `Reserved` or
+   `Pending`, are escalated, `defer_interrupted` is journaled with both hashes, and the row ends
+   `done` with `interrupted`.
+6. **Stores (ADR-0044 decision 3).** `DeferScheduler` is one core over a `DeferStore`:
+   `PostgresDeferStore` on the §2 tables, `InMemoryDeferStore` beside an `InMemoryLedger`. Both
+   pass the same suite.
 
 ## 4. Configuration
 
@@ -426,7 +468,8 @@ const rt = createRuntime<Rails>({
   journal,
   // `connect` from the generated `rails/mojaloop_fspiop_v1_1.ts` (ADR-0037).
   rails: { "p2p::Switch": mojaloop.connect("p2p::Switch", { baseUrl, headers: { authorization } }) },
-  defers: new DeferScheduler({ db, ledger, status, arms: defers(rt), journal, workerId: "w1" }),
+  // The arms are the generated `segments` tables' `<defer id>$<arm>` functions (ADR-0044).
+  defers: new DeferScheduler({ store: new PostgresDeferStore(db, ledger, journal), segments: p2p.segments, runtime: () => rt, workerId: "w1" }),
   clock,
   // The generated `segments` tables, and where invocations, checkpoints and the outbox live
   // (ADR-0043).

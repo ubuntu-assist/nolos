@@ -53,7 +53,7 @@ Nolos runtime library for that host (`07-runtime.md`).
   `call` for a durable callee. The runtime's dispatcher runs each segment in one ledger
   transaction and takes the step after commit. Each segment is built as a synthetic IR function
   (the rest of the suspending block, then the whole function) and structured as usual, with the
-  suspending blocks' edges cut. Arms stay whole until **Durable segmented flows**.
+  suspending blocks' edges cut. Arms are segmented the same way, without an exported entry.
 - **Types.** `Int` is `bigint`, `Instant` and `Duration` integer milliseconds, and amounts and
   money the runtime's classes over `bigint`: there is no float anywhere. Records are readonly
   interfaces. A variant is `{ tag }`, `{ tag, value }` or `{ tag, value: [a, b] }`. A hold-bound
@@ -68,9 +68,11 @@ Nolos runtime library for that host (`07-runtime.md`).
 - **Defers.** `defer.schedule` becomes `rt.defers.schedule(rt.ledger, { deferId, probe:
   storedProbe(p), captured, everyMs, until })`. For a hold-bound probe the runtime adds the
   hold's write-ahead time as `sentAt` and the adapter's retention as `retentionMs`, so the
-  scheduler clamps `until` (ADR-0044 decision 7). The module exports `defers(rt)`, the arms the
-  scheduler runs (`07` §3), by id. A defer's id is its function and its index in that function
-  (`p2p::p2p$d0`), so another module never renumbers it.
+  scheduler clamps `until` (ADR-0044 decision 7). Each arm is compiled into segments like a
+  durable fn and listed in the `segments` table as `<defer id>$<arm>` (`p2p::p2p$d0$committed`),
+  with the captured values and then the outcome's payload as its inputs; the scheduler runs it
+  from there (`07` §3, ADR-0044 decision 2). A defer's id is its function and its index in that
+  function (`p2p::p2p$d0`), so another module never renumbers it.
 - **Journal.** `journal.emit` becomes `rt.journal.emit(kind, journalValue([...]))`, which
   journals holds by id, money by amount and evidence by kind and hold. A `Pin` is left out of
   every entry and checkpoint.

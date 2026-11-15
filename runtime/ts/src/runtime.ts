@@ -8,7 +8,7 @@ import { Abort, HoldProbe, Probe, Reason, Receipt } from "./evidence.js";
 import { AccountRef, Collection, Hold } from "./hold.js";
 import { DurableStore } from "./durable.js";
 import { InvocationResult } from "./invocations.js";
-import { Dispatcher, SegmentTable } from "./segments.js";
+import { ArmEnd, Dispatcher, SegmentTable } from "./segments.js";
 import { canonicalize, JsonValue } from "./jcs.js";
 import { journalValue } from "./journal-value.js";
 import { Ledger } from "./ledger.js";
@@ -58,21 +58,11 @@ export interface Defers {
       /** The adapter's `idempotency_retention`: `until` is clamped to `sentAt` plus it. */
       readonly retentionMs?: number;
     },
+    /** The segment's journal, so a clamp is journaled in the transaction that schedules. */
+    journal?: JournalSink,
   ): Promise<string>;
 }
 
-/**
- * One arm's first segment, run by the scheduler in the transaction that moves the defer's row.
- * It returns `"continues"` if the arm has more segments (M4).
- */
-export type DeferArm = (ledger: Ledger, captured: readonly unknown[], payload?: unknown) => Promise<void | "continues">;
-
-/** The three arms of a `defer reconcile`, as generated code. */
-export interface DeferArms {
-  readonly committed: DeferArm;
-  readonly aborted: DeferArm;
-  readonly timeout: DeferArm;
-}
 
 /** One `checkpoint` of the IR (`05` §2). M3 records it; M4 resumes from it (ADR-0036). */
 export interface CheckpointRecord {
@@ -139,6 +129,13 @@ export interface Runtime<Rails = Record<string, RailClient>> {
    * to resume from. Generated code's direct entry points call this (ADR-0043).
    */
   run<T>(table: SegmentTable<Rails>, name: string, args: readonly unknown[]): Promise<T>;
+  /**
+   * For the scheduler (ADR-0044 decision 2): runs arm `name` of `table` from its first segment
+   * over defer row `row`'s `store`, with the captured values and the outcome's payload.
+   */
+  runArm(table: SegmentTable<Rails>, store: DurableStore, row: string, name: string, inputs: readonly unknown[]): Promise<ArmEnd>;
+  /** For the scheduler: resumes a running arm from its row's last checkpoint. */
+  resumeArm(table: SegmentTable<Rails>, store: DurableStore, row: string, name: string): Promise<ArmEnd>;
   /**
    * Runs flow `flow` as invocation `invocationId`, once: a retry with the same id returns the
    * recorded result, waits for the run in progress, or resumes it from its last checkpoint after
@@ -269,6 +266,8 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
       },
       withLedger: (other) => make(other, defers, journal.within?.(other) ?? journal, notifier),
       run: (table, name, args) => dispatcher(table).run(name, args),
+      runArm: (table, store, row, name, inputs) => dispatcher(table).arm(store, row, name, inputs),
+      resumeArm: (table, store, row, name) => dispatcher(table).resumeArm(store, row, name),
       invoke(flow, args, opts) {
         if (o.segments === undefined) {
           return Promise.reject(new NolosInternalError("this runtime has no `segments` table to invoke"));

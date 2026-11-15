@@ -1,13 +1,26 @@
-// The DeferScheduler against any Postgres (`07` §3, ADR-0035).
+// The DeferScheduler over any DeferStore (`07` §3, ADR-0035, ADR-0044 decision 3). Arms are
+// hand-written segment tables here; the generated ones are exercised in `durable.ts`.
 import { describe, expect, it } from "vitest";
 
-import { Amount, Journal, ManualClock } from "../src/index.js";
-import type { Hold, Ledger } from "../src/index.js";
+import { Amount, createRuntime, DeferScheduler, ManualClock } from "../src/index.js";
+import type { DeferStore, Hold, JournalSink, Receipt, Runtime, SegmentTable, Status, Step, StoredProbe } from "../src/index.js";
 import { issueReceipt } from "../src/internal.js";
-import { DeferScheduler, EscalationQueue, migrate, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
-import type { Db, DeferArms, Status, StoredProbe } from "../src/postgres/index.js";
+import { EscalationQueue, migrate } from "../src/postgres/index.js";
+import type { Db } from "../src/postgres/index.js";
+import type { TestLedger } from "./conformance.js";
 
 const xaf = (n: bigint) => Amount.of(n, "XAF");
+
+/** One storage the scheduler suite runs on. */
+export interface SchedulerStorage {
+  readonly ledger: TestLedger;
+  readonly journal: JournalSink;
+  readonly store: DeferStore;
+  /** The journal's entries, in order. */
+  entries(): Promise<readonly { kind: string; payload: unknown }[]>;
+  /** The database, for what only Postgres has. */
+  readonly db?: Db;
+}
 
 /** A status source that answers what it is told, and counts the questions. */
 class FakeStatus {
@@ -19,37 +32,91 @@ class FakeStatus {
   }
 }
 
-export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Promise<Db>): void {
+const done: Step = { tag: "done", value: undefined };
+
+/** An arm of one segment. */
+const one = (f: (rt: Runtime<never>, inputs: unknown[]) => Promise<void>) => ({
+  hash: "h",
+  segments: [
+    async (rt: Runtime<never>, ...inputs: never[]): Promise<Step> => {
+      await f(rt, inputs);
+      return done;
+    },
+  ],
+});
+
+/** `store`, whose arm runs crash right after their `n`-th committed segment. */
+function dyingAfter(store: DeferStore, n: number): DeferStore {
+  let commits = 0;
+  return {
+    insert: (l, r) => store.insert(l, r),
+    lease: (...a) => store.lease(...a),
+    reschedule: (...a) => store.reschedule(...a),
+    locked: (...a) => store.locked(...a),
+    get: (i) => store.get(i),
+    run: (...a) => {
+      const inner = store.run(...a);
+      return new Proxy(inner, {
+        get(t, p, r) {
+          const v: unknown = Reflect.get(t, p, r);
+          if (p === "segment") {
+            return async (fn: never) => {
+              const out: unknown = await (v as (f: never) => Promise<unknown>).call(t, fn);
+              commits += 1;
+              if (commits === n) throw new Error(`crash after segment ${n}`);
+              return out;
+            };
+          }
+          return typeof v === "function" ? (v as (...x: unknown[]) => unknown).bind(t) : v;
+        },
+      });
+    },
+  };
+}
+
+export function schedulerSuite(name: string, make: (clock: ManualClock) => Promise<SchedulerStorage>): void {
   async function setup(leaseMs = 1_000) {
     const clock = new ManualClock(1_000);
-    const db = await makeDb(clock);
-    const ledger = new PostgresLedger(db, clock);
-    const journal = new PostgresJournal(db, clock);
+    const s = await make(clock);
     const status = new FakeStatus();
     const runs: string[] = [];
-    const arms: DeferArms = {
-      async committed(tx: Ledger, captured: readonly unknown[], payload) {
+    let seen: readonly unknown[] = [];
+    const table: Record<string, SegmentTable<never>[string]> = {
+      "p2p_0$committed": one(async (rt, [hold, note, n, receipt]) => {
         runs.push("committed");
-        await tx.post(captured[0] as Hold, payload as never);
-      },
-      async aborted(tx: Ledger, captured: readonly unknown[]) {
+        seen = [hold, note, n];
+        await rt.ledger.post(hold as Hold, receipt as Receipt);
+      }),
+      "p2p_0$aborted": one(async (rt, [hold]) => {
         runs.push("aborted");
-        await tx.escalate(captured[0] as Hold);
-      },
-      async timeout(tx: Ledger, captured: readonly unknown[]) {
+        await rt.ledger.escalate(hold as Hold);
+      }),
+      "p2p_0$timeout": one(async (rt, [hold]) => {
         runs.push("timeout");
-        await tx.escalate(captured[0] as Hold);
-      },
+        await rt.ledger.escalate(hold as Hold);
+      }),
     };
-    const worker = (workerId: string) =>
-      new DeferScheduler({ db, ledger, status, arms: { p2p_0: arms }, clock, journal, workerId, leaseMs });
-    const alice = await ledger.openWallet("alice", [xaf(1_000n)]);
-    const r = await ledger.reserve(alice, xaf(300n), { expiresAt: 100_000 });
+    /** A worker: a scheduler and the runtime its arms run on, as one process. */
+    const worker = (workerId: string, segments: SegmentTable<never> = table, store: DeferStore = s.store) => {
+      let rt: Runtime<never> | undefined;
+      const w: DeferScheduler<never> = new DeferScheduler<never>({
+        store,
+        segments,
+        runtime: () => rt as Runtime<never>,
+        status,
+        workerId,
+        leaseMs,
+      });
+      rt = createRuntime<never>({ ledger: s.ledger, journal: s.journal, rails: {} as never, defers: w, clock, segments }) as Runtime<never>;
+      return w;
+    };
+    const alice = await s.ledger.openWallet("alice", [xaf(1_000n)]);
+    const r = await s.ledger.reserve(alice, xaf(300n), { expiresAt: 100_000 });
     if (r.tag !== "Ok") throw new Error("no hold");
     const hold = r.value;
     // The flow: write-ahead, the rail says Unknown, and the defer is scheduled in one transaction.
     const a = worker("a");
-    const id = await ledger.withTransaction(async (tx) => {
+    const id = await s.ledger.transaction(async (tx) => {
       await tx.markPending(hold, { binding: "mtn", key: "k1", requestHash: "h" });
       return a.schedule(tx, {
         deferId: "p2p_0",
@@ -59,7 +126,7 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
         until: 600_000,
       });
     });
-    return { clock, db, ledger, journal, status, runs, worker, a, id, hold, alice };
+    return { clock, s, ledger: s.ledger, status, runs, seen: () => seen, table, worker, a, id, hold, alice };
   }
 
   describe(name, () => {
@@ -85,7 +152,7 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
     // and the refusal is journaled against the escalation. It is never retried.
     for (const answer of ["committed", "timeout"] as const) {
       it(`ends the row once when the ${answer} arm finds its hold already escalated`, async () => {
-        const { clock, ledger, journal, status, runs, a, id, hold } = await setup();
+        const { clock, s, ledger, status, runs, a, id, hold } = await setup();
         const e = await ledger.escalate(hold, undefined, { reason: "interrupted_invocation", invocationId: "inv-1" });
         if (answer === "committed") {
           clock.advance(30_000);
@@ -97,7 +164,7 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
         expect(runs).toEqual([]);
         expect(await a.row(id)).toMatchObject({ state: "done", arm: answer, segmentIndex: 0, refused: true });
         expect(await ledger.state(hold)).toBe("Escalated");
-        const refused = (await journal.entries()).filter((j) => j.kind === "defer_refused");
+        const refused = (await s.entries()).filter((j) => j.kind === "defer_refused");
         expect(refused).toHaveLength(1);
         expect(refused[0]?.payload).toMatchObject({
           defer: id,
@@ -112,7 +179,7 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
           expect(await a.runDue()).toMatchObject({ done: 0, rescheduled: 0, refused: 0, lost: 0 });
         }
         expect(status.asked).toBe(asked);
-        expect((await journal.entries()).filter((j) => j.kind === "defer_refused")).toHaveLength(1);
+        expect((await s.entries()).filter((j) => j.kind === "defer_refused")).toHaveLength(1);
       });
     }
 
@@ -127,22 +194,12 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
     });
 
     it("gives the arm what the defer captured", async () => {
-      const { clock, db, status, hold, ledger, journal } = await setup();
-      let seen: readonly unknown[] = [];
-      const probeArms: DeferArms = {
-        committed: async (tx, captured, payload) => {
-          seen = captured;
-          await tx.post(captured[0] as Hold, payload as never);
-        },
-        aborted: async () => undefined,
-        timeout: async () => undefined,
-      };
-      const b = new DeferScheduler({ db, ledger, status, arms: { p2p_0: probeArms }, clock, journal, workerId: "b" });
+      const { clock, status, hold, seen, a } = await setup();
       clock.advance(30_000);
       status.answers.push({ tag: "Committed", value: issueReceipt(hold.id, "ref", xaf(300n)) });
-      await b.runDue();
-      expect(seen[0]).toMatchObject({ kind: "hold", id: hold.id, amount: xaf(300n) });
-      expect(seen.slice(1)).toEqual(["a note", 7n]);
+      await a.runDue();
+      expect(seen()[0]).toMatchObject({ kind: "hold", id: hold.id, amount: xaf(300n) });
+      expect(seen().slice(1)).toEqual(["a note", 7n]);
     });
 
     it("never leases a row twice", async () => {
@@ -170,50 +227,119 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
     });
 
     it("rolls the row and the arm back together when the arm throws", async () => {
-      const { clock, db, ledger, status, hold, journal } = await setup(1_000);
+      const { clock, ledger, status, hold, table, worker, id } = await setup(1_000);
       let calls = 0;
-      const flaky: DeferArms = {
-        committed: async (tx, captured, payload) => {
+      const flaky = {
+        ...table,
+        "p2p_0$committed": one(async (rt, [h, , , receipt]) => {
           calls += 1;
-          await tx.post(captured[0] as Hold, payload as never);
+          await rt.ledger.post(h as Hold, receipt as Receipt);
           if (calls === 1) throw new Error("crash in the arm");
-        },
-        aborted: async () => undefined,
-        timeout: async () => undefined,
+        }),
       };
-      const w = new DeferScheduler({ db, ledger, status, arms: { p2p_0: flaky }, clock, journal, workerId: "w", leaseMs: 1_000 });
+      const w = worker("w", flaky);
       clock.advance(30_000);
       const receipt = issueReceipt(hold.id, "ref", xaf(300n));
       status.answers.push({ tag: "Committed", value: receipt });
       await expect(w.runDue()).rejects.toThrow("crash in the arm");
       expect(await ledger.state(hold)).toBe("Pending");
+      expect((await w.row(id)).state).toBe("scheduled");
       clock.advance(1_001);
       status.answers.push({ tag: "Committed", value: receipt });
       expect(await w.runDue()).toMatchObject({ done: 1 });
       expect(await ledger.state(hold)).toBe("Posted");
     });
 
-    it("leaves an arm with more segments running, for M4's checkpoints", async () => {
-      const { clock, db, ledger, status, hold, journal } = await setup();
-      const long: DeferArms = {
-        committed: async () => "continues",
-        aborted: async () => undefined,
-        timeout: async () => undefined,
+    it("runs an arm of several segments, and resumes it after a crash from its checkpoint", async () => {
+      const { clock, ledger, status, hold, table, worker, id, s } = await setup(1_000);
+      const trace: string[] = [];
+      // The arm calls a durable helper: a suspension point, so three segments in all.
+      const long: SegmentTable<never> = {
+        ...table,
+        "p2p_0$committed": {
+          hash: "h",
+          segments: [
+            async (_rt: Runtime<never>, ...inputs: never[]): Promise<Step> => {
+              trace.push("arm s0");
+              const [h, , , receipt] = inputs as unknown[];
+              return { tag: "call", next: 1, live: [h, receipt], fn: "helper", args: [] };
+            },
+            async (rt: Runtime<never>, ...inputs: never[]): Promise<Step> => {
+              trace.push("arm s1");
+              const [h, receipt, v] = inputs as unknown[];
+              expect(v).toBe(42n);
+              await rt.ledger.post(h as Hold, receipt as Receipt);
+              return done;
+            },
+          ],
+        },
+        helper: {
+          hash: "h",
+          segments: [
+            async (): Promise<Step> => {
+              trace.push("helper s0");
+              return { tag: "done", value: 42n };
+            },
+          ],
+        },
       };
-      const w = new DeferScheduler({ db, ledger, status, arms: { p2p_0: long }, clock, journal, workerId: "w" });
+      // Worker a commits the arm's first segment, then dies.
+      const dying = dyingAfter(s.store, 1);
+      const a = worker("a", long, dying);
       clock.advance(30_000);
       status.answers.push({ tag: "Committed", value: issueReceipt(hold.id, "ref", xaf(300n)) });
-      expect(await w.runDue()).toMatchObject({ running: 1 });
+      await expect(a.runDue()).rejects.toThrow("crash after segment 1");
+      expect(await a.row(id)).toMatchObject({ state: "running", arm: "committed", segmentIndex: 1 });
+      // Not before its lease lapses; then another worker resumes it, never from the start.
+      const b = worker("b", long);
+      expect(await b.runDue()).toMatchObject({ done: 0, running: 0 });
+      clock.advance(1_001);
+      const asked = status.asked;
+      expect(await b.runDue()).toMatchObject({ done: 1 });
+      expect(status.asked).toBe(asked);
+      expect(trace).toEqual(["arm s0", "helper s0", "arm s1"]);
+      expect(await b.row(id)).toMatchObject({ state: "done", arm: "committed", segmentIndex: 3 });
+      expect(await ledger.state(hold)).toBe("Posted");
       clock.advance(60_000);
-      expect(await w.lease()).toHaveLength(0);
+      expect(await b.runDue()).toMatchObject({ done: 0, running: 0, rescheduled: 0 });
+    });
+
+    it("falls back when a running arm's code changed: escalates, journals both hashes, ends interrupted", async () => {
+      const { clock, ledger, status, hold, table, worker, id, s } = await setup(1_000);
+      const two = (hash: string): SegmentTable<never> => ({
+        ...table,
+        "p2p_0$committed": {
+          hash,
+          segments: [
+            async (): Promise<Step> => ({ tag: "call", next: 1, live: [], fn: "helper", args: [] }),
+            async (): Promise<Step> => done,
+          ],
+        },
+        helper: { hash, segments: [async () => ({ tag: "done", value: 1n }) as Step] },
+      });
+      const dying = dyingAfter(s.store, 1);
+      const a = worker("a", two("old"), dying);
+      clock.advance(30_000);
+      status.answers.push({ tag: "Committed", value: issueReceipt(hold.id, "ref", xaf(300n)) });
+      await expect(a.runDue()).rejects.toThrow("crash");
+      clock.advance(1_001);
+      const b = worker("b", two("new"));
+      expect(await b.runDue()).toMatchObject({ interrupted: 1 });
+      expect(await b.row(id)).toMatchObject({ state: "done", interrupted: true });
+      expect(await ledger.state(hold)).toBe("Escalated");
+      const entry = (await s.entries()).find((e) => e.kind === "defer_interrupted");
+      expect(entry?.payload).toMatchObject({ defer: id, recordedHash: "old", currentHash: "new" });
+      clock.advance(60_000);
+      expect(await b.runDue()).toMatchObject({ done: 0, running: 0, interrupted: 0 });
     });
 
     it("clamps until to the request's retention, and journals the clamp", async () => {
-      const { ledger, journal, worker, alice } = await setup();
+      const { ledger, worker, alice, s } = await setup();
       const r = await ledger.reserve(alice, xaf(10n), { expiresAt: 100_000 });
       if (r.tag !== "Ok") throw new Error("no hold");
       const w = worker("w");
-      const id = await ledger.withTransaction(async (tx) => {
+      const before = (await s.entries()).length;
+      const id = await ledger.transaction(async (tx) => {
         await tx.markPending(r.value, { binding: "mtn", key: "k2", requestHash: "h" });
         return w.schedule(tx, {
           deferId: "p2p_0",
@@ -226,9 +352,8 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
         });
       });
       expect((await w.row(id)).untilAt).toBe(52_000);
-      const entries = await journal.entries();
+      const entries = (await s.entries()).slice(before);
       expect(entries.map((e) => e.kind)).toEqual(["until_clamped"]);
-      expect(Journal.verify(entries)).toBeUndefined();
     });
 
     it("refuses a defer it has no arms for", async () => {
@@ -238,11 +363,15 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
       ).rejects.toThrow("no arms for defer nope");
     });
 
-    it("lists escalations for humans", async () => {
-      const { clock, db, a, ledger } = await setup();
+    it("lists escalations for humans (Postgres)", async (t) => {
+      const { clock, s, a, ledger } = await setup();
+      if (s.db === undefined) {
+        t.skip();
+        return;
+      }
       clock.advance(600_000);
       await a.runDue();
-      const queue = new EscalationQueue(db);
+      const queue = new EscalationQueue(s.db);
       const open = await queue.list("open");
       expect(open).toHaveLength(1);
       expect(open[0]).toMatchObject({ kind: "hold", status: "open", payload: { evidence: "none" } });
@@ -251,9 +380,14 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
       expect((await queue.list()).map((e) => e.kind)).toEqual(["hold", "suspense"]);
     });
 
-    it("applies each migration once", async () => {
-      const { db, clock } = await setup();
-      expect(await migrate(db, clock)).toEqual([]);
+    it("applies each migration once (Postgres)", async (t) => {
+      const { s, clock } = await setup();
+      if (s.db === undefined) {
+        t.skip();
+        return;
+      }
+      expect(await migrate(s.db, clock)).toEqual([]);
     });
   });
 }
+

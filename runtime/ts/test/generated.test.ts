@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { p2p, defers } from "../../../tests/codegen/ts/out/examples/p2p.js";
+import { p2p, segments } from "../../../tests/codegen/ts/out/examples/p2p.js";
 import type { Rails } from "../../../tests/codegen/ts/out/examples/p2p.js";
 import {
   Amount,
@@ -84,9 +84,8 @@ describe("generated p2p", () => {
       everyMs: 30_000,
       until: hold.expiry,
     });
-    // The scheduler would run an arm with the captured hold, in a transaction.
-    const arms = defers(rt)["p2p::p2p$d0"]!;
-    await arms.committed(ledger, d.records[0]!.captured, issueReceipt(hold.id, "late", hold.amount));
+    // The scheduler would run the arm, a durable function of the segments table (ADR-0044).
+    await rt.run(segments, "p2p::p2p$d0$committed", [...d.records[0]!.captured, issueReceipt(hold.id, "late", hold.amount)]);
     expect(await ledger.state(hold)).toBe("Posted");
   });
 

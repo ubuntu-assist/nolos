@@ -15,10 +15,10 @@ use crate::emit::{fn_ident, json, FnGen};
 
 type R<T> = Result<T, String>;
 
-/// Whether `f` is compiled as segments: a durable flow or fn (arms stay whole until the Durable
-/// segmented flows item).
+/// Whether `f` is compiled as segments: a durable flow, fn or `defer` arm (ADR-0043, ADR-0044
+/// decision 2).
 pub(crate) fn segmented(f: &Function) -> bool {
-    f.durable && matches!(f.kind, FnKind::Flow | FnKind::Fn)
+    f.durable && matches!(f.kind, FnKind::Flow | FnKind::Fn | FnKind::Arm)
 }
 
 /// A suspension point, in block `block`.

@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { vi } from "vitest";
 
-import { migrate, pgliteDb, PostgresDurable, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
+import { migrate, pgliteDb, PostgresDeferStore, PostgresDurable, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
 import type { Db } from "../src/postgres/index.js";
 import type { ManualClock } from "../src/index.js";
 import { durableSuite } from "./durable.js";
@@ -15,7 +15,8 @@ function over(db: Db, clock: ManualClock) {
   const ledger = new PostgresLedger(db, clock);
   const journal = new PostgresJournal(db, clock);
   const durable = new PostgresDurable(db, ledger, journal);
-  return { ledger, durable, journal, db, kinds: async () => (await journal.entries()).map((e) => e.kind) };
+  const defers = new PostgresDeferStore(db, ledger, journal);
+  return { ledger, durable, journal, defers, kinds: async () => (await journal.entries()).map((e) => e.kind) };
 }
 
 // Two processes over one PGlite database (ADR-0043).

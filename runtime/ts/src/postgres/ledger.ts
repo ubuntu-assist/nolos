@@ -433,6 +433,17 @@ export class PostgresLedger implements Ledger {
     });
   }
 
+  async openEscalation(holdId: string): Promise<string | undefined> {
+    return this.run(async (_, sql) => {
+      const [e] = await sql.query<{ id: string }>(
+        `SELECT id FROM escalations WHERE ref_id = $1 AND status = 'open' AND kind IN ('hold', 'collection')
+         ORDER BY created_at DESC, length(id) DESC, id DESC LIMIT 1`,
+        [holdId],
+      );
+      return e?.id;
+    });
+  }
+
   async collectionDeposit(holdId: string): Promise<{ expected: Amount; deposited: Amount } | undefined> {
     return this.run(async (_, sql) => {
       const [r] = await sql.query<{ kind: string; currency: string; scale: number; amount: string; deposited: string }>(

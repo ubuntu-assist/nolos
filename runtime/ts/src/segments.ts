@@ -25,6 +25,7 @@ import {
   EscalatedHold,
   InvocationMismatch,
   InvocationResult,
+  LeaseLost,
 } from "./invocations.js";
 import { canonicalize, JsonValue } from "./jcs.js";
 import { journalValue } from "./journal-value.js";
@@ -96,9 +97,12 @@ export interface Dispatch<Rails> {
   readonly pollMs: number;
 }
 
-/** An invocation being run here. */
+/** A run here: an invocation, or a defer row's arm (ADR-0044 decision 2). */
 interface Run {
+  /** The invocation id, or the defer row id. */
   readonly id: string;
+  /** Where the run is recorded. */
+  readonly store: DurableStore;
   readonly flow: string;
   readonly argsHash: string;
   /** Segments committed so far. */
@@ -313,7 +317,7 @@ export class Dispatcher<Rails> {
               full = { ...req, sentAt, retentionMs: client.finality.idempotencyRetentionMs };
             }
           }
-          const deferId = await this.d.defers.schedule(l, full);
+          const deferId = await this.d.defers.schedule(l, full, journal);
           if (run !== undefined && w !== undefined) {
             await w.release(run.id, req.captured.filter(isHeld).map((h) => h.id));
           }
@@ -356,8 +360,8 @@ export class Dispatcher<Rails> {
     };
     const outbox: OutboxEntry[] = [];
     let step: Step;
-    if (this.d.store !== undefined && run !== undefined) {
-      step = await this.d.store.segment((tx, w, journal) => body(tx, w, journal, outbox));
+    if (run !== undefined) {
+      step = await run.store.segment((tx, w, journal) => body(tx, w, journal, outbox));
     } else {
       // No invocation: still one transaction, and its journal entries only if it commits.
       const emitted: [string, JsonValue][] = [];
@@ -383,9 +387,10 @@ export class Dispatcher<Rails> {
   /** Sends the outbox entries of committed segments, once each (ADR-0043 decision 4). */
   private async flush(run: Run | undefined, entries: readonly OutboxEntry[]): Promise<void> {
     for (const e of entries) {
-      if (run !== undefined && this.d.store !== undefined) {
-        await this.d.rt.notify.sms(e.to as never, e.text, `${run.id}:${e.n}:${e.i}`);
-        await this.d.store.markSent(run.id, e.n, e.i);
+      if (run !== undefined) {
+        // ADR-0044 decision 4: `inv:<id>:<n>:<i>` or `defer:<row>:<n>:<i>`, one owner each.
+        await this.d.rt.notify.sms(e.to as never, e.text, `${run.store.owner}:${run.id}:${e.n}:${e.i}`);
+        await run.store.markSent(run.id, e.n, e.i);
       } else {
         await this.d.rt.notify.sms(e.to as never, e.text);
       }
@@ -476,7 +481,7 @@ export class Dispatcher<Rails> {
     for (;;) {
       const row = await store.load(id);
       if (row === undefined) {
-        const run: Run = { id, flow: name, argsHash, count: 0, begin: true };
+        const run: Run = { id, store, flow: name, argsHash, count: 0, begin: true };
         try {
           const value = await this.drive(run, [{ fn: name, next: 0, live: [] }], args);
           return { tag: "Done", value };
@@ -493,7 +498,7 @@ export class Dispatcher<Rails> {
       if (row.state !== "running") {
         invariant(row.result !== undefined, "a finished invocation has a result");
         // A crash after the last commit can leave its notifications unsent: they go now.
-        await this.flush({ id, flow: name, argsHash, count: 0, begin: false }, await store.unsent(id));
+        await this.flush({ id, store, flow: name, argsHash, count: 0, begin: false }, await store.unsent(id));
         return decodeValue(JSON.parse(row.result) as JsonValue) as InvocationResult;
       }
       if ((row.leaseUntil ?? 0) > this.d.now()) {
@@ -503,24 +508,54 @@ export class Dispatcher<Rails> {
       if (!(await store.takeOver(id, this.d.owner, this.d.now(), this.d.now() + this.d.leaseMs))) {
         continue;
       }
-      return this.resume(name, id, argsHash);
+      return this.resume(store, name, id, argsHash);
     }
   }
 
-  /** Continues an invocation from its last checkpoint, this owner holding its lease. */
-  private async resume(name: string, id: string, argsHash: string): Promise<InvocationResult> {
-    const store = this.d.store as DurableStore;
+  /**
+   * Runs arm `name` of defer row `rowId` from its first segment, over the row's `store`
+   * (ADR-0044 decision 2). `"lost"` if the row's lease was taken over.
+   */
+  async arm(store: DurableStore, rowId: string, name: string, inputs: readonly unknown[]): Promise<ArmEnd> {
+    this.fn(name);
+    const run: Run = { id: rowId, store, flow: name, argsHash: "", count: 0, begin: true };
+    try {
+      await this.drive(run, [{ fn: name, next: 0, live: [] }], inputs);
+      return "done";
+    } catch (e) {
+      if (e instanceof LeaseLost) {
+        return "lost";
+      }
+      throw e;
+    }
+  }
+
+  /** Resumes the running arm `name` of defer row `rowId` from its last checkpoint. */
+  async resumeArm(store: DurableStore, rowId: string, name: string): Promise<ArmEnd> {
+    try {
+      const r = await this.resume(store, name, rowId, "");
+      return r.tag === "Interrupted" ? "interrupted" : "done";
+    } catch (e) {
+      if (e instanceof LeaseLost) {
+        return "lost";
+      }
+      throw e;
+    }
+  }
+
+  /** Continues a run from its last checkpoint, this owner holding its lease. */
+  private async resume(store: DurableStore, name: string, id: string, argsHash: string): Promise<InvocationResult> {
     const row = await store.load(id);
     const cp = row?.checkpoint;
     invariant(row !== undefined && cp !== undefined, `invocation ${id} is running with no checkpoint`);
     // Decision 5: other code than the one that wrote the checkpoint cannot resume it.
     const stale = [{ fn: name, hash: row.irHash }, ...cp.frames].find((f) => this.d.table[f.fn]?.hash !== f.hash);
     if (stale !== undefined) {
-      return this.interrupt(name, id, stale.fn, stale.hash, this.d.table[stale.fn]?.hash ?? "none");
+      return this.interrupt(store, name, id, stale.fn, stale.hash, this.d.table[stale.fn]?.hash ?? "none");
     }
     // Outbox entries a crash left unsent go first.
     const unsent = await store.unsent(id);
-    await this.flush({ id, flow: name, argsHash, count: cp.count, begin: false }, unsent);
+    await this.flush({ id, store, flow: name, argsHash, count: cp.count, begin: false }, unsent);
     const stack: Frame[] = cp.frames.map((f) => ({ fn: f.fn, next: f.next, live: decodeValue(f.live) as unknown[] }));
     const pending = decodeValue(cp.step) as
       | { tag: "rail"; binding: string; op: string; key: string; hold: Hold | Collection; duplicate?: boolean }
@@ -556,14 +591,21 @@ export class Dispatcher<Rails> {
         inputs = [...top.live, pending.value];
         break;
     }
-    const run: Run = { id, flow: name, argsHash, count: cp.count, begin: false };
+    const run: Run = { id, store, flow: name, argsHash, count: cp.count, begin: false };
     const value = await this.drive(run, stack, inputs, pending.tag === "rail" || pending.tag === "status" ? delivered(pending) : undefined);
     return { tag: "Done", value };
   }
 
   /** Decision 5: escalate what the run left, journal both hashes, record `Interrupted`. */
-  private async interrupt(name: string, id: string, fn: string, recorded: string, current: string): Promise<InvocationResult> {
-    const store = this.d.store as DurableStore;
+  private async interrupt(
+    store: DurableStore,
+    name: string,
+    id: string,
+    fn: string,
+    recorded: string,
+    current: string,
+  ): Promise<InvocationResult> {
+    const arm = store.owner === "defer";
     const escalated: EscalatedHold[] = [];
     for (const hold of await store.holds(id)) {
       const state = await this.d.ledger.state(hold);
@@ -571,8 +613,8 @@ export class Dispatcher<Rails> {
         continue;
       }
       const e = await this.d.ledger.escalate(hold, undefined, {
-        reason: "interrupted_invocation",
-        invocationId: id,
+        reason: arm ? "interrupted_arm" : "interrupted_invocation",
+        ...(arm ? { defer: id } : { invocationId: id }),
         flow: name,
         holdId: hold.id,
         state,
@@ -580,18 +622,30 @@ export class Dispatcher<Rails> {
       escalated.push({ holdId: hold.id, state, escalation: e.id });
     }
     const result: InvocationResult = { tag: "Interrupted", invocationId: id, escalated };
-    this.d.journal.emit(
-      "invocation_interrupted",
-      journalValue({ invocationId: id, flow: name, fn, recordedHash: recorded, currentHash: current, escalated }) as JsonValue,
+    await this.d.journal.emit(
+      arm ? "defer_interrupted" : "invocation_interrupted",
+      journalValue({
+        ...(arm ? { defer: id, arm: name } : { invocationId: id, flow: name }),
+        fn,
+        recordedHash: recorded,
+        currentHash: current,
+        escalated,
+      }) as JsonValue,
     );
     if (await store.abandon(id, this.d.owner, canonicalValue(result), this.d.now())) {
       return result;
+    }
+    if (arm) {
+      throw new LeaseLost(id);
     }
     const row = await store.load(id);
     invariant(row?.result !== undefined, "an abandoned invocation has a result");
     return decodeValue(JSON.parse(row.result) as JsonValue) as InvocationResult;
   }
 }
+
+/** How an arm's run ended here. */
+export type ArmEnd = "done" | "interrupted" | "lost";
 
 /** Segment 0 found the invocation already recorded: another process started it first. */
 class Exists extends Error {}

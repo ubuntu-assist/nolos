@@ -24,6 +24,7 @@ interface FlowRow {
 
 /** The `DurableStore` of a Postgres database. */
 export class PostgresDurable implements DurableStore {
+  readonly owner = "inv" as const;
   constructor(
     private readonly db: Db,
     private readonly ledger: PostgresLedger,

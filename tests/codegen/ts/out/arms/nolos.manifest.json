@@ -1,0 +1,10 @@
+{
+  "nolos": "0.0.0",
+  "crashSafe": true,
+  "modules": [
+    { "module": "arms", "file": "arms.ts", "source": "tests/codegen/ts/arms.nolos", "irHash": "1a3692c29b11eaf4adb4c707e998f949e614bba73494b2009e2ec86dc60ee137" }
+  ],
+  "rails": [
+    { "adapter": "Mojaloop_FSPIOP_v1_1", "file": "rails/mojaloop_fspiop_v1_1.ts", "source": "rails/mojaloop_fspiop_v1_1.rail.nolos" }
+  ]
+}

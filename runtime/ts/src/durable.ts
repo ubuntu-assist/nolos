@@ -73,6 +73,8 @@ export interface SegmentWriter {
 
 /** A store of durable runs. */
 export interface DurableStore {
+  /** Whose runs: invocations, or one defer row's arm (ADR-0044 decision 4's id prefix). */
+  readonly owner: "inv" | "defer";
   /** Runs `fn` as one segment: its ledger work, journal entries and writes commit together. */
   segment<T>(fn: (tx: Ledger, w: SegmentWriter, journal: JournalSink) => Promise<T>): Promise<T>;
   /** The invocation, if any. */
@@ -110,6 +112,7 @@ interface Row {
  * a segment that throws leaves nothing behind.
  */
 export class InMemoryDurable implements DurableStore {
+  readonly owner = "inv" as const;
   private readonly rows = new Map<string, Row>();
 
   constructor(

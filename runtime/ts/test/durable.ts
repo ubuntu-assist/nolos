@@ -37,13 +37,13 @@ import type {
   JournalSink,
   Runtime,
   SegmentTable,
-  DeferArms,
+  DeferStore,
   Step,
   WalletRef,
 } from "../src/index.js";
 import { issueAbort, issueHoldProbe, issueQuote, issueReceipt } from "../src/internal.js";
-import { DeferScheduler, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
-import type { Db, StatusSource } from "../src/postgres/index.js";
+import { DeferScheduler } from "../src/index.js";
+import type { StatusSource } from "../src/index.js";
 import type { TestLedger } from "./conformance.js";
 
 /** One storage that two processes share: a ledger, the durable store and the journal. */
@@ -51,8 +51,8 @@ export interface Storage {
   readonly ledger: TestLedger;
   readonly durable: DurableStore;
   readonly journal: JournalSink;
-  /** The database, for storages that can run the real `DeferScheduler`. */
-  readonly db?: Db;
+  /** This process's view of the storage's defer rows (ADR-0044 decision 3). */
+  readonly defers: DeferStore;
   /** The journal's entry kinds, in order. */
   kinds(): Promise<string[]>;
 }
@@ -434,16 +434,10 @@ export function durableSuite(name: string, make: MakeStorage): void {
       expect(sw.posts).toEqual([]);
     });
 
-    it("hands a defer committed before a crash to the real scheduler, which runs its arm once", async (t) => {
+    it("hands a defer committed before a crash to the real scheduler, which runs its arm once", async () => {
       const { clock, a, again, ex, args, sw } = await p2pRun();
-      if (a.db === undefined) {
-        t.skip();
-        return;
-      }
-      const db = a.db;
       // The request is lost: the run schedules its defer, then crashes after its last commit.
       sw.drop = 1;
-      const arms: Record<string, DeferArms> = {};
       let asked = 0;
       const status: StatusSource = {
         async status(probe) {
@@ -453,11 +447,17 @@ export function durableSuite(name: string, make: MakeStorage): void {
           return { tag: "Committed", value: issueReceipt(probe.holdId ?? "", "late", Amount.of(BigInt(m.minor), m.currency, m.scale)) };
         },
       };
-      const journal = new PostgresJournal(db, clock);
-      const worker = new DeferScheduler({ db, ledger: a.ledger as PostgresLedger, status, arms, clock, journal, workerId: "w" });
+      let wrt: Runtime<never> | undefined;
+      const worker = new DeferScheduler<never>({
+        store: a.defers,
+        segments: ex.table,
+        runtime: () => wrt as Runtime<never>,
+        status,
+        workerId: "w",
+      });
+      wrt = process(a, clock, ex, sw, worker, [], {}, "w");
       const first: Storage = { ...a, durable: crashing(a.durable, ex.steps.length, []) };
       const rt = process(first, clock, ex, sw, worker, [], {}, "a");
-      Object.assign(arms, p2pMod.defers(rt as never));
       await expect(rt.invoke(ex.flow, args, { invocationId: "df" })).rejects.toThrow(Crash);
       clock.advance(LEASE + 1);
       const retry = await process(again(), clock, ex, sw, worker, [], {}, "b").invoke(ex.flow, args, { invocationId: "df" });

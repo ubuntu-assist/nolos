@@ -95,6 +95,8 @@ export interface Ledger {
    * leaves the hold to the program.
    */
   exception(holdId: string, cause: string, context?: JsonValue): Promise<Escalation | undefined>;
+  /** The open escalation of hold `holdId`, if it is escalated (ADR-0040's refusal names it). */
+  openEscalation(holdId: string): Promise<string | undefined>;
   /** For a collection: what it expects and what deposits it has recorded; else `undefined`. */
   collectionDeposit(holdId: string): Promise<{ readonly expected: Amount; readonly deposited: Amount } | undefined>;
   /** A `Reserved` hold that was never sent, past its expiry, goes back to where it came from. */
