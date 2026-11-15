@@ -14,7 +14,8 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
   time plus retention. A4 is evidence only: a final "not found" is journaled `never_received`
   and stays `Unknown`. Migration `0006_arms.sql`. `crash_after(n)` is a fault of the test
   harness; arm crash tests on memory, PGlite and Postgres. An opt-in `not_found_aborts` was not
-  approved and is a post-pilot candidate.
+  approved and is a post-pilot candidate. Ticked with ce32efe and d0eee28 fully green, fuzz
+  included.
 - M4, Atomic segments (ADR-0043): generated durable flows and fns are one function per segment
   plus the runtime's dispatcher. Each segment is one ledger transaction: the invocation is
   recorded in the first; each writes its checkpoint (frames, live values by amount or id, the

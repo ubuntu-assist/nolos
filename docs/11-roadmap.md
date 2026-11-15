@@ -130,7 +130,7 @@ sensible diagnostics and a full module.
       (ADR-0024); evidence naming `(key, hold)` under the finality rule, "never sent" and
       "internal origin" evidence, partial delivery, per-record release to policy
       destinations, one resolution per deposit or statement line (ADR-0025)
-- [ ] Durable segmented flows and defer arms (flows' resume is Atomic segments', ADR-0043;
+- [x] Durable segmented flows and defer arms (flows' resume is Atomic segments', ADR-0043;
       ADR-0044): multi-segment defer arms through the dispatcher, scheduler stores in memory and
       on Postgres, an outbox for arms; key binding (`DuplicateKey`); `crash_after(n)`
       equivalence tests in the TS harness (ADR-0024); resume without resend, A4 as evidence only
