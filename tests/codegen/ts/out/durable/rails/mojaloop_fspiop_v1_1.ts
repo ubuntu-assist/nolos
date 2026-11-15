@@ -8,6 +8,8 @@ export const spec: RailSpec = {
   adapter: "Mojaloop_FSPIOP_v1_1",
   idempotency: "replay",
   timeoutMs: 2000,
+  notFoundFinalAfterMs: 30000,
+  idempotencyRetentionMs: 2592000000,
   ops: {
     transfer: {
       custody: "outbound",
@@ -49,6 +51,7 @@ export interface Mojaloop_FSPIOP_v1_1 extends RailClient {
 export function connect(binding: string, options: HttpRailOptions): Mojaloop_FSPIOP_v1_1 {
   const rail = new HttpRail(binding, spec, options);
   return {
+    finality: { notFoundFinalAfterMs: spec.notFoundFinalAfterMs, idempotencyRetentionMs: spec.idempotencyRetentionMs },
     status: (probe) => rail.status(probe),
     transfer: (hold, payee, key) => rail.call("transfer", [hold, payee, key]),
   };

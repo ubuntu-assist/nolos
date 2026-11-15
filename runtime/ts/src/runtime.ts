@@ -20,6 +20,14 @@ import { Msisdn } from "./values.js";
 export interface RailClient {
   /** Asks the binding again about a request (`p.status()`). */
   status(probe: HoldProbe | Probe<unknown>): Promise<Outcome<unknown, unknown, unknown>>;
+  /** The adapter's finality and retention (ADR-0025, ADR-0044), when it declares them. */
+  readonly finality?: RailFinality;
+}
+
+/** An adapter's `not_found_final_after` and `idempotency_retention`, in milliseconds. */
+export interface RailFinality {
+  readonly notFoundFinalAfterMs: number;
+  readonly idempotencyRetentionMs: number;
 }
 
 /** What a scheduled defer asks its binding about. */
@@ -45,6 +53,10 @@ export interface Defers {
       readonly captured: readonly unknown[];
       readonly everyMs: number;
       readonly until: number;
+      /** The hold's write-ahead (checkpoint) time, for a hold-bound probe (ADR-0044). */
+      readonly sentAt?: number;
+      /** The adapter's `idempotency_retention`: `until` is clamped to `sentAt` plus it. */
+      readonly retentionMs?: number;
     },
   ): Promise<string>;
 }

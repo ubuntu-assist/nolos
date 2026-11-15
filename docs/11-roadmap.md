@@ -161,6 +161,12 @@ Run the USSD P2P + merchant-payment pilot (Cameroon, XAF) behind a feature flag.
 reconciliation exceptions per 10k transactions vs the legacy implementation. **Go/no-go**:
 if Nolos does not reduce incidents, fall back to a TS linter + SDK (see ADR-0001).
 
+Post-pilot candidates (decided only on pilot data, no ADR until then):
+
+- [ ] Opt-in `not_found_aborts`, only if pilot data shows never-sent escalations are frequent.
+      Until then a lookup's "not found" stays `Unknown` to programs, always (ADR-0025 H1,
+      ADR-0044 decision 8)
+
 ## M6 — Kotlin backend (≈4 weeks)
 
 - [ ] `nolos-codegen-kotlin`, `runtime/kotlin`, conformance suite parity

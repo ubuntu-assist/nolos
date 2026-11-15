@@ -164,6 +164,16 @@ pub fn client(b: &Builtin, version: &str) -> File {
     if let Some(t) = a.timeout_ms {
         let _ = writeln!(out, "  timeoutMs: {t},");
     }
+    let _ = writeln!(
+        out,
+        "  notFoundFinalAfterMs: {},",
+        a.not_found_final_after_ms
+    );
+    let _ = writeln!(
+        out,
+        "  idempotencyRetentionMs: {},",
+        a.idempotency_retention_ms
+    );
     if let Some(h) = &a.key_header {
         let _ = writeln!(out, "  keyHeader: {},", json(h));
     }
@@ -195,7 +205,7 @@ pub fn client(b: &Builtin, version: &str) -> File {
     out.push_str("}\n\n");
     let _ = writeln!(
         out,
-        "/** Connects binding `binding`, e.g. `p2p::Switch`, to the rail at `options.baseUrl`. */\nexport function connect(binding: string, options: HttpRailOptions): {iface} {{\n  const rail = new HttpRail(binding, spec, options);\n  return {{\n    status: (probe) => rail.status(probe),"
+        "/** Connects binding `binding`, e.g. `p2p::Switch`, to the rail at `options.baseUrl`. */\nexport function connect(binding: string, options: HttpRailOptions): {iface} {{\n  const rail = new HttpRail(binding, spec, options);\n  return {{\n    finality: {{ notFoundFinalAfterMs: spec.notFoundFinalAfterMs, idempotencyRetentionMs: spec.idempotencyRetentionMs }},\n    status: (probe) => rail.status(probe),"
     );
     for o in &a.ops {
         let order = call_order(o);

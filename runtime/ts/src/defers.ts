@@ -12,6 +12,8 @@ export interface DeferRecord {
   readonly captured: readonly unknown[];
   readonly everyMs: number;
   readonly until: number;
+  readonly sentAt?: number;
+  readonly retentionMs?: number;
   nextRunAt: number;
   state: "scheduled" | "done";
 }
@@ -27,7 +29,7 @@ export class InMemoryDefers implements Defers {
 
   async schedule(
     ledger: Ledger,
-    req: { deferId: string; probe: StoredProbe; captured: readonly unknown[]; everyMs: number; until: number },
+    req: { deferId: string; probe: StoredProbe; captured: readonly unknown[]; everyMs: number; until: number; sentAt?: number; retentionMs?: number },
   ): Promise<string> {
     invariant(Number.isSafeInteger(req.everyMs) && req.everyMs > 0, "`every` is a positive duration");
     const id = `d${this.records.length + 1}`;

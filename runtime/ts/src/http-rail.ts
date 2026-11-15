@@ -59,6 +59,9 @@ export interface RailSpec {
   readonly adapter: string;
   readonly idempotency: "replay" | "reject";
   readonly timeoutMs?: number;
+  /** `not_found_final_after` (A4) and `idempotency_retention`, in ms (ADR-0044 decision 7). */
+  readonly notFoundFinalAfterMs: number;
+  readonly idempotencyRetentionMs: number;
   readonly keyHeader?: string;
   readonly ops: Readonly<Record<string, OpSpec>>;
 }

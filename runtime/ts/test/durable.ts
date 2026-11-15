@@ -61,6 +61,8 @@ export interface Storage {
 export type MakeStorage = (clock: ManualClock) => Promise<{ readonly a: Storage; readonly again: () => Storage }>;
 
 const LEASE = 10_000;
+/** The fake switch's finality and retention (ADR-0044 decision 7). */
+const FINALITY = { notFoundFinalAfterMs: 30_000, idempotencyRetentionMs: 86_400_000 };
 const xaf = (n: bigint) => Amount.of(n, "XAF");
 const usd = (n: bigint) => Amount.of(n, "USD");
 
@@ -110,7 +112,7 @@ class Switch {
   rails(bindings: Record<string, string[]>): Record<string, Record<string, unknown>> {
     const out: Record<string, Record<string, unknown>> = {};
     for (const [binding, ops] of Object.entries(bindings)) {
-      const client: Record<string, unknown> = { status: (p: HoldProbe) => this.lookup(p) };
+      const client: Record<string, unknown> = { status: (p: HoldProbe) => this.lookup(p), finality: FINALITY };
       for (const op of ops) {
         client[op] = (...a: unknown[]) => this.request(binding, a[0] as Hold | Collection, a.at(-1) as string);
       }
@@ -458,6 +460,17 @@ export function durableSuite(name: string, make: MakeStorage): void {
       const alice = { kind: "wallet" as const, id: "alice" } as WalletRef;
       expect((await a.ledger.balance(alice, "XAF")).toString()).toBe(xaf(7_000n).toString());
       await balanced(a.ledger);
+    });
+
+    it("schedules a defer with the hold's write-ahead time and the adapter's retention", async () => {
+      const { clock, ex, args, sw, defers, rt } = await p2pRun();
+      sw.drop = 1;
+      const at = clock.now();
+      clock.advance(5);
+      await rt.invoke(ex.flow, args, { invocationId: "rt" });
+      expect(defers.records).toHaveLength(1);
+      // The write-ahead happened in segment 0, at `at + 5`: that is the request's send time.
+      expect(defers.records[0]).toMatchObject({ sentAt: at + 5, retentionMs: FINALITY.idempotencyRetentionMs });
     });
 
     it("refuses the same id with other arguments", async () => {

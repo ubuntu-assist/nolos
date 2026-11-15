@@ -382,6 +382,16 @@ export class PostgresLedger implements Ledger {
     });
   }
 
+  async writeAheadAt(binding: string, key: string): Promise<number | undefined> {
+    return this.run(async (_, sql) => {
+      const [r] = await sql.query<{ at: string }>(
+        "SELECT created_at::text AS at FROM idem_keys WHERE binding = $1 AND key = $2",
+        [binding, key],
+      );
+      return r === undefined ? undefined : Number(r.at);
+    });
+  }
+
   post(hold: Hold, receipt: Receipt): Promise<void>;
   post(collection: Collection, receipt: Receipt): Promise<Money>;
   async post(hold: Hold | Collection, receipt: Receipt): Promise<void | Money> {

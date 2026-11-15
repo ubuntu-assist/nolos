@@ -8,6 +8,8 @@ export const spec: RailSpec = {
   adapter: "GsmaMM_v1_2",
   idempotency: "reject",
   timeoutMs: 3000,
+  notFoundFinalAfterMs: 60000,
+  idempotencyRetentionMs: 604800000,
   keyHeader: "X-CorrelationID",
   ops: {
     debit: {
@@ -77,6 +79,7 @@ export interface GsmaMM_v1_2 extends RailClient {
 export function connect(binding: string, options: HttpRailOptions): GsmaMM_v1_2 {
   const rail = new HttpRail(binding, spec, options);
   return {
+    finality: { notFoundFinalAfterMs: spec.notFoundFinalAfterMs, idempotencyRetentionMs: spec.idempotencyRetentionMs },
     status: (probe) => rail.status(probe),
     debit: (c, payer, key) => rail.call("debit", [c, payer, key]),
     credit: (hold, to, key) => rail.call("credit", [hold, to, key]),

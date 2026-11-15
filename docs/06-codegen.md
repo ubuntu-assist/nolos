@@ -66,7 +66,9 @@ Nolos runtime library for that host (`07-runtime.md`).
   the function as `let v!: T`, only those the body reads; a parameter it never reads is `_v`, so
   the output passes `noUnusedLocals` and `noUnusedParameters`. An irreducible graph is an internal compiler error.
 - **Defers.** `defer.schedule` becomes `rt.defers.schedule(rt.ledger, { deferId, probe:
-  storedProbe(p), captured, everyMs, until })`. The module exports `defers(rt)`, the arms the
+  storedProbe(p), captured, everyMs, until })`. For a hold-bound probe the runtime adds the
+  hold's write-ahead time as `sentAt` and the adapter's retention as `retentionMs`, so the
+  scheduler clamps `until` (ADR-0044 decision 7). The module exports `defers(rt)`, the arms the
   scheduler runs (`07` §3), by id. A defer's id is its function and its index in that function
   (`p2p::p2p$d0`), so another module never renumbers it.
 - **Journal.** `journal.emit` becomes `rt.journal.emit(kind, journalValue([...]))`, which

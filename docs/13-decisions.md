@@ -2233,6 +2233,88 @@ checks that both are gone. New code N0608.
   reads only part of its function). The journal records no function values (the `split_by`
   closure): the split is journaled by the holds it makes.
 
+## ADR-0044 — Durable segmented flows: arms as segments, scheduler stores, outbox ids, DuplicateKey, deposits, A4 as evidence
+**Status:** Accepted
+**Context:** M4's **Durable segmented flows** item, as ADR-0043 decision 1 split it, keeps
+multi-segment defer arms, key binding (`DuplicateKey`), "not found" finality (A4), deposits and
+the simulator's `crash_after(n)` equivalence. At its check:
+- arms with rail calls and SMS already compiled, but ran whole inside the scheduler's
+  transaction, with the request inside it, and the scheduler left `running` rows alone, so
+  ADR-0025 H3 (an arm's first segment commits with the row's move to `running`, a resumed arm
+  continues from its last checkpoint) did not hold;
+- an SMS in an arm was sent inside that transaction, so a serialization retry could send it
+  twice;
+- only Postgres had a scheduler, so arms could not be crash-tested in memory;
+- a key bound to another hold, and a collection posted before its deposit, were internal errors
+  rather than the outcomes `07` describes;
+- `not_found_final_after` and `idempotency_retention` never reached the runtime, so A4 was not
+  recorded and `until` was never clamped;
+- there is no simulator yet (`nolos test --simulate` is the next item).
+
+**Decision:**
+1. **`crash_after(n)` is a fault of the TypeScript test harness** for now: the process crashes
+   after its *n*-th effect, counting committed segments and network steps (a request sent, a
+   status asked, a quote asked). The run is then retried by another process, and must end as
+   the run without the crash, up to generated ids. The simulator item reuses the same fault.
+2. **Arms are compiled into segments** and run through the same dispatcher as flows (ADR-0043),
+   over the defer row instead of an invocation. This makes ADR-0025 H3 hold:
+   - an arm's first segment commits in the transaction that re-checks the row's lease version
+     and moves it to `running` with its arm (or to `done`, for an arm of one segment);
+   - each later segment keeps the lease, writes the row's checkpoint (one per row), and the
+     last one moves the row to `done`;
+   - network steps happen after commit, outside any transaction;
+   - the scheduler leases `running` rows whose lease has lapsed, as it leases due `scheduled`
+     ones, and resumes them from their checkpoint, a pending rail step by lookup only, never a
+     resend.
+   - **Migration `0006_arms.sql`:** one checkpoint per defer row, the IR hash on `defers` (set
+     by the arm's first segment), an `interrupted` flag, and `defer_holds` for the holds an arm
+     makes.
+   - **The fallback**, as ADR-0043 decision 5 for flows: a running arm whose recorded IR hash
+     differs from the generated code's is not resumed. Its captured holds, and holds it made,
+     still `Reserved` or `Pending` are escalated, `defer_interrupted` is journaled with both
+     hashes, and the row ends `done`, `interrupted`.
+   - Generated modules no longer export `defers(rt)`. An arm is the durable function
+     `<defer id>$<arm>` of the `segments` table, whose inputs are the captured values, then the
+     outcome's payload (none for `timeout`). The scheduler takes the table and a runtime.
+3. **The `DeferScheduler` is one core over a `DeferStore`**: `InMemoryDeferStore` beside an
+   `InMemoryLedger`, and `PostgresDeferStore`. Both implement the `07` §3 contract, the refusal
+   of an escalated capture (ADR-0040) included; `InMemoryDefers` stays as a recording test
+   double.
+4. **The outbox has exactly one owner per notification**, an invocation or a defer row
+   (`outbox.defer_row`, migration `0006`). Notification ids are `inv:<id>:<n>:<i>` and
+   `defer:<row>:<n>:<i>`, so a host's invocation id can never collide with a defer row's. This
+   replaces the `<invocation>:<n>:<i>` ids of ADR-0043 decision 4; nothing else of it changes.
+5. **`DuplicateKey`.** `markPending` reports a key already bound to another hold instead of
+   failing: the hold becomes `Pending` under that key without binding it, nothing is sent, and
+   the program receives `Aborted(DuplicateKey)`, journaled as `duplicate_key` in the segment's
+   transaction (ADR-0024 decision 1, ADR-0025 H1). The checkpoint records it, so a resume
+   delivers the same abort and never asks the rail, whose answers under that key are about the
+   other hold. N0402 rules out such a reuse on one path, so it arises across invocations.
+6. **Deposits against reports** (ADR-0025 H4). For a collection, the runtime delivers
+   `Committed` only if its recorded deposit equals the expected amount; otherwise the program
+   receives `Unknown` and a reconciliation exception is opened, once per collection and cause,
+   through the new `Ledger.exception(...)` (an `exception` escalation). An abort for a
+   collection that has a deposit, and a timeout with no full deposit, also open one. The check
+   runs in the transaction of the segment (or arm) the outcome is delivered to.
+7. **Finality and retention reach the runtime.** The generated rail spec carries
+   `notFoundFinalAfterMs` and `idempotencyRetentionMs`. When a segment schedules a `defer` on a
+   hold-bound probe, the runtime passes the hold's write-ahead (checkpoint) time as `sentAt`
+   and the adapter's retention, so `until` is clamped and the clamp journaled (`07` §3 step 1).
+8. **A4 is evidence only.** A lookup's "not found" stays `Unknown` to programs, always (ADR-0025
+   H1 unchanged). When a "not found" arrives at or after the key's write-ahead time plus
+   `not_found_final_after`, the runtime records it once on the key (`idem_keys.never_received_at`)
+   and journals `never_received` in the same transaction: the "never sent" evidence a person
+   uses to refund (ADR-0025 decision 8). An opt-in `not_found_aborts` was proposed and **not
+   approved**; it is a post-pilot candidate (`11`), only if pilot data shows never-sent
+   escalations are frequent.
+
+**Guarantees affected:** none weakened. Arms now run once and never resend across crashes; a
+reused key is never sent; a collection is never `Committed` without its deposit.
+
+**Consequences:** `07` §2 (migration `0006`), §3 (steps 4 and 5), its table rows and §4; `06`
+(arms as segments, the rail spec); `10` (the arm crash tests). `tests/codegen/ts/arms.nolos`
+exercises arms with rail calls, SMS and a durable call.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

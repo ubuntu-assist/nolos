@@ -50,7 +50,8 @@ interface State {
   suspense: { currency: string; minor: bigint; escalation: string }[];
   escalations: Escalation[];
   /** `binding|key` → the hold it is bound to (ADR-0024, ADR-0035). */
-  keys: Map<string, string>;
+  /** `binding|key` → the hold it is bound to, and when the write-ahead bound it. */
+  keys: Map<string, { hold: string; at: number; neverReceivedAt?: number }>;
   next: number;
 }
 
@@ -333,10 +334,12 @@ export class InMemoryLedger implements Ledger {
         invariant(r.binding === request.binding, `collection ${hold.id} belongs to ${r.binding}`);
       }
       const bound = `${request.binding}|${request.key}`;
-      const other = this.st.s.keys.get(bound);
+      const other = this.st.s.keys.get(bound)?.hold;
       // M4 turns this into `Aborted(DuplicateKey)` (ADR-0024, ADR-0035).
       invariant(other === undefined || other === hold.id, `key ${request.key} is bound to hold ${other ?? "?"}`);
-      this.st.s.keys.set(bound, hold.id);
+      if (other === undefined) {
+        this.st.s.keys.set(bound, { hold: hold.id, at: this.clock.now() });
+      }
       r.state = "Pending";
       r.binding = request.binding;
       r.key = request.key;
@@ -519,6 +522,11 @@ export class InMemoryLedger implements Ledger {
         this.move(`hold:${hold.id}`, r.source, r.currency, r.minor);
       }
     });
+  }
+
+  async writeAheadAt(binding: string, key: string): Promise<number | undefined> {
+    await this.gate();
+    return this.st.s.keys.get(`${binding}|${key}`)?.at;
   }
 
   async recordDeposit(binding: string, railRef: string, amount: Amount): Promise<DepositResult> {

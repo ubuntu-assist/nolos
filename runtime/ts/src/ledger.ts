@@ -42,6 +42,8 @@ export interface Ledger {
   expect(binding: string, amount: Amount, opts: { expiresAt: number }): Promise<Collection>;
   /** Write-ahead before a rail request: `Reserved` → `Pending` (ADR-0024). */
   markPending(hold: Hold | Collection, request: { binding: string; key: string; requestHash: string }): Promise<void>;
+  /** When `key` was bound on `binding` by a write-ahead, if it was (ADR-0044 decision 7). */
+  writeAheadAt(binding: string, key: string): Promise<number | undefined>;
   /** `Pending` → `Posted`. A hold's funds leave to the rail; a collection yields its recorded deposit. */
   post(hold: Hold, receipt: Receipt): Promise<void>;
   post(collection: Collection, receipt: Receipt): Promise<Money>;

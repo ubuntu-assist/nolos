@@ -30,7 +30,7 @@ import { canonicalize, JsonValue } from "./jcs.js";
 import { journalValue } from "./journal-value.js";
 import { issueHoldProbe } from "./internal.js";
 import { Ledger } from "./ledger.js";
-import type { Defers, JournalSink, Notifier, Runtime } from "./runtime.js";
+import type { Defers, JournalSink, Notifier, RailClient, Runtime } from "./runtime.js";
 
 /** What a segment ends with. */
 export type Step =
@@ -206,7 +206,17 @@ export class Dispatcher<Rails> {
       };
       const defers: Defers = {
         schedule: async (l, req) => {
-          const deferId = await this.d.defers.schedule(l, req);
+          // ADR-0044 decision 7: a hold-bound probe's request was written ahead at a known time,
+          // and the adapter says how long the rail remembers its key: `until` is clamped to that.
+          let full = req;
+          const client = (this.d.rt.rails as Record<string, RailClient | undefined>)[req.probe.binding];
+          if (req.sentAt === undefined && req.probe.holdId !== undefined && client?.finality !== undefined) {
+            const sentAt = await l.writeAheadAt(req.probe.binding, req.probe.key);
+            if (sentAt !== undefined) {
+              full = { ...req, sentAt, retentionMs: client.finality.idempotencyRetentionMs };
+            }
+          }
+          const deferId = await this.d.defers.schedule(l, full);
           if (run !== undefined && w !== undefined) {
             await w.release(run.id, req.captured.filter(isHeld).map((h) => h.id));
           }

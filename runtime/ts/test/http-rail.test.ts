@@ -8,6 +8,8 @@ const spec: RailSpec = {
   adapter: "Test_Rail",
   idempotency: "reject",
   timeoutMs: 50,
+  notFoundFinalAfterMs: 30_000,
+  idempotencyRetentionMs: 86_400_000,
   keyHeader: "X-CorrelationID",
   ops: {
     credit: {

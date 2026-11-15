@@ -44,6 +44,7 @@ export type {
   JournalSink,
   Notifier,
   RailClient,
+  RailFinality,
   Runtime,
   RuntimeOptions,
   StoredProbe,
