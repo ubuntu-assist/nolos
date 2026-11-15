@@ -10,6 +10,9 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
   request is never sent twice: after a timeout, a network error or a 5xx, `HttpRail` asks the
   adapter's own `lookup` once under the same key, under `replay` and `reject` alike, and further
   polling is the program's `defer reconcile`. `01` §7 is corrected accordingly.
+- ADR-0027 (d) amended: the unchecked test prelude (N0006) blocks only the `nolos test
+  --simulate` roadmap item, and its tripwire guards that item alone. The Idempotency (G5) item
+  is ticked.
 - M3 review follow-ups (ADR-0038):
   - `nolos check` and `nolos build` never exit 0 with checks skipped. When an error anywhere
     stops MIR, they print the note N0916, naming the modules with errors, and exit 1.

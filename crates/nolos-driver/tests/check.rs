@@ -291,23 +291,37 @@ fn phase_of(code: &str) -> &'static str {
     }
 }
 
-/// ADR-0027 settled point (d): the test prelude is unchecked until M4, and this test fails as
-/// soon as any M4 item is ticked while it still is.
+/// ADR-0027 settled point (d), as amended on 2026-11-09: while the test prelude is unchecked
+/// (N0006), the `nolos test --simulate` item may not be ticked. Other M4 items may be.
 #[test]
-fn test_prelude_is_checked_once_m4_starts() {
+fn test_prelude_is_checked_before_the_simulator_item() {
     let base = root().join("examples");
     let run = run(&base, &base, &["offline.nolos"]);
     let unchecked = run
         .diagnostics
         .iter()
         .any(|d| d.code.to_string() == "N0006");
-    let m4_started = roadmap_section("M4").contains("- [x]");
+    let roadmap = fs::read_to_string(root().join("docs/11-roadmap.md")).unwrap();
+    // The item itself, a checkbox line, not a line that only mentions it.
+    let item = roadmap
+        .lines()
+        .map(str::trim_start)
+        .find(|l| {
+            (l.starts_with("- [ ]") || l.starts_with("- [x]"))
+                && l.contains("`nolos test --simulate`")
+        })
+        .expect("the roadmap has the `nolos test --simulate` item");
+    let simulator_ticked = item.starts_with("- [x]");
     assert!(
-        !(m4_started && unchecked),
-        "M4 has started, but the test prelude is still not type-checked (N0006): give \
-         `simulate`, `ledger` and the fixtures their types, then remove N0006 (ADR-0027)"
+        !(simulator_ticked && unchecked),
+        "the `nolos test --simulate` item is ticked, but the test prelude is still not \
+         type-checked (N0006): give `simulate`, `ledger` and the fixtures their types, then \
+         remove N0006 (ADR-0027 (d), amended)"
     );
-    assert!(m4_started || unchecked, "N0006 is missing for tests.nolos");
+    assert!(
+        simulator_ticked || unchecked,
+        "N0006 is missing for tests.nolos"
+    );
 }
 
 /// ADR-0026 decision 9 and settled point (g): the pending negative tests become real as soon

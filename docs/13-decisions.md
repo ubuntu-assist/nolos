@@ -1299,6 +1299,10 @@ at all:
   mandatory.
 - **(c)** The new prelude type `Instant` is the type of `.expiry`.
 - **(d)** The test prelude stays unchecked until M4, with the N0006 note and a tripwire.
+  *Amended 2026-11-09:* while N0006 is present (the test prelude is unchecked), the
+  `nolos test --simulate` roadmap item may not be ticked; other M4 items may be. The simulator
+  and `@test` scenarios are what need a type-checked test prelude; compile-time guarantees
+  checked by UI tests and the IR verifier do not. The tripwire guards that item only.
 
 **Guarantees affected:** none weakened. N0303–N0306 enforce the money arithmetic of `01` §3.
 Rejecting every unproven subtraction is conservative.
@@ -2034,8 +2038,8 @@ derived per item to a callee inside a loop.
 twice. None weakened.
 
 **Consequences:** `01` §7, `03` §8, `05` §4 and `08` are updated. The roadmap's Idempotency (G5)
-item is implemented but stays unticked while ADR-0027 (d) holds: no M4 box is ticked while the
-test prelude is unchecked (N0006). Host retries by invocation id remain M3's open runtime item.
+item is ticked once ADR-0027 (d) is amended (2026-11-09) so that N0006 blocks only the
+`nolos test --simulate` item. Host retries by invocation id remain M3's open runtime item.
 
 ## Open questions
 
