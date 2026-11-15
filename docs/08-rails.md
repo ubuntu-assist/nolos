@@ -314,7 +314,11 @@ was removed, ADR-0024).
 
 ## 3. Simulator (`nolos-sim`)
 
-Executes Nolos IR directly with an in-memory ledger and scripted rails.
+Executes Nolos IR directly with an in-memory ledger and scripted rails (ADR-0046). Its core
+follows the TypeScript runtime's contracts (segments, resume by lookup, the outbox, the
+scheduler, `DuplicateKey`, deposits, A4 evidence, the `until` clamp), reads each scripted answer
+back through the adapter's mapping, and runs `crash_after(n)` as the TypeScript harness counts
+it. The rest of the fault vocabulary below is prompt 35's.
 
 Fault vocabulary (CLI `--simulate` and `simulate()` in tests):
 

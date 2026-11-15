@@ -1,0 +1,289 @@
+//! The invariants the simulator checks (ADR-0046 decision 2): `03` §9's conservation, no orphan,
+//! agreement with the rail and crash equivalence, totality (reported by the interpreter as
+//! [`crate::SimError::Totality`]), and the runtime's: no request sent twice for one key, no
+//! segment applied twice, no SMS sent twice.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::ledger::HoldState;
+use crate::rails::Final;
+use crate::value::HoldKind;
+use crate::world::World;
+
+/// A broken invariant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Violation {
+    /// Which: `conservation`, `no orphan`, `agreement`, `crash equivalence`, `totality`,
+    /// `request twice`, `segment twice` or `sms twice`.
+    pub invariant: &'static str,
+    /// What was wrong.
+    pub detail: String,
+}
+
+/// Conservation (`03` §9), per currency: the double entry balances, custody is exactly the live
+/// money the program holds (frames, checkpoints, defer captures), and a hold's account holds its
+/// amount while it is `Reserved`, `Pending` or `Escalated`, and nothing otherwise.
+pub fn conservation(w: &World) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut totals: BTreeMap<&str, i128> = BTreeMap::new();
+    for ((_, currency), b) in w.ledger.balances() {
+        *totals.entry(currency.as_str()).or_default() += b;
+    }
+    for (c, t) in totals.iter().filter(|(_, t)| **t != 0) {
+        out.push(format!("the entries of {c} sum to {t}, not 0"));
+    }
+    let mut live: BTreeMap<String, i128> = BTreeMap::new();
+    for a in w.ledger.live.values() {
+        *live.entry(a.currency.clone()).or_default() += a.minor;
+    }
+    let mut currencies: BTreeSet<String> = live.keys().cloned().collect();
+    for ((account, c), _) in w.ledger.balances() {
+        if account == "custody" {
+            currencies.insert(c.clone());
+        }
+    }
+    for c in currencies {
+        let custody = w.ledger.raw("custody", &c);
+        let held = live.get(&c).copied().unwrap_or(0);
+        if custody != held {
+            out.push(format!(
+                "custody holds {custody} {c}, but the program's live money is {held} {c}"
+            ));
+        }
+    }
+    for (id, r) in &w.ledger.holds {
+        if r.kind != HoldKind::Hold {
+            continue;
+        }
+        let has = w.ledger.raw(&format!("hold:{id}"), &r.amount.currency);
+        let want = if matches!(
+            r.state,
+            HoldState::Reserved | HoldState::Pending | HoldState::Escalated
+        ) {
+            r.amount.minor
+        } else {
+            0
+        };
+        if has != want {
+            out.push(format!("hold {id} ({:?}) holds {has}, not {want}", r.state));
+        }
+    }
+    out
+}
+
+/// Every invariant but crash equivalence, once a scenario is done.
+pub fn after(w: &World) -> Vec<Violation> {
+    let mut out: Vec<Violation> = conservation(w)
+        .into_iter()
+        .map(|detail| Violation {
+            invariant: "conservation",
+            detail,
+        })
+        .collect();
+    let mut v = |invariant: &'static str, detail: String| out.push(Violation { invariant, detail });
+    for (id, r) in &w.ledger.holds {
+        if matches!(r.state, HoldState::Reserved | HoldState::Pending) {
+            v("no orphan", format!("hold {id} is left {:?}", r.state));
+        }
+        let (Some(binding), Some(key)) = (&r.binding, &r.key) else {
+            continue;
+        };
+        let req = w.rails.requests.get(&(binding.clone(), key.clone()));
+        let bound_here = w
+            .ledger
+            .keys
+            .get(&(binding.clone(), key.clone()))
+            .is_some_and(|k| &k.hold == id);
+        match r.state {
+            HoldState::Posted => match req {
+                Some(q) if q.hold == *id && q.fate == Final::Committed(r.amount.minor) => {}
+                other => v(
+                    "agreement",
+                    format!("hold {id} is posted, but its rail has {other:?}"),
+                ),
+            },
+            HoldState::Voided => match req {
+                Some(q) if q.hold == *id && matches!(q.fate, Final::Aborted(_)) => {}
+                // `Aborted(DuplicateKey)`: the key is another hold's, and this one never left.
+                _ if !bound_here => {}
+                other => v(
+                    "agreement",
+                    format!("hold {id} is voided, but its rail has {other:?}"),
+                ),
+            },
+            _ => {}
+        }
+    }
+    let mut posts: BTreeMap<&(String, String), usize> = BTreeMap::new();
+    for p in &w.rails.posts {
+        *posts.entry(p).or_default() += 1;
+    }
+    for ((b, k), n) in posts.into_iter().filter(|(_, n)| *n > 1) {
+        v(
+            "request twice",
+            format!("`{b}` was sent key `{k}` {n} times"),
+        );
+    }
+    let mut seen = BTreeSet::new();
+    for a in &w.applied {
+        if !seen.insert(a) {
+            v(
+                "segment twice",
+                format!("segment {} of {} was applied twice", a.1, a.0.prefix()),
+            );
+        }
+    }
+    let mut sent = BTreeSet::new();
+    for s in &w.sent {
+        if !sent.insert(s) {
+            v("sms twice", format!("`{s}` was sent twice"));
+        }
+    }
+    out
+}
+
+/// What crash equivalence compares: the ledger and journal, with hold and escalation ids
+/// renamed by creation order, the rails' effects, the defer rows and what was sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    balances: Vec<(String, String, i128)>,
+    holds: Vec<(String, String, i128)>,
+    escalations: Vec<(String, Option<String>)>,
+    journal: Vec<(String, String)>,
+    rails: Vec<(String, String, String)>,
+    defers: Vec<String>,
+    sent: Vec<String>,
+}
+
+fn renamer(w: &World) -> BTreeMap<String, String> {
+    let mut names = BTreeMap::new();
+    for (i, id) in w.ledger.order.iter().enumerate() {
+        names.insert(id.clone(), format!("#{i}"));
+    }
+    for (i, e) in w.ledger.escalations.iter().enumerate() {
+        names.insert(e.id.clone(), format!("!{i}"));
+    }
+    names
+}
+
+fn rename(names: &BTreeMap<String, String>, text: &str) -> String {
+    let mut s = text.to_owned();
+    for (from, to) in names {
+        s = s.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+        s = s.replace(&format!("hold:{from}"), &format!("hold:{to}"));
+    }
+    s
+}
+
+/// The snapshot of `w`.
+pub fn snapshot(w: &World) -> Snapshot {
+    let names = renamer(w);
+    let r = |t: &str| rename(&names, t);
+    let mut balances: Vec<_> = w
+        .ledger
+        .balances()
+        .filter(|(_, b)| **b != 0)
+        .map(|((a, c), b)| (r(a), c.clone(), *b))
+        .collect();
+    balances.sort();
+    let holds = w
+        .ledger
+        .order
+        .iter()
+        .filter_map(|id| w.ledger.holds.get(id))
+        .map(|h| {
+            (
+                format!("{:?}", h.kind),
+                format!("{:?}", h.state),
+                h.amount.minor,
+            )
+        })
+        .collect();
+    let escalations = w
+        .ledger
+        .escalations
+        .iter()
+        .map(|e| (e.kind.to_owned(), e.hold.as_ref().map(|h| r(h))))
+        .collect();
+    // A4's `never_received` is evidence of when a lookup happened, not of what the program did:
+    // a retry's later lookup may record it where the run without the crash did not.
+    let journal = w
+        .journal
+        .iter()
+        .filter(|e| e.kind != "never_received")
+        .map(|e| (e.kind.clone(), r(&e.payload)))
+        .collect();
+    let mut rails: Vec<_> = w
+        .rails
+        .requests
+        .iter()
+        .map(|((b, k), q)| (b.clone(), k.clone(), format!("{:?}", q.fate)))
+        .collect();
+    rails.sort();
+    let defers = w
+        .defers
+        .iter()
+        .map(|d| {
+            format!(
+                "{} {:?} {:?} refused={} interrupted={}",
+                d.defer_id, d.state, d.arm, d.refused, d.interrupted
+            )
+        })
+        .collect();
+    let mut sent: Vec<String> = w
+        .sent
+        .iter()
+        .map(|s| s.split_once('|').map_or(s.clone(), |(_, t)| t.to_owned()))
+        .collect();
+    sent.sort();
+    Snapshot {
+        balances,
+        holds,
+        escalations,
+        journal,
+        rails,
+        defers,
+        sent,
+    }
+}
+
+/// Crash equivalence: `got` ends as `want` did, up to renaming; the first difference otherwise.
+pub fn equivalent(got: &World, want: &World) -> Option<Violation> {
+    let (g, w) = (snapshot(got), snapshot(want));
+    let diff = |what: &str, a: &dyn std::fmt::Debug, b: &dyn std::fmt::Debug| Violation {
+        invariant: "crash equivalence",
+        detail: format!("{what}: {a:?} instead of {b:?}"),
+    };
+    if g.balances != w.balances {
+        return Some(diff("balances", &g.balances, &w.balances));
+    }
+    if g.holds != w.holds {
+        return Some(diff("holds", &g.holds, &w.holds));
+    }
+    if g.escalations != w.escalations {
+        return Some(diff("escalations", &g.escalations, &w.escalations));
+    }
+    if g.journal != w.journal {
+        let i = g
+            .journal
+            .iter()
+            .zip(&w.journal)
+            .position(|(a, b)| a != b)
+            .unwrap_or(g.journal.len().min(w.journal.len()));
+        return Some(diff(
+            &format!("journal entry {i}"),
+            &g.journal.get(i),
+            &w.journal.get(i),
+        ));
+    }
+    if g.rails != w.rails {
+        return Some(diff("rail effects", &g.rails, &w.rails));
+    }
+    if g.defers != w.defers {
+        return Some(diff("defer rows", &g.defers, &w.defers));
+    }
+    if g.sent != w.sent {
+        return Some(diff("SMS", &g.sent, &w.sent));
+    }
+    None
+}

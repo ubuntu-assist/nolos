@@ -3,6 +3,15 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M4, nolos-sim core (ADR-0046): an interpreter for verified IR with the TypeScript runtime's
+  contracts (one transaction per segment, resume by lookup, the outbox, the defer scheduler with
+  refusal and the arm fallback, `DuplicateKey`, deposits, A4 evidence, the `until` clamp), a Rust
+  port of `InMemoryLedger`, and scripted rails read through each adapter's mapping. It checks
+  conservation after every committed segment, no orphan, totality, agreement with the rail,
+  crash equivalence and no request, segment or SMS twice. `p2p`, `cash_out`, `merchant_pay`,
+  `remittance`, `payroll` and the `durable`, `arms` and `aggregator` programs run with no faults
+  and with `crash_after(n)` at every effect; one sabotaged case per invariant shows each check
+  can fail. The roadmap's simulator item is split: the full fault vocabulary is prompt 35.
 - M4, Aggregator_Generic (ADR-0045): a built-in adapter (`import rails::aggregator`) with
   `payout` (outbound) and `charge` (internal), `idempotency = reject`, final aborts, the key
   echoed. N0917 rejects `aborts_final = false` until `HttpRail` enforces non-final failures. The

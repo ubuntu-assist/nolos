@@ -2369,6 +2369,81 @@ final cannot be loaded until the runtime honours it.
 **Consequences:** New code N0917 (`09`, `docs/diagnostics/N0917.md`, a loader fail case). `01`
 §4 lists the operations; `08` §1 gains the file; the loader test no longer excludes the adapter.
 
+## ADR-0046 — `nolos-sim` core: the runtime's contracts over verified IR, and the invariants it checks
+**Status:** Accepted
+**Context:** Prompt 34 asked for the simulator's core: an interpreter for verified IR with an
+in-memory ledger, a virtual clock, scripted rails, the defer scheduler, segments and the outbox,
+following the TypeScript runtime's contracts, with the invariants of `03` §9 checked after each
+scenario. The crate was an empty stub. The roadmap item bundled the core with `08` §3's full
+fault vocabulary (prompt 35). The prompt's text predates segments, the outbox and never-resend.
+
+**Decision:**
+1. **The roadmap item is split:** "nolos-sim core" (this prompt) and "the full fault vocabulary of
+   `08` §3" (prompt 35). `nolos test --simulate`, differential testing and `nolos sim serve` stay
+   where they are.
+2. **Invariants.** After every scenario, and conservation after every committed segment:
+   - **conservation** per currency, in `03` §9's buckets: the ledger's double entry balances, the
+     program's custody equals the live `Money` and `Remainder` (in frames, stored checkpoints and
+     defer captures), and a hold's account holds its amount exactly while it is `Reserved`,
+     `Pending` or `Escalated`;
+   - **no orphan:** once a flow and its defers are done, no hold is `Reserved` or `Pending`;
+   - **totality:** no switch meets a variant it has no arm for;
+   - **agreement with the rail:** a posted hold's rail committed it for its amount; a hold voided
+     with a rail's abort was aborted by that rail, or never reached it (`DuplicateKey`);
+   - **crash equivalence:** a run with a crash ends with the same ledger and journal, up to a
+     renaming of hold ids, and the same rail effects, as the run without it (or, for a crash
+     between a write-ahead and its request, as the run whose request was lost, ADR-0025 H1);
+   - **no request sent twice for one key, no segment applied twice, no SMS sent twice.**
+
+   Settlement, evidence-based closing and the 10k-case property suite are out of scope.
+3. **The ledger is a Rust port of `InMemoryLedger`,** tested against the cases of
+   `runtime/ts/test/conformance.ts`. It must also pass the shared JSON conformance suite once
+   prompt 45 creates it; differential testing (prompt 37) is the drift check.
+4. **Segments come from the IR's suspension points,** exactly those of `nolos-codegen-ts`'s
+   `segment.rs` (a checkpoint followed by `rail.call`, `probe.status` or `fx.quote`, or a durable
+   `call` with a frame). A segment's effects apply at its commit or not at all. `crash_after(n)`
+   (ADR-0044 decision 1) counts what the TypeScript harness counts, `commit:<step>` per segment
+   and `rail`, `status`, `quote` per network step, in flows and in arms alike. A crash discards
+   the frames in memory and keeps the durable state; a retry resumes like the dispatcher: a
+   pending request by lookup only, unsent outbox entries first, `Interrupted` only on another IR
+   hash.
+5. **Scripted rails** render an outcome into an answer through the adapter's `response` paths and
+   `map_state`, and read it back with a Rust port of `HttpRail`'s rules: an exact amount, the key
+   echo, a missing field or unmapped state as `Unknown`, one lookup after a transport `Unknown`.
+   Transport faults belong to prompt 35.
+6. **The runtime contracts are ported as they are:** `DuplicateKey` never sent, deposits recorded
+   by the rail and checked against reports, A4 as `never_received` evidence, the `until` clamp,
+   the scheduler with its refusal and the arm fallback, and the outbox with `inv:` and `defer:`
+   ids.
+7. **The programs:** `p2p`, `cash_out`, `merchant_pay`, `remittance` and `payroll`, and the codegen
+   programs `durable`, `arms` and `aggregator`, with inputs set up in the Rust tests.
+   `offline.nolos` (M8) and `tests.nolos` (`nolos test`, prompt 35) are not run.
+8. **A violation fails loudly,** naming the scenario, the effect number and the invariant. Each
+   invariant has a deliberately broken case proving its check can fail.
+
+**Guarantees affected:** none weakened; the simulator checks them.
+
+**Consequences:** `nolos-sim` gains its core. `10` describes its tests; `08` §3 says which faults it
+runs now.
+
+**Implementation notes** (added with the implementation; the decisions above are unchanged):
+
+- A crash once a request was sent is compared with the run whose rail answered its decision at
+  once: the retry learns a "not yet" request's fate by lookup, after the rail decided, so the
+  program takes the decided path directly (the TypeScript harness's fake rails always answer
+  final, so it never meets this).
+- Crash equivalence compares journals without A4's `never_received` entries: they record when a
+  lookup happened, and a retry's later lookup may cross `not_found_final_after` where the run
+  without the crash did not.
+- A scheduled defer row is due at its next run or at `until`, whichever comes first, so a
+  timeout is never later than `until`.
+- A `split` whose parts do not fit stops the simulation with `SimError::SplitFailed`: `05` §2's
+  "the function stops and what it owns is escalated" is not in the TypeScript runtime either,
+  and no program the simulator runs can fail a split.
+- `IdemKey::from` and `key.derive` digest the simulator's own canonical text of the value: keys
+  are deterministic in the simulator, but not yet byte-identical with the runtime's, which is
+  differential testing's to check (prompt 37).
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

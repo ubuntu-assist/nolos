@@ -128,9 +128,18 @@ sensible diagnostics and a full module.
       non-final failure is `Unknown` until `abort_final_after`, ADR-0022), then lift N0917
       (ADR-0045). Never resending, and polling as the program's `defer reconcile`, are settled
       by ADR-0039
-- [ ] `nolos-sim` IR interpreter with the full fault vocabulary (`08-rails.md` §3), incl.
-      `commit_amount`, `late_success_after_abort(after)`, `host_retry`, `not_found`,
-      `duplicate_rejected` and `deposit_mismatch` (ADR-0025)
+- [ ] **nolos-sim core** (ADR-0046): an interpreter for verified IR with the runtime's contracts
+      (segments, resume by lookup, the outbox, the scheduler, `DuplicateKey`, deposits, A4
+      evidence, the `until` clamp), scripted rails read through each adapter's mapping, and the
+      invariants of `03` §9 (conservation, no orphan, totality, agreement with the rail, crash
+      equivalence) plus no request, segment or SMS twice; every listed program with no faults
+      and with `crash_after(n)` at every effect. Its ledger is a Rust port of `InMemoryLedger`,
+      tested against the cases of `test/conformance.ts`; it must also pass the shared JSON
+      conformance suite once prompt 45 creates it, and differential testing (prompt 37) is the
+      drift check
+- [ ] The full fault vocabulary of `08` §3 in `nolos-sim` (prompt 35), incl. `commit_amount`,
+      `late_success_after_abort(after)`, `host_retry`, `not_found`, `duplicate_rejected`,
+      `deposit_mismatch` and the transport faults (ADR-0025)
 - [ ] `EscalationQueue` resolve API for collections (shrinks `owed(K)`, ADR-0023), outbound
       holds, suspense money and `U(K)`, with required evidence and optional maker-checker
       (ADR-0024); evidence naming `(key, hold)` under the finality rule, "never sent" and

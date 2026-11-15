@@ -1,5 +1,123 @@
-//! Fault-injection rail simulator that executes Nolos IR directly.
+//! Fault-injection rail simulator that executes Nolos IR directly (ADR-0046).
 //!
-//! See `docs/04-compiler-architecture.md` §2.
+//! [`Sim`] runs a verified [`nolos_ir::Module`] with the TypeScript runtime's contracts: one
+//! transaction per segment, resume from the last checkpoint by lookup only, the notification
+//! outbox, the defer scheduler, `DuplicateKey`, deposits against reports, A4 as evidence and the
+//! `until` clamp. Its ledger is a port of `InMemoryLedger`, its rails are scripted and read back
+//! through each adapter's mapping, and [`check`] holds the invariants of `03` §9 and the
+//! runtime's. `crash_after(n)` ([`run::Faults`]) counts effects as the TypeScript harness does.
+//!
+//! See `docs/04-compiler-architecture.md` §2 and `docs/08-rails.md` §3.
 
 #![deny(unsafe_code)]
+
+pub mod check;
+mod interp;
+pub mod ledger;
+pub mod rails;
+pub mod run;
+pub mod value;
+pub mod world;
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+pub use run::Sim;
+pub use value::{Amount, Decimal, Value};
+
+/// Why a simulation stopped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SimError {
+    /// `crash_after(n)` stopped the process (ADR-0044 decision 1).
+    Crash(String),
+    /// A switch met a variant with no arm (`03` §9 totality).
+    Totality(String),
+    /// A `split` whose parts did not fit: the runtime does not stop and escalate yet (`05` §2).
+    SplitFailed(String),
+    /// A misuse the runtime would refuse: a bug in the program or the simulator.
+    Runtime(String),
+    /// IR the simulator cannot run.
+    Ir(String),
+}
+
+impl fmt::Display for SimError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SimError::Crash(s) => write!(f, "crash: {s}"),
+            SimError::Totality(s) => write!(f, "totality: {s}"),
+            SimError::SplitFailed(s) => write!(f, "split failed: {s}"),
+            SimError::Runtime(s) => write!(f, "runtime: {s}"),
+            SimError::Ir(s) => write!(f, "IR: {s}"),
+        }
+    }
+}
+
+impl std::error::Error for SimError {}
+
+/// A tariff: the function a program's tariff names (no IR until M5).
+pub type Tariff = Box<dyn Fn(&[Value]) -> Result<Value, SimError>>;
+
+/// Deliberate bugs, each breaking one invariant, so the simulator's own tests can show that
+/// every check can fail (ADR-0046 decision 8). All off by default.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sabotage {
+    /// `credit` moves the money but leaves it live: conservation.
+    pub leak_on_credit: bool,
+    /// The scheduler never runs: no orphan.
+    pub ignore_defers: bool,
+    /// The outbox sends each entry twice: no SMS twice.
+    pub flush_twice: bool,
+    /// A resume resends its pending request: no request twice.
+    pub resend_on_resume: bool,
+    /// A resume starts the run again: no segment twice.
+    pub retry_from_start: bool,
+    /// A resume loses its first journal entry: crash equivalence.
+    pub resume_skips_journal: bool,
+}
+
+/// A program and what it runs with: house accounts, tariffs and FX rates.
+pub struct Program {
+    /// The verified IR.
+    pub module: nolos_ir::Module,
+    /// Its IR hash: a retry under another one falls back to `Interrupted`.
+    pub ir_hash: String,
+    /// House accounts by name (`remittance::fx_dust`): their ledger id and currency.
+    pub accounts: BTreeMap<String, (String, String)>,
+    /// Tariffs by name.
+    pub tariffs: BTreeMap<String, Tariff>,
+    /// FX rates: `(from, to)` to units of `to` per unit of `from`.
+    pub rates: BTreeMap<(String, String), Decimal>,
+    /// Deliberate bugs, for the simulator's own tests.
+    pub sabotage: Sabotage,
+}
+
+impl Program {
+    /// `module`, with no accounts, tariffs or rates.
+    pub fn new(module: nolos_ir::Module) -> Self {
+        let ir_hash = format!("{:x}", sha2_hex(&nolos_ir::print(&module)));
+        Program {
+            module,
+            ir_hash,
+            accounts: BTreeMap::new(),
+            tariffs: BTreeMap::new(),
+            rates: BTreeMap::new(),
+            sabotage: Sabotage::default(),
+        }
+    }
+}
+
+struct Hex(Vec<u8>);
+
+impl fmt::LowerHex for Hex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for b in &self.0 {
+            write!(f, "{b:02x}")?;
+        }
+        Ok(())
+    }
+}
+
+fn sha2_hex(text: &str) -> Hex {
+    use sha2::Digest;
+    Hex(sha2::Sha256::digest(text.as_bytes()).to_vec())
+}

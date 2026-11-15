@@ -43,7 +43,7 @@ crates/
 ├── nolos-codegen-kotlin
 ├── nolos-codegen-go
 ├── nolos-rails         rail adapter schema loader + built-in adapters
-├── nolos-sim           fault-injection rail simulator (executes Nolos IR directly)
+├── nolos-sim           fault-injection rail simulator (executes Nolos IR directly, ADR-0046)
 ├── nolos-driver        orchestrates the pipeline; salsa database (from M5)
 ├── nolos-fmt           formatter
 ├── nolos-lsp           language server

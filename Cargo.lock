@@ -592,6 +592,14 @@ dependencies = [
 [[package]]
 name = "nolos-sim"
 version = "0.0.0"
+dependencies = [
+ "nolos-currency",
+ "nolos-driver",
+ "nolos-ir",
+ "nolos-rails",
+ "nolos-span",
+ "sha2",
+]
 
 [[package]]
 name = "nolos-span"
