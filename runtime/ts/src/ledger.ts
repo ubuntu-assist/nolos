@@ -47,6 +47,17 @@ export interface Ledger {
    * request must never be sent; the program gets `Aborted(DuplicateKey)` (ADR-0044 decision 5).
    */
   markPending(hold: Hold | Collection, request: { binding: string; key: string; requestHash: string }): Promise<"pending" | "duplicate">;
+  /**
+   * A4 as evidence (ADR-0044 decision 8): a lookup at `at` found no request under `key`. If that
+   * is at least `finalAfterMs` after the key's write-ahead, and was not recorded before, it is
+   * recorded on the key and returned, for the caller to journal in the same transaction.
+   */
+  neverReceived(
+    binding: string,
+    key: string,
+    at: number,
+    finalAfterMs: number,
+  ): Promise<{ readonly holdId: string; readonly writeAheadAt: number } | undefined>;
   /** When `key` was bound on `binding` by a write-ahead, if it was (ADR-0044 decision 7). */
   writeAheadAt(binding: string, key: string): Promise<number | undefined>;
   /** `Pending` → `Posted`. A hold's funds leave to the rail; a collection yields its recorded deposit. */

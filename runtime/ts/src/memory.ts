@@ -527,6 +527,23 @@ export class InMemoryLedger implements Ledger {
     });
   }
 
+  async neverReceived(
+    binding: string,
+    key: string,
+    at: number,
+    finalAfterMs: number,
+  ): Promise<{ holdId: string; writeAheadAt: number } | undefined> {
+    await this.gate();
+    return this.run(() => {
+      const k = this.st.s.keys.get(`${binding}|${key}`);
+      if (k === undefined || k.neverReceivedAt !== undefined || at < k.at + finalAfterMs) {
+        return undefined;
+      }
+      k.neverReceivedAt = at;
+      return { holdId: k.hold, writeAheadAt: k.at };
+    });
+  }
+
   async writeAheadAt(binding: string, key: string): Promise<number | undefined> {
     await this.gate();
     return this.st.s.keys.get(`${binding}|${key}`)?.at;

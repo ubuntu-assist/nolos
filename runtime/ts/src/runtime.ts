@@ -189,6 +189,29 @@ export class CheckpointLog implements Checkpoints {
   }
 }
 
+/**
+ * A4 as evidence (ADR-0044 decision 8): a final "not found" is recorded once on the key and
+ * journaled as `never_received`, in one transaction. It is what a person refunds with.
+ */
+async function neverReceived(
+  ledger: Ledger,
+  journal: JournalSink,
+  binding: string,
+  key: string,
+  at: number,
+  finalAfterMs: number,
+): Promise<void> {
+  await ledger.transaction(async (tx) => {
+    const r = await tx.neverReceived(binding, key, at, finalAfterMs);
+    if (r !== undefined) {
+      await (journal.within?.(tx) ?? journal).emit(
+        "never_received",
+        journalValue({ binding, key, holdId: r.holdId, writeAheadAt: r.writeAheadAt, at, finalAfterMs }) as JsonValue,
+      );
+    }
+  });
+}
+
 /** Builds the runtime generated code runs on (`07` §4). */
 export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): Runtime<Rails> {
   const owner = o.owner ?? `rt-${randomUUID()}`;
@@ -237,7 +260,12 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
       async status(probe) {
         const client = (o.rails as Record<string, RailClient | undefined>)[probe.binding];
         invariant(client !== undefined, `no rail binding \`${probe.binding}\``);
-        return client.status(probe) as Promise<Outcome<Receipt | unknown, Abort | Reason, HoldProbe | Probe<unknown>>>;
+        const out = (await client.status(probe)) as Outcome<Receipt | unknown, Abort | Reason, HoldProbe | Probe<unknown>>;
+        if (out.tag === "Unknown" && out.notFound === true && client.finality !== undefined) {
+          await neverReceived(o.ledger, o.journal, probe.binding, probe.key, rt.clock.now(), client.finality.notFoundFinalAfterMs);
+        }
+        // "Not found" stays `Unknown` to the program, always (ADR-0025 H1, ADR-0044 decision 8).
+        return out;
       },
       withLedger: (other) => make(other, defers, journal.within?.(other) ?? journal, notifier),
       run: (table, name, args) => dispatcher(table).run(name, args),

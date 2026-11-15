@@ -383,6 +383,23 @@ export class PostgresLedger implements Ledger {
   }
 
 
+  async neverReceived(
+    binding: string,
+    key: string,
+    at: number,
+    finalAfterMs: number,
+  ): Promise<{ holdId: string; writeAheadAt: number } | undefined> {
+    return this.run(async (_, sql) => {
+      const [r] = await sql.query<{ hold_id: string; at: string }>(
+        `UPDATE idem_keys SET never_received_at = $3
+         WHERE binding = $1 AND key = $2 AND never_received_at IS NULL AND created_at + $4 <= $3
+         RETURNING hold_id, created_at::text AS at`,
+        [binding, key, at, finalAfterMs],
+      );
+      return r === undefined ? undefined : { holdId: r.hold_id, writeAheadAt: Number(r.at) };
+    });
+  }
+
   async writeAheadAt(binding: string, key: string): Promise<number | undefined> {
     return this.run(async (_, sql) => {
       const [r] = await sql.query<{ at: string }>(

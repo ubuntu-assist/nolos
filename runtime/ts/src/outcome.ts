@@ -16,6 +16,11 @@ export interface Aborted<A> {
 export interface Unknown<P> {
   readonly tag: "Unknown";
   readonly value: P;
+  /**
+   * The rail's lookup found no request under the key. Still `Unknown` to the program, always
+   * (ADR-0025 H1); the runtime records it as "never received" evidence once it is final (A4).
+   */
+  readonly notFound?: true;
 }
 
 /**

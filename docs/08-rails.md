@@ -182,7 +182,8 @@ never resent: the runtime asks `lookup` (or `status`) under the key.
   may still be in flight.
 - After that it is final as **never received** (assumption A4, `01` §4): still `Unknown` to
   the program, which reaches `Timeout` and escalates, and "never sent" evidence for the human
-  who refunds it.
+  who refunds it. The runtime records it once on the key and journals `never_received`
+  (ADR-0044 decision 8).
 - A reconciliation never runs past `idempotency_retention` after the request: the runtime
   clamps `until` and journals the clamp, since the rail's answers about the key stop meaning
   anything after that.

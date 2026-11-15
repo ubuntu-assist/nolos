@@ -232,7 +232,10 @@ describe("HttpRail status", () => {
     const { r } = rail(ok({ status: "pending" }));
     const p = (await credit(r)).value as HoldProbe;
     const { r: r2 } = rail(ok({ status: "failed", error: "x" }, 404));
-    expectUnknown((await r2.status(p)) as HoldOutcome, r2, "not_found");
+    const out = (await r2.status(p)) as HoldOutcome;
+    expectUnknown(out, r2, "not_found");
+    // Marked, for the runtime's "never received" evidence (ADR-0044 decision 8); still Unknown.
+    expect(out).toMatchObject({ tag: "Unknown", notFound: true });
   });
 
   it("checks the amount on lookup too", async () => {

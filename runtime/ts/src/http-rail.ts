@@ -172,7 +172,8 @@ export class HttpRail implements RailClient {
   ): Promise<HoldOutcome> {
     const probe = (cause: UnknownCause, reference: string | undefined = known): HoldOutcome => {
       this.lastUnknown = cause;
-      return unknown(issueHoldProbe(holdId, this.binding, key, opName, amount, reference));
+      const out = unknown(issueHoldProbe(holdId, this.binding, key, opName, amount, reference));
+      return cause === "not_found" ? { ...out, notFound: true } : out;
     };
     const headers: Record<string, string> = { accept: "application/json", ...this.options.headers };
     if (body !== undefined) {

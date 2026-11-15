@@ -114,7 +114,7 @@ class Switch {
     this.lookups += 1;
     const d = this.done.get(probe.key);
     return d === undefined
-      ? { tag: "Unknown", value: probe }
+      ? { tag: "Unknown", value: probe, notFound: true }
       : { tag: "Committed", value: issueReceipt(d.hold, d.ref, d.amount) };
   }
 
@@ -566,6 +566,30 @@ export function durableSuite(name: string, make: MakeStorage): void {
         expect((await a.ledger.unattributedOf("cash_out::Orange_Money")).length).toBeGreaterThan(0);
         await balanced(a.ledger);
       });
+    });
+
+    it("records a final \"not found\" once as never_received; the program still sees Unknown", async () => {
+      const { clock, a, again, ex, args, sw, defers } = await p2pRun();
+      // The write-ahead commits, then the process dies before the request leaves.
+      const crashed: Storage = { ...a, durable: crashing(a.durable, 1, []) };
+      await expect(process(crashed, clock, ex, sw, defers, [], {}, "a").invoke(ex.flow, args, { invocationId: "nf" })).rejects.toThrow(Crash);
+      clock.advance(LEASE + 1);
+      // Too early for A4: the resume's lookup is "not found", Unknown, and nothing is recorded.
+      const rt = process(again(), clock, ex, sw, defers, [], {}, "b");
+      const retry = await rt.invoke(ex.flow, args, { invocationId: "nf" });
+      expect(retry.tag).toBe("Done");
+      expect(sw.posts).toEqual([]);
+      expect(defers.records).toHaveLength(1);
+      expect(await a.kinds()).not.toContain("never_received");
+      // Past `not_found_final_after`: final as never received, recorded once, still Unknown.
+      clock.advance(FINALITY.notFoundFinalAfterMs);
+      const p = issueHoldProbe(defers.records[0]!.probe.holdId!, "p2p::Switch", "k-p2p", "transfer", xaf(3_000n));
+      expect((await rt.status(p)).tag).toBe("Unknown");
+      expect((await rt.status(p)).tag).toBe("Unknown");
+      const kinds = await a.kinds();
+      expect(kinds.filter((k) => k === "never_received")).toHaveLength(1);
+      expect(sw.posts).toEqual([]);
+      await balanced(a.ledger);
     });
 
     it("refuses the same id with other arguments", async () => {
