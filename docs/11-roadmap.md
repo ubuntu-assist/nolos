@@ -84,7 +84,7 @@ sensible diagnostics and a full module.
 
 ## M4 — Typestate + idempotency + simulator (≈6 weeks)
 
-- [ ] **Pending stays local (G1)**: N0111, N0112 (ADR-0023) and verifier rule 8, moved from M3
+- [x] **Pending stays local (G1)**: N0111, N0112 (ADR-0023) and verifier rule 8, moved from M3
       (ADR-0033). First, before typestate: rule 8's tripwire is tied to this item
 - [ ] **Atomic segments**: each segment one ledger transaction across function frames, resume
       from checkpoints; then remove `createRuntime`'s `allowNonDurable` and the `NOT CRASH-SAFE`

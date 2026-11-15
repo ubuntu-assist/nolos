@@ -3,6 +3,10 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M4, Pending stays local (G1, ADR-0041): N0111 (a `Pending` hold or hold-bound evidence passed
+  on, returned or stored, on the first element of the typestate lattice), N0112 (lists pairing a
+  hold with a non-Copy value, or nesting lists of linear values) and verifier rule 8. Ticked with
+  c9f2f53 fully green.
 - **M3 done (2026-11-15).** Its last item, flow invocations (ADR-0040): `rt.invoke(flow, args,
   { invocationId })` runs a generated flow once, with a lease. A retry returns the recorded
   result, waits for a run in progress, or, after a crash, returns `Interrupted` and escalates
