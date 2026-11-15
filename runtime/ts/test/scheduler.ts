@@ -81,6 +81,7 @@ export function schedulerSuite(name: string, make: (clock: ManualClock) => Promi
     const s = await make(clock);
     const status = new FakeStatus();
     const runs: string[] = [];
+    const sent: string[] = [];
     let seen: readonly unknown[] = [];
     const table: Record<string, SegmentTable<never>[string]> = {
       "p2p_0$committed": one(async (rt, [hold, note, n, receipt]) => {
@@ -108,7 +109,19 @@ export function schedulerSuite(name: string, make: (clock: ManualClock) => Promi
         workerId,
         leaseMs,
       });
-      rt = createRuntime<never>({ ledger: s.ledger, journal: s.journal, rails: {} as never, defers: w, clock, segments }) as Runtime<never>;
+      rt = createRuntime<never>({
+        ledger: s.ledger,
+        journal: s.journal,
+        rails: {} as never,
+        defers: w,
+        clock,
+        segments,
+        notify: {
+          sms: async (_to, text, id) => {
+            sent.push(`${id ?? "?"}|${text}`);
+          },
+        },
+      }) as Runtime<never>;
       return w;
     };
     const alice = await s.ledger.openWallet("alice", [xaf(1_000n)]);
@@ -127,7 +140,7 @@ export function schedulerSuite(name: string, make: (clock: ManualClock) => Promi
         until: 600_000,
       });
     });
-    return { clock, s, ledger: s.ledger, status, runs, seen: () => seen, table, worker, a, id, hold, alice };
+    return { clock, s, ledger: s.ledger, status, runs, sent, seen: () => seen, table, worker, a, id, hold, alice };
   }
 
   describe(name, () => {
@@ -332,6 +345,69 @@ export function schedulerSuite(name: string, make: (clock: ManualClock) => Promi
       expect(entry?.payload).toMatchObject({ defer: id, recordedHash: "old", currentHash: "new" });
       clock.advance(60_000);
       expect(await b.runDue()).toMatchObject({ done: 0, running: 0, interrupted: 0 });
+    });
+
+    // ADR-0044's note: the refusal check runs in its own transaction, just before the arm's first
+    // segment. A hold escalated in between makes the arm's `post` fail and roll back, SMS
+    // included; the next lease refuses the row, once, and it is never leased again.
+    it("refuses the row on the next lease when the hold is escalated between the pre-check and the arm", async () => {
+      const { clock, s, ledger, status, sent, hold, table, worker, id } = await setup(1_000);
+      let armRan = 0;
+      const arm: SegmentTable<never> = {
+        ...table,
+        "p2p_0$committed": one(async (rt, [h, , , receipt]) => {
+          armRan += 1;
+          await rt.notify.sms("+237670000000" as never, "sent");
+          await rt.ledger.post(h as Hold, receipt as Receipt);
+        }),
+      };
+      // The pre-check has committed; the hold is escalated before the arm's first segment does.
+      let escalation: string | undefined;
+      const racing: DeferStore = {
+        ...dyingAfter(s.store, 0),
+        run: (...a) => {
+          const inner = s.store.run(...a);
+          const segment = inner.segment.bind(inner);
+          return Object.assign(Object.create(inner) as typeof inner, {
+            segment: async (fn: never) => {
+              if (escalation === undefined) {
+                escalation = (await ledger.escalate(hold, undefined, { reason: "interrupted_invocation", invocationId: "inv-race" })).id;
+              }
+              return segment(fn);
+            },
+          });
+        },
+      };
+      const a = worker("a", arm, racing);
+      clock.advance(30_000);
+      status.answers.push({ tag: "Committed", value: issueReceipt(hold.id, "ref", xaf(300n)) });
+      await expect(a.runDue()).rejects.toThrow();
+      expect(armRan).toBe(1);
+      // The arm's post rolled back with its segment: the hold is still escalated, the row scheduled.
+      expect(await ledger.state(hold)).toBe("Escalated");
+      expect(await a.row(id)).toMatchObject({ state: "scheduled", segmentIndex: 0, refused: false });
+      expect((await s.entries()).filter((e) => e.kind === "post")).toHaveLength(0);
+      // The next lease, once the dead lease lapses, refuses the row: once, linked to the escalation.
+      clock.advance(1_001);
+      status.answers.push({ tag: "Committed", value: issueReceipt(hold.id, "ref", xaf(300n)) });
+      const b = worker("b", arm);
+      expect(await b.runDue()).toMatchObject({ refused: 1, done: 0, lost: 0 });
+      expect(await b.row(id)).toMatchObject({ state: "done", arm: "committed", segmentIndex: 0, refused: true });
+      const refused = (await s.entries()).filter((e) => e.kind === "defer_refused");
+      expect(refused).toHaveLength(1);
+      expect(refused[0]?.payload).toMatchObject({ defer: id, arm: "committed", holds: [{ holdId: hold.id, escalation }] });
+      // Never leased again over three more passes, and the arm never ran again.
+      const asked = status.asked;
+      for (let i = 0; i < 3; i += 1) {
+        clock.advance(60_000);
+        expect(await b.runDue()).toMatchObject({ done: 0, rescheduled: 0, refused: 0, lost: 0, running: 0, flushed: 0 });
+      }
+      expect(status.asked).toBe(asked);
+      expect(armRan).toBe(1);
+      expect((await s.entries()).filter((e) => e.kind === "defer_refused")).toHaveLength(1);
+      // No SMS: the one the arm wrote rolled back with its segment.
+      expect(sent).toEqual([]);
+      expect(await ledger.state(hold)).toBe("Escalated");
     });
 
     it("clamps until to the request's retention, and journals the clamp", async () => {
