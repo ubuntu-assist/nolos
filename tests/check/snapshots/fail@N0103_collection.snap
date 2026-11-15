@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0103]: `capture` is not allowed on a collection: `Collection<MTN, XAF>` sets nothing aside
+   --> fail/N0103_collection.nolos:10:13
+   |
+10 |   let m = c.capture()
+   |             ^^^^^^^ only a `Hold` can be captured or split
+   |
+   = help: a collection is settled by its rail's answer (`post` gives the deposited `Money`), `void` or `escalate` (`03` §5, ADR-0042)
+
+
+error[N0103]: `split_by` is not allowed on a collection: `Collection<MTN, XAF>` sets nothing aside
+   --> fail/N0103_collection.nolos:15:17
+   |
+15 |   let parts = c.split_by(staff, e -> e.salary)
+   |                 ^^^^^^^^ only a `Hold` can be captured or split
+   |
+   = help: a collection is settled by its rail's answer (`post` gives the deposited `Money`), `void` or `escalate` (`03` §5, ADR-0042)

@@ -1,0 +1,22 @@
+; expect: rule 4
+; A voluntary void needs a Reserved hold: this one is Pending (03 §5, ADR-0042).
+module t
+rail t::R : rails::gsma::GsmaMM_v1_2
+
+fn @t::f(%h: Hold<XAF, ι0>, %to: Msisdn, %k: IdemKey) -> () effects{ledger,rail(t::R)} durable {
+bb0:
+  checkpoint #seg_1, live=[%h], key=%k, hold=%h, request=[%h, %to]
+  %o: Outcome<ι0> = rail.call t::R::send(%h, %to), key=%k
+  switch.outcome %o, committed: bb1, aborted: bb2, unknown: bb3
+bb1(%r: Receipt<ι0>):
+  ledger.post %h, %r
+  return ()
+bb2(%a: Abort<ι0>):
+  ledger.void %h, %a
+  return ()
+bb3(%p: Probe<ι0>):
+  %why: Reason = const.str "gave_up"
+  ledger.void %h, %why
+  escalate %p
+  return ()
+}

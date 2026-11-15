@@ -2138,6 +2138,46 @@ lists (N0112). None weakened.
 **Consequences:** `03` §4 and `01` §5 list the three moves. The roadmap's Typestate item builds
 on the `typestate` module.
 
+## ADR-0042 — Typestate: one code per mistake, defer arms, and capture on a collection
+**Status:** Accepted
+**Context:** M4's Typestate item implements `03` §5 for `Hold` and `Collection` (roadmap
+decisions (b)–(i)) on the lattice ADR-0041 started. `01` §5 makes a use after a terminal
+transition N0103, while linearity already reported such a use as N0101 (ADR-0030). Two rejected
+transitions cannot be written, and `capture` or `split_by` on a collection was N0313.
+
+**Decision:**
+1. **One mistake, one code.** For a hold or collection, a use after `post`, `void`, `capture`,
+   `split_by` or `escalate` is **N0103**, naming the state ("`hold` is Posted"). Linearity drops
+   its N0101 for those uses only; N0101 stays for every other move. The other way round, a hold
+   that is linearity's mistake (moved inside a loop, N0106, or used after a move that is not a
+   transition, N0101 or N0104) gets no N0103 for the same cause: linearity reports the typestate
+   findings and filters them. A test checks that no fail case reports N0101 and N0103 at the same
+   place.
+2. **Defer arms (decision (g)).** A hold enters each arm of a `defer reconcile` in its state at
+   the `defer`: `Pending` after `Unknown`, or `Reserved` for a hold captured unsent. In MIR an
+   arm continues its body's path; in the IR an arm's parameter is `Pending` when the value
+   captured at its `defer.schedule` was.
+3. **`capture` and `split_by` on a `Collection` are N0103**, reported by the type checker
+   instead of N0313: a collection sets nothing aside (`03` §5, review R5).
+4. **Unwritable transitions.** `post` from `Reserved` and `void(Abort)` from `Reserved` need
+   evidence for a hold that was never sent. Evidence exists only in the arms of the rail call
+   that made its hold `Pending`, and N0107 ties it to that hold, so these are tested by rule 4's
+   `.kir` files and by a source case where posting a `Reserved` hold with another hold's receipt
+   is N0107.
+5. **The automaton** is `03` §5 exactly: `Reserved`, `Pending`, `Posted`, `Voided`, `Captured`,
+   `Split`, `Escalated`, with no `Expired`. A copy of a hold keeps its states, and so does a hold
+   taken back out of an aggregate built from holds; a written type means `Reserved`. **N0102**
+   names the non-terminal states a hold may end in ("`Hold<XAF>` `hold` may reach end of flow in
+   state Reserved"). **N0108** is `escalate(p)` with a hold-bound probe and no hold.
+6. **Verifier rule 4** re-checks the automaton on the IR from the `Pending` dataflow of rule 8,
+   and leaves `DEFERRED`.
+
+**Guarantees affected:** G3 is now enforced (N0102 with its state, N0103, N0108, rule 4). None
+weakened.
+
+**Consequences:** `01` §5 and `03` §5 say how a use after settling is reported. Only rule 9's
+reconciliation-context part remains deferred (G4).
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

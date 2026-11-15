@@ -1,0 +1,9 @@
+; expect: rule 4
+; void with an Abort needs a Pending hold: this one was never sent (03 §5, ADR-0042).
+module t
+
+fn @t::f(%h: Hold<XAF, ι0>, %a: Abort<ι0>) -> () effects{ledger} {
+bb0:
+  ledger.void %h, %a
+  return ()
+}

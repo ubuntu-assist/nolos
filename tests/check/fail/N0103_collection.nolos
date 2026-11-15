@@ -1,0 +1,16 @@
+// N0103: capture and split_by exist only on Hold; a collection sets nothing aside (03 §5,
+// review R5, ADR-0042). This replaces N0313 for these two methods.
+import rails::gsma
+rail MTN : GsmaMM_v1_2 { idempotency = reject }
+
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
+
+fn capture_a_collection(amt: Amount<XAF, 0>) {
+  let c = MTN::expect(amt, expires = 10m)
+  let m = c.capture()
+}
+
+fn split_a_collection(amt: Amount<XAF, 0>, staff: [Employee]) {
+  let c = MTN::expect(amt, expires = 10m)
+  let parts = c.split_by(staff, e -> e.salary)
+}

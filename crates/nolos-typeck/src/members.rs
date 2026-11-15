@@ -338,8 +338,31 @@ impl<'p> Checker<'p> {
             }
         }
         let on = format!("`{}`", self.show(r));
-        self.no_member(method.span, &name, &on);
+        // ADR-0042: `capture` and `split_by` exist only on `Hold` (`03` §5, review R5). On a
+        // `Collection` they are typestate errors, not unknown methods.
+        if matches!(name.as_str(), "capture" | "split_by") && matches!(t, Ty::Collection(..)) {
+            self.error(
+                nolos_diagnostics::codes::N0103,
+                method.span,
+                format!("`{name}` is not allowed on a collection: {on} sets nothing aside"),
+                "only a `Hold` can be captured or split",
+                "a collection is settled by its rail's answer (`post` gives the deposited \
+                 `Money`), `void` or `escalate` (`03` §5, ADR-0042)"
+                    .to_owned(),
+            );
+        } else {
+            self.no_member(method.span, &name, &on);
+        }
+        // After N0103 on a collection, a lambda argument has no signature to be checked against:
+        // inferring it alone would add N0315 to the same mistake.
+        let on_collection =
+            matches!(name.as_str(), "capture" | "split_by") && matches!(t, Ty::Collection(..));
         for a in args {
+            if on_collection
+                && matches!(bx.b.exprs[a.value].kind, nolos_hir::ExprKind::Lambda { .. })
+            {
+                continue;
+            }
             self.infer(bx, a.value, None);
         }
         self.error_ty()

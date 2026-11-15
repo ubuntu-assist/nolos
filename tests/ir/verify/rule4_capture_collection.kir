@@ -1,0 +1,11 @@
+; expect: rule 4
+; capture exists only on a Hold: a collection sets nothing aside (03 §5, ADR-0042).
+module t
+rail t::R : rails::gsma::GsmaMM_v1_2
+
+fn @t::f(%c: Collection<R, XAF, ι0>) -> () effects{ledger} {
+bb0:
+  %m: Money<XAF, 0> = ledger.capture %c
+  escalate %m
+  return ()
+}

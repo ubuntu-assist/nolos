@@ -282,9 +282,17 @@ answer for that hold (or escalation) can settle it.
 - `escalate(p)` alone on a hold-bound `Probe<ι>` → **N0108**: write `escalate(hold, p)`, so
   the hold and its evidence go to the human queue together (ADR-0022).
 - At exit, the state set must be ⊆ accepting → else **N0102** (orphaned hold; `Reserved` or
-  `Pending`) with the witness path (sequence of branch arms) in the diagnostic notes.
+  `Pending`), naming the states it may end in, with the witness path (sequence of branch arms)
+  in the diagnostic notes.
 - Holds produced by `split_by` start in `Reserved`, each with its own packed name; the parent
   hold becomes `Split` (accepting, review R4) once all parts exist.
+- **One code per mistake (ADR-0042).** A use of a hold after a terminal transition is N0103,
+  naming the state, never also N0101. A hold that is linearity's mistake (moved inside a loop,
+  or used after a move that is not a transition) gets no N0103 for it. A hold enters each arm
+  of a `defer reconcile` in its state at the `defer` (`Pending` after `Unknown`). `capture`
+  and `split_by` on a `Collection` are N0103 from the type checker. `post` and `void(Abort)`
+  from `Reserved` cannot be written: their evidence exists only for a hold already sent
+  (N0107).
 
 Linearity and typestate share infrastructure; implement typestate as an extension of the
 linearity lattice (`Unmoved(state)`).

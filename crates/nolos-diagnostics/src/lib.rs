@@ -73,6 +73,9 @@ pub mod codes {
     pub const N0104: Code = Code::new(104);
     /// Shadowing a live linear binding (ADR-0026).
     pub const N0105: Code = Code::new(105);
+    /// A hold transition from a state it is not defined in, or a use after a terminal one
+    /// (`03` §5, ADR-0042).
+    pub const N0103: Code = Code::new(103);
     /// A linear value from outside a loop moved inside it.
     pub const N0106: Code = Code::new(106);
     /// Rail evidence for a different hold (ADR-0021).

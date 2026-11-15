@@ -19,6 +19,7 @@ mod print;
 mod region;
 mod slots;
 mod ty;
+mod typestate;
 pub mod verify;
 
 use std::collections::BTreeSet;

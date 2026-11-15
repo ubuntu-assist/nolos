@@ -1,0 +1,64 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0103]: `hold` is Posted: it cannot be used after that
+   --> fail/N0103_after_settling.nolos:14:7
+   |
+14 |       hold.amount
+   |       ^^^^^^^^^^^ used here
+   |
+   = help: a settled hold is gone; read `@copy` fields such as `.amount` before settling it (`03` §5)
+
+
+error[N0103]: `hold` is Voided: it cannot be used after that
+   --> fail/N0103_after_settling.nolos:18:7
+   |
+18 |       hold.amount
+   |       ^^^^^^^^^^^ used here
+   |
+   = help: a settled hold is gone; read `@copy` fields such as `.amount` before settling it (`03` §5)
+
+
+error[N0103]: `hold` is Escalated: it cannot be used after that
+   --> fail/N0103_after_settling.nolos:22:7
+   |
+22 |       hold.amount
+   |       ^^^^^^^^^^^ used here
+   |
+   = help: a settled hold is gone; read `@copy` fields such as `.amount` before settling it (`03` §5)
+
+
+error[N0103]: `hold` is Captured or Escalated: it cannot be used after that
+   --> fail/N0103_after_settling.nolos:34:3
+   |
+34 |   hold.amount
+   |   ^^^^^^^^^^^ used here
+   |
+   = help: a settled hold is gone; read `@copy` fields such as `.amount` before settling it (`03` §5)
+
+
+error[N0103]: `pool` is Split: it cannot be used after that
+   --> fail/N0103_after_settling.nolos:42:3
+   |
+42 |   pool.amount
+   |   ^^^^^^^^^^^ used here
+   |
+   = help: a settled hold is gone; read `@copy` fields such as `.amount` before settling it (`03` §5)
+
+
+error[N0103]: `part` is Escalated: `escalate` is not allowed after that
+   --> fail/N0103_after_settling.nolos:49:5
+   |
+49 |     escalate(part)
+   |     ^^^^^^^^^^^^^^ escalate here
+   |
+   = help: a settled hold is gone: its money was posted, voided, captured, split or escalated (`03` §5)
+
+
+error[N0103]: `hold` is Escalated: `escalate` is not allowed after that
+   --> fail/N0103_after_settling.nolos:62:9
+   |
+62 |         escalate(hold)
+   |         ^^^^^^^^^^^^^^ escalate here
+   |
+   = help: a settled hold is gone: its money was posted, voided, captured, split or escalated (`03` §5)

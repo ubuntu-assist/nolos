@@ -30,7 +30,7 @@ error[N0102]: this linear value of type `[Hold<XAF>]` is dropped
    = help: the elements not yet visited would be dropped: settle the current element (`void` or `escalate` it) instead of leaving the loop, and do any `?` before the loop
 
 
-error[N0102]: linear value `part` of type `Hold<XAF>` is dropped
+error[N0102]: `Hold<XAF>` `part` may reach end of flow in state Reserved
    --> fail/N0102_loop_early_exit.nolos:11:17
    |
 10 |   for part in parts {

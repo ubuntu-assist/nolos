@@ -22,7 +22,7 @@ fn tuple_part(m: Money<XAF, 0>) {
 
 fn payload_ignored(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
   match Switch::transfer(hold, to, key) {
-    Committed(_) => hold.void("receipt dropped")
+    Committed(_) => escalate(hold)
     Aborted(why) => hold.void(why)
     Unknown(p) => escalate(hold, p)
   }

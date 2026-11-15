@@ -1,0 +1,68 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0102]: `Hold<XAF>` `hold` may reach end of flow in state Reserved
+   --> fail/N0102_states.nolos:10:7
+   |
+10 |   let hold = w.reserve(amt, expires = 10m)?
+   |       ^^^^ never used on this path
+   |
+   = help: `post`, `void` or `escalate` it on every path
+
+
+error[N0102]: `Hold<XAF>` `hold` may reach end of flow in state Pending
+   --> fail/N0102_states.nolos:21:7
+   |
+14 | fn left_pending(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+   |                 ---- created here
+   .
+21 |       Timeout => {}
+   |       ^^^^^^^ on this path `hold` is never used
+   |
+   = path: Switch::transfer → Unknown → reconcile → Timeout
+   = help: `post`, `void` or `escalate` it on every path
+
+
+error[N0102]: `Hold<XAF>` `hold` may reach end of flow in state Reserved
+   --> fail/N0102_states.nolos:26:52
+   |  
+26 |   fn left_in_a_branch(hold: Hold<XAF>, settle: Bool) {
+   |                       ---- created here
+   | /----------------------------------------------------^
+27 | |   if settle {
+28 | |     escalate(hold)
+29 | |   }
+30 | | }
+   | \-^ dropped at the end of this path
+   |  
+   = path: if false
+   = help: `post`, `void` or `escalate` it on every path
+
+
+error[N0102]: this linear value of type `[(Employee, Hold<XAF>)]` is dropped
+   --> fail/N0102_states.nolos:36:7
+   |  
+34 | /   for (e, part) in parts {
+35 | |     if e.id == "stop" {
+36 | |       return
+   | |       ^^^^^^ dropped at the end of this path
+37 | |     }
+38 | |     escalate(part)
+39 | |   }
+   | \---' created here
+   |  
+   = path: Some → if true
+   = help: the elements not yet visited would be dropped: settle the current element (`void` or `escalate` it) instead of leaving the loop, and do any `?` before the loop
+
+
+error[N0102]: `Hold<XAF>` `part` may reach end of flow in state Reserved
+   --> fail/N0102_states.nolos:36:7
+   |
+34 |   for (e, part) in parts {
+   |           ---- created here
+35 |     if e.id == "stop" {
+36 |       return
+   |       ^^^^^^ dropped at the end of this path
+   |
+   = path: if true
+   = help: `post`, `void` or `escalate` it on every path

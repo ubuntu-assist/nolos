@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0108]: probe `p` must be escalated with its hold: `escalate(hold, p)`
+   --> fail/N0108_probe_alone.nolos:14:7
+   |
+14 |       escalate(p)
+   |       ^^^^^^^^^^^ escalated alone
+   |
+   = help: a hold-bound probe goes to the human queue together with its hold, so the person who resolves it has both (ADR-0022)

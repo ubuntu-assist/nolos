@@ -57,7 +57,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0022 | {construct} arm has no body | parser |
 | N0101 | use of moved value `{x}` | linearity |
 | N0102 | linear value `{x}` dropped / hold not resolved on some path (including binding it to `_` or discarding it as an expression statement, ADR-0024) | linearity / typestate |
-| N0103 | `{method}` not allowed: `{x}` is in state {state} (e.g. a voluntary `void` of a `Pending` hold) | typestate |
+| N0103 | `{method}` not allowed: `{x}` is in state {state} (e.g. a voluntary `void` of a `Pending` hold), a use after a terminal transition (`{x}` is Posted), or `capture`/`split_by` on a collection (ADR-0042) | typestate |
 | N0104 | `{x}` was moved into a defer block | linearity |
 | N0105 | shadowing live linear binding `{x}` (reported by the linearity check, ADR-0026) | linearity |
 | N0106 | linear value moved inside loop | linearity |

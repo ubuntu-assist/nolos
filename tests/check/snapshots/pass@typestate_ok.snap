@@ -1,0 +1,103 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module typestate_ok
+  (import mojaloop mod:rails::mojaloop)
+  (rail Switch rails::mojaloop::Mojaloop_FSPIOP_v1_1)
+  (account fees (prelude:Account cur:XAF))
+  (record Employee
+    (field id prelude:String)
+    (field msisdn prelude:Msisdn)
+    (field salary (prelude:Amount cur:XAF int:0)))
+  (fn sent
+    (params
+      (param hold#0 (prelude:Hold cur:XAF))
+      (param to#1 prelude:Msisdn)
+      (param key#2 prelude:IdemKey))
+    (block
+      (tail
+        (match
+          (call (path typestate_ok::Switch transfer) hold#0 to#1 key#2)
+          (arm (variant prelude:Committed r#3) (method hold#0 post r#3))
+          (arm (variant prelude:Aborted why#4) (method hold#0 void why#4))
+          (arm
+            (variant prelude:Unknown p#5)
+            (defer p#5
+              (= every duration:30s)
+              (= until (field hold#0 expiry))
+              (arm (variant prelude:Committed r#6) (method hold#0 post r#6))
+              (arm (variant prelude:Aborted r#7) (method hold#0 void r#7))
+              (arm (variant prelude:Timeout) (escalate hold#0))))))))
+  (fn from_reserved
+    (params
+      (param a#0 (prelude:Hold cur:XAF))
+      (param b#1 (prelude:Hold cur:XAF))
+      (param c#2 (prelude:Hold cur:XAF))
+      (param which#3 prelude:Int))
+    (block
+      (let before#4 (field a#0 amount))
+      (tail
+        (if
+          (== which#3 int:0)
+          (block (method a#0 void (str "not_needed")) (escalate b#1) (tail (escalate c#2)))
+          (block
+            (let m#5 (method a#0 capture))
+            (method typestate_ok::fees credit m#5)
+            (method b#1 void (str "not_needed"))
+            (tail (escalate c#2)))))))
+  (flow per_part
+    (params
+      (param company#0 prelude:Wallet)
+      (param staff#1 (list typestate_ok::Employee))
+      (param batch#2 prelude:IdemKey))
+    (ret (prelude:Result () prelude:Insufficient))
+    (block
+      (let total#4 (call prelude:sum (method staff#1 map (lambda e#3 (field e#3 salary)))))
+      (let pool#5 (? (method company#0 reserve total#4 (= expires duration:2h))))
+      (let parts#7 (method pool#5 split_by staff#1 (lambda e#6 (field e#6 salary))))
+      (for
+        (tuple e#8 part#9)
+        parts#7
+        (block
+          (tail
+            (if
+              (== (field e#8 id) (str "skip"))
+              (block (tail (method part#9 void (str "skipped"))))
+              (block
+                (tail
+                  (call typestate_ok::sent part#9
+                    (field e#8 msisdn)
+                    (method batch#2 derive (field part#9 id)))))))))
+      (tail (call prelude:Ok ())))))
+
+(module typestate_ok
+  (fn sent
+    (fn(Hold<XAF, ι0>, Msisdn, IdemKey) -> ())
+    (hold#0 Hold<XAF, ι0>)
+    (to#1 Msisdn)
+    (key#2 IdemKey)
+    (r#3 Receipt<ι0>)
+    (why#4 Abort<ι0>)
+    (p#5 Probe<ι0>)
+    (r#6 Receipt<ι0>)
+    (r#7 Abort<ι0>))
+  (fn from_reserved
+    (fn(Hold<XAF, ι1>, Hold<XAF, ι2>, Hold<XAF, ι3>, Int) -> ())
+    (a#0 Hold<XAF, ι1>)
+    (b#1 Hold<XAF, ι2>)
+    (c#2 Hold<XAF, ι3>)
+    (which#3 Int)
+    (before#4 Amount<XAF, 0>)
+    (m#5 Money<XAF, 0>))
+  (flow per_part
+    (fn(Wallet, [Employee], IdemKey) -> Result<(), Insufficient>)
+    (company#0 Wallet)
+    (staff#1 [Employee])
+    (batch#2 IdemKey)
+    (e#3 Employee)
+    (total#4 Amount<XAF, 0>)
+    (pool#5 Hold<XAF, ι4>)
+    (e#6 Employee)
+    (parts#7 [∃ι*.(Employee, Hold<XAF, ι*>)])
+    (e#8 Employee)
+    (part#9 Hold<XAF, ι5>)))

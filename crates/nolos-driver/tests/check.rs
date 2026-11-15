@@ -193,6 +193,34 @@ fn fail_cases_report_their_codes() {
     }
 }
 
+/// ADR-0042: a hold used after a terminal transition is N0103 only. One mistake never gets both
+/// N0101 and N0103 at the same place, in any fail case.
+#[test]
+fn a_use_after_settling_is_never_both_n0101_and_n0103() {
+    let base = root().join("tests/check");
+    let mut checked = 0;
+    for case in cases(&base.join("fail")) {
+        let run = run(&case, &base, &[]);
+        let at = |code: &str| -> Vec<(u32, u32)> {
+            run.diagnostics
+                .iter()
+                .filter(|d| d.code.to_string() == code)
+                .map(|d| (d.primary.span.start, d.primary.span.end))
+                .collect()
+        };
+        let (n0101, n0103) = (at("N0101"), at("N0103"));
+        for span in &n0103 {
+            assert!(
+                !n0101.contains(span),
+                "{}: N0101 and N0103 at {span:?}",
+                case_name(&case)
+            );
+        }
+        checked += n0103.len();
+    }
+    assert!(checked >= 7, "only {checked} N0103 checked");
+}
+
 #[test]
 fn examples_resolve_without_errors() {
     let base = root().join("examples");

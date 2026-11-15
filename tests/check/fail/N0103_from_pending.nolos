@@ -1,0 +1,79 @@
+// N0103: once sent, a hold is settled only by its rail's answer or by escalate. A voluntary void,
+// capture, split_by or a second rail call on a Pending hold is rejected. The Timeout arm of a
+// defer holds a Pending hold with no evidence (decision (g)).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+account fees: Account<XAF>
+
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
+
+fn voluntary_void(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => hold.void("gave_up")
+    }
+  }
+}
+
+fn capture_in_a_branch(hold: Hold<XAF>, to: Msisdn, key: IdemKey, keep: Bool) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => {
+        if keep {
+          let m = hold.capture()
+          fees.credit(m)
+        } else {
+          escalate(hold)
+        }
+      }
+    }
+  }
+}
+
+fn second_rail_call(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => match Switch::transfer(hold, to, key.derive("again")) {
+        Committed(r2) => hold.post(r2)
+        Aborted(w) => hold.void(w)
+        Unknown(q) => escalate(hold, q)
+      }
+    }
+  }
+}
+
+flow split_in_a_loop(company: Wallet, staff: [Employee], batch: IdemKey) -> Result<(), Insufficient> {
+  let total = sum(staff.map(e -> e.salary))
+  let pool = company.reserve(total, expires = 2h)?
+  let parts = pool.split_by(staff, e -> e.salary)
+  for (e, part) in parts {
+    match Switch::transfer(part, e.msisdn, batch.derive(part.id)) {
+      Committed(r) => part.post(r)
+      Aborted(why) => part.void(why)
+      Unknown(p) => defer reconcile(p, every = 30s, until = part.expiry) {
+        Committed(r) => part.post(r)
+        Aborted(r) => part.void(r)
+        Timeout => {
+          let again = part.split_by(staff, x -> x.salary)
+          for (x, piece) in again {
+            escalate(piece)
+          }
+        }
+      }
+    }
+  }
+  Ok(())
+}

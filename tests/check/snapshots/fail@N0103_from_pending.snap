@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0103]: a voluntary `void` needs a Reserved hold, but `hold` may be Pending
+   --> fail/N0103_from_pending.nolos:18:18
+   |
+18 |       Timeout => hold.void("gave_up")
+   |                  ^^^^^^^^^^^^^^^^^^^^ a voluntary `void here
+   |
+   = help: once a hold is sent, only the rail's answer for it (or `escalate`) can settle it (`03` §5)
+
+
+error[N0103]: `capture` needs a Reserved hold, but `hold` may be Pending
+   --> fail/N0103_from_pending.nolos:32:19
+   |
+32 |           let m = hold.capture()
+   |                   ^^^^^^^^^^^^^^ capture here
+   |
+   = help: once a hold is sent, only the rail's answer for it (or `escalate`) can settle it (`03` §5)
+
+
+error[N0103]: a second rail call on `hold`, which is Pending
+   --> fail/N0103_from_pending.nolos:49:24
+   |
+49 |       Timeout => match Switch::transfer(hold, to, key.derive("again")) {
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a rail call here
+   |
+   = help: a hold makes at most one rail call; settle it with the rail's answer (`post`, `void`, `escalate`, `defer reconcile`) (`03` §5)
+
+
+error[N0103]: `split_by` needs a Reserved hold, but `part` may be Pending
+   --> fail/N0103_from_pending.nolos:70:23
+   |
+70 |           let again = part.split_by(staff, x -> x.salary)
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ split_by here
+   |
+   = help: once a hold is sent, only the rail's answer for it (or `escalate`) can settle it (`03` §5)

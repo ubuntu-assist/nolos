@@ -63,29 +63,38 @@ pub(crate) fn check(m: &Module) -> Vec<String> {
     errors
 }
 
-/// The values that may be `Pending` at the entry of each block, then every violation.
-fn function(f: &Function) -> Vec<String> {
-    let mut out = Vec::new();
-    if f.blocks.is_empty() {
-        return out;
-    }
-    let ty = |v: ValueId| f.value_ty(v);
-    let mut entry: HashMap<usize, BTreeSet<ValueId>> = HashMap::new();
-    entry.insert(0, BTreeSet::new());
-    let mut work = vec![0usize];
-    let step = |pending: &mut BTreeSet<ValueId>, inst: &Inst| {
-        if inst.op == Op::RailCall {
-            if let Some(Item::Call(_, args)) = inst.items.first() {
-                if let Some(Item::Val(h)) = args.first() {
-                    pending.insert(*h);
-                }
+/// Makes a `rail.call`'s hold `Pending`.
+pub(crate) fn pending_step(pending: &mut BTreeSet<ValueId>, inst: &Inst) {
+    if inst.op == Op::RailCall {
+        if let Some(Item::Call(_, args)) = inst.items.first() {
+            if let Some(Item::Val(h)) = args.first() {
+                pending.insert(*h);
             }
         }
-    };
+    }
+}
+
+/// The values that may be `Pending` at the entry of each reachable block: a `rail.call`'s hold,
+/// and a block parameter that receives one. Shared by rules 4 and 8.
+pub(crate) fn pending_at_entry(f: &Function) -> HashMap<usize, BTreeSet<ValueId>> {
+    pending_from(f, BTreeSet::new())
+}
+
+/// [`pending_at_entry`], with `start` already `Pending` at the entry (an arm's captured holds).
+pub(crate) fn pending_from(
+    f: &Function,
+    start: BTreeSet<ValueId>,
+) -> HashMap<usize, BTreeSet<ValueId>> {
+    let mut entry: HashMap<usize, BTreeSet<ValueId>> = HashMap::new();
+    if f.blocks.is_empty() {
+        return entry;
+    }
+    entry.insert(0, start);
+    let mut work = vec![0usize];
     while let Some(b) = work.pop() {
         let mut pending = entry[&b].clone();
         for inst in &f.blocks[b].insts {
-            step(&mut pending, inst);
+            pending_step(&mut pending, inst);
         }
         for t in f.blocks[b].term.targets() {
             let s = t.block as usize;
@@ -109,6 +118,17 @@ fn function(f: &Function) -> Vec<String> {
             }
         }
     }
+    entry
+}
+
+/// Every violation of rule 8 in `f`.
+fn function(f: &Function) -> Vec<String> {
+    let mut out = Vec::new();
+    if f.blocks.is_empty() {
+        return out;
+    }
+    let ty = |v: ValueId| f.value_ty(v);
+    let entry = pending_at_entry(f);
     let local = |v: ValueId, pending: &BTreeSet<ValueId>| {
         ty(v).is_some_and(|t| evidence(t) || (held(t) && pending.contains(&v)))
     };
@@ -152,7 +172,7 @@ fn function(f: &Function) -> Vec<String> {
                     ));
                 }
             }
-            step(&mut pending, inst);
+            pending_step(&mut pending, inst);
         }
         if let Term::Return(Some(v)) = &f.blocks[b].term {
             if local(*v, &pending) {

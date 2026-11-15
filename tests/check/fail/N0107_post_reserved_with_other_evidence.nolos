@@ -1,0 +1,25 @@
+// N0107 pins why post from Reserved cannot be written (ADR-0042): the only Receipt in reach is the
+// one for the hold that was sent, so posting a Reserved hold needs another hold's evidence.
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+account fees: Account<XAF>
+
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
+
+fn post_the_other(sent: Hold<XAF>, kept: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(sent, to, key) {
+    Committed(r) => {
+      kept.post(r)
+      escalate(sent)
+    }
+    Aborted(why) => {
+      sent.void(why)
+      escalate(kept)
+    }
+    Unknown(p) => {
+      escalate(sent, p)
+      escalate(kept)
+    }
+  }
+}

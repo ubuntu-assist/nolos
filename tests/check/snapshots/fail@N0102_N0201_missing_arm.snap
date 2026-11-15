@@ -12,7 +12,7 @@ error[N0201]: match is not exhaustive: missing `None`
   = help: add an arm for `None`
 
 
-error[N0102]: linear value `h` of type `Hold<XAF>` is dropped
+error[N0102]: `Hold<XAF>` `h` may reach end of flow in state Reserved
   --> fail/N0102_N0201_missing_arm.nolos:3:7
   |
 3 |   let h = w.reserve(a, expires = 1m)?

@@ -1,0 +1,49 @@
+// Every allowed transition of 03 §5 (ADR-0042): from Reserved a rail call, a voluntary void,
+// capture, split_by or escalate; from Pending post, void with the Abort, or escalate; in branches,
+// defer arms and loops over split_by parts.
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+account fees: Account<XAF>
+
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
+
+fn sent(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+}
+
+fn from_reserved(a: Hold<XAF>, b: Hold<XAF>, c: Hold<XAF>, which: Int) {
+  let before = a.amount
+  if which == 0 {
+    a.void("not_needed")
+    escalate(b)
+    escalate(c)
+  } else {
+    let m = a.capture()
+    fees.credit(m)
+    b.void("not_needed")
+    escalate(c)
+  }
+}
+
+flow per_part(company: Wallet, staff: [Employee], batch: IdemKey) -> Result<(), Insufficient> {
+  let total = sum(staff.map(e -> e.salary))
+  let pool = company.reserve(total, expires = 2h)?
+  let parts = pool.split_by(staff, e -> e.salary)
+  for (e, part) in parts {
+    if e.id == "skip" {
+      part.void("skipped")
+    } else {
+      sent(part, e.msisdn, batch.derive(part.id))
+    }
+  }
+  Ok(())
+}

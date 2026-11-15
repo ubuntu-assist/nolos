@@ -1,0 +1,40 @@
+// N0102 names the state a hold may end in (decision (e), ADR-0042).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+account fees: Account<XAF>
+
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
+
+fn left_reserved(w: Wallet, amt: Amount<XAF, 0>) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 10m)?
+  Ok(())
+}
+
+fn left_pending(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => {}
+    }
+  }
+}
+
+fn left_in_a_branch(hold: Hold<XAF>, settle: Bool) {
+  if settle {
+    escalate(hold)
+  }
+}
+
+fn early_exit(pool: Hold<XAF>, staff: [Employee]) {
+  let parts = pool.split_by(staff, e -> e.salary)
+  for (e, part) in parts {
+    if e.id == "stop" {
+      return
+    }
+    escalate(part)
+  }
+}

@@ -421,7 +421,9 @@ including a second rail call on a `Pending` hold (ADR-0023). `@copy` reads (`.am
   expiry never touches them.
 - A hold or collection in state `Reserved` or `Pending` at the end of any path → **N0102**.
 - Using a hold after a terminal transition, or an operation not allowed in its state or type
-  (e.g. a voluntary `void` from `Pending`, `capture` on a `Collection`) → **N0103**.
+  (e.g. a voluntary `void` from `Pending`, `capture` on a `Collection`) → **N0103**, naming the
+  state; such a use is never also N0101 (ADR-0042). A hold enters each arm of a
+  `defer reconcile` in its state at the `defer`.
 - Moving a `Pending` hold or its evidence anywhere but `post`, `void`, `escalate` or a
   `defer reconcile` in the same body → **N0111**.
 

@@ -155,7 +155,7 @@ fn the_verifier_rejects_what_each_rule_forbids() {
             }
         }
     }
-    for rule in [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12] {
+    for rule in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] {
         assert!(covered.contains(&rule), "no test breaks rule {rule}");
     }
 }
@@ -453,9 +453,9 @@ fn deferred_rule_10_idempotency() {
 
 /// A rule cannot leave `DEFERRED` by accident: the list is exactly what ADR-0033 deferred,
 /// minus rules a later change implements and removes here too (rule 10, ADR-0039; rule 8,
-/// ADR-0041).
+/// ADR-0041; rule 4, ADR-0042).
 #[test]
 fn the_deferred_rules_are_the_ones_recorded() {
     let rules: Vec<u32> = DEFERRED.iter().map(|(r, _)| *r).collect();
-    assert_eq!(rules, [4, 9]);
+    assert_eq!(rules, [9]);
 }

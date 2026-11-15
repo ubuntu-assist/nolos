@@ -18,7 +18,7 @@ use nolos_diagnostics::Diagnostic;
 use nolos_hir::{BodyId, Package};
 use nolos_mir::*;
 use nolos_span::Span;
-use nolos_types::{Kind, TyCtxt};
+use nolos_types::{Kind, Ty, TyCtxt};
 
 use crate::bitset::BitSet;
 use crate::dataflow::{solve, Analysis, Edge, Lattice, Root};
@@ -663,8 +663,26 @@ fn check_body(body: &Body, package: &Package, tcx: &mut TyCtxt) -> Vec<Diagnosti
             _ => None,
         })
         .collect();
+    // ADR-0042: a hold used after a terminal transition is the typestate check's N0103, not
+    // N0101, so one mistake gets one code.
+    let typestate = crate::typestate::findings(body, tcx);
+    let terminal: HashSet<Span> = typestate
+        .iter()
+        .filter(|f| f.terminal)
+        .map(|f| f.diagnostic.primary.span)
+        .collect();
     let mut seen = HashSet::new();
     findings.retain(|f| {
+        if let Finding::UseAfterMove { span, path, .. } = f {
+            let local = check.paths.place(*path).local;
+            let held = matches!(
+                tcx.get(body.locals[local].ty),
+                Ty::Hold(..) | Ty::Collection(..)
+            );
+            if held && terminal.contains(span) {
+                return false;
+            }
+        }
         let local = root(&check, f);
         let key = match f {
             Finding::UseAfterMove { path, .. } => {
@@ -685,8 +703,30 @@ fn check_body(body: &Body, package: &Package, tcx: &mut TyCtxt) -> Vec<Diagnosti
         seen.insert(key)
     });
 
-    let report = report::Report::new(&check, &results, package, tcx);
+    // The other way round: a hold that is linearity's mistake (moved inside a loop, or used after
+    // a move that is not a transition) gets no N0103 for the same cause.
+    let moved_at: HashSet<(Span, Local)> = findings
+        .iter()
+        .filter_map(|f| match f {
+            Finding::UseAfterMove { span, path, .. } => {
+                Some((*span, check.paths.place(*path).local))
+            }
+            _ => None,
+        })
+        .collect();
+    let typestate: Vec<Diagnostic> = typestate
+        .into_iter()
+        .filter(|f| match f.local {
+            Some(l) => !in_loop.contains(&l) && !moved_at.contains(&(f.diagnostic.primary.span, l)),
+            None => true,
+        })
+        .map(|f| f.diagnostic)
+        .collect();
+
+    let holds = crate::typestate::analyze(body, tcx);
+    let report = report::Report::new(&check, &results, package, tcx, &holds);
     let mut out: Vec<Diagnostic> = findings.iter().map(|f| report.diagnostic(f)).collect();
+    out.extend(typestate);
     out.sort_by_key(|d| (d.primary.span.start, d.code));
     out
 }

@@ -1,7 +1,7 @@
 ---
 source: crates/nolos-driver/tests/check.rs
 ---
-error[N0102]: `hold` of type `Hold<XAF>` is moved on some paths only
+error[N0102]: `Hold<XAF>` `hold` may reach end of flow in state Pending
    --> fail/N0102_defer_arm.nolos:14:7
    |
  7 |   let hold = from.reserve(amt, expires = 120s)?

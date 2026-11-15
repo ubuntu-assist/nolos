@@ -20,6 +20,8 @@ pub(super) struct Report<'a> {
     results: &'a Results<State>,
     package: &'a Package,
     tcx: &'a TyCtxt,
+    /// The typestate of holds and collections, for N0102's state (ADR-0042).
+    holds: &'a crate::typestate::HoldStates,
 }
 
 impl<'a> Report<'a> {
@@ -28,12 +30,14 @@ impl<'a> Report<'a> {
         results: &'a Results<State>,
         package: &'a Package,
         tcx: &'a TyCtxt,
+        holds: &'a crate::typestate::HoldStates,
     ) -> Self {
         Self {
             check,
             results,
             package,
             tcx,
+            holds,
         }
     }
 
@@ -298,10 +302,29 @@ impl<'a> Report<'a> {
             } => {
                 let (name, ty) = (self.name(*path), self.type_of(*path));
                 let named = name != "this value";
-                let message = match (*maybe, named) {
-                    (true, _) => format!("{name} of type `{ty}` is moved on some paths only"),
-                    (false, true) => format!("linear value {name} of type `{ty}` is dropped"),
-                    (false, false) => format!("this linear value of type `{ty}` is dropped"),
+                // Decision (e): for a hold or collection, the state it may end in.
+                let place = self.check.paths.place(*path);
+                let held = place.projection.is_empty()
+                    && matches!(
+                        self.tcx.get(self.body().locals[place.local].ty),
+                        Ty::Hold(..) | Ty::Collection(..)
+                    );
+                let open = held
+                    .then(|| {
+                        self.holds
+                            .at_exit(self.body(), self.tcx, *block, place.local)
+                    })
+                    .flatten()
+                    .map(|s| s.without(crate::typestate::States::TERMINAL))
+                    .filter(|s| !s.is_empty());
+                let message = match (open, *maybe, named) {
+                    (Some(s), _, _) => format!(
+                        "`{ty}` {name} may reach end of flow in state {}",
+                        s.describe()
+                    ),
+                    (None, true, _) => format!("{name} of type `{ty}` is moved on some paths only"),
+                    (None, false, true) => format!("linear value {name} of type `{ty}` is dropped"),
+                    (None, false, false) => format!("this linear value of type `{ty}` is dropped"),
                 };
                 let binding = self.body().locals[self.check.paths.place(*path).local].span;
                 let (mut steps, chain) = self.witness(*path, *block);
