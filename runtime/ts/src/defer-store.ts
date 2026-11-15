@@ -137,7 +137,10 @@ export class InMemoryDeferStore implements DeferStore {
     const due = [...this.rows.values()]
       .filter(
         (r) =>
-          (r.state === "scheduled" && r.nextRunAt <= now && (r.leaseUntil === undefined || r.leaseUntil < now)) ||
+          // Due at its next run or at `until`, whichever comes first (ADR-0046's note).
+          (r.state === "scheduled" &&
+            (r.nextRunAt <= now || r.untilAt <= now) &&
+            (r.leaseUntil === undefined || r.leaseUntil < now)) ||
           ((r.state === "running" || r.state === "done") && r.leaseUntil !== undefined && r.leaseUntil < now),
       )
       .sort((a, b) => a.nextRunAt - b.nextRunAt || (a.id < b.id ? -1 : 1))

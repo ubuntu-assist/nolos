@@ -418,8 +418,9 @@ generated code, a `Clock`, and a journal.
    - `until_at` is always finite (N0206). If the request's send time and the adapter's
      `idempotency_retention` are known, it is clamped to `sent_at + idempotency_retention`, and
      the clamp is journaled.
-2. **Lease.** A worker selects due rows (`state = 'scheduled' AND next_run_at <= now`, with no
-   lease or an expired one), and `running` rows whose lease lapsed (step 5), `FOR UPDATE SKIP
+2. **Lease.** A worker selects due rows (`state = 'scheduled' AND (next_run_at <= now OR
+   until_at <= now)`, with no lease or an expired one: a row whose `until` comes before its next
+   run is due at `until`, so its timeout never runs late, ADR-0046), and `running` rows whose lease lapsed (step 5), `FOR UPDATE SKIP
    LOCKED`, sets `lease_owner` and `lease_until =
    now + lease` (30 s by default) and bumps `version`, in one transaction. Two workers never
    lease the same row.

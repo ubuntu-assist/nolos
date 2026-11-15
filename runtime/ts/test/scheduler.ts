@@ -207,6 +207,39 @@ export function schedulerSuite(name: string, make: (clock: ManualClock) => Promi
       expect(await ledger.state(hold)).toBe("Escalated");
     });
 
+    // ADR-0046's note, found by the simulator: `until` between two runs. The timeout arm runs at
+    // `until`, not at the next run after it.
+    it("runs the timeout arm at until when until comes before the next run", async () => {
+      const { clock, s, ledger, status, runs, worker, alice } = await setup();
+      const r = await ledger.reserve(alice, xaf(10n), { expiresAt: 100_000 });
+      if (r.tag !== "Ok") throw new Error("no hold");
+      const w = worker("u");
+      const start = clock.now();
+      const id = await ledger.transaction(async (tx) => {
+        await tx.markPending(r.value, { binding: "mtn", key: "k-until", requestHash: "h" });
+        return w.schedule(tx, {
+          deferId: "p2p_0",
+          probe: { binding: "mtn", key: "k-until", holdId: r.value.id },
+          captured: [r.value, "until", 1n],
+          everyMs: 30_000,
+          until: start + 45_000,
+        });
+      });
+      // First run at +30 s: Unknown, rescheduled for +60 s, after `until`.
+      clock.advance(30_000);
+      expect(await w.runDue()).toMatchObject({ rescheduled: 2 });
+      expect((await w.row(id)).nextRunAt).toBe(start + 60_000);
+      // At `until` exactly, the timeout arm runs, without asking.
+      clock.advance(15_000);
+      const asked = status.asked;
+      await w.runDue();
+      expect(await w.row(id)).toMatchObject({ state: "done", arm: "timeout" });
+      expect(status.asked).toBe(asked);
+      expect(runs.filter((a) => a === "timeout")).toHaveLength(1);
+      expect(await ledger.state(r.value)).toBe("Escalated");
+      void s;
+    });
+
     it("gives the arm what the defer captured", async () => {
       const { clock, status, hold, seen, a } = await setup();
       clock.advance(30_000);

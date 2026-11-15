@@ -12,6 +12,9 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
   `remittance`, `payroll` and the `durable`, `arms` and `aggregator` programs run with no faults
   and with `crash_after(n)` at every effect; one sabotaged case per invariant shows each check
   can fail. The roadmap's simulator item is split: the full fault vocabulary is prompt 35.
+- The defer scheduler leases a scheduled row at `until` as well as at its next run, in memory and
+  on Postgres: a timeout whose `until` fell between two runs ran at the next run (ADR-0046's
+  note, found by the simulator).
 - M4, Aggregator_Generic (ADR-0045): a built-in adapter (`import rails::aggregator`) with
   `payout` (outbound) and `charge` (internal), `idempotency = reject`, final aborts, the key
   echoed. N0917 rejects `aborts_final = false` until `HttpRail` enforces non-final failures. The

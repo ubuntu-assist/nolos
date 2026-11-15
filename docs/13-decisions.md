@@ -2432,11 +2432,18 @@ runs now.
   once: the retry learns a "not yet" request's fate by lookup, after the rail decided, so the
   program takes the decided path directly (the TypeScript harness's fake rails always answer
   final, so it never meets this).
-- Crash equivalence compares journals without A4's `never_received` entries: they record when a
+- Crash equivalence leaves out of the journals it compares exactly one kind of entry,
+  `never_received` (A4 evidence, ADR-0044 decision 8), and nothing else: every other entry, its
+  kind and its payload (hold ids renamed), is compared in order. `never_received` records when a
   lookup happened, and a retry's later lookup may cross `not_found_final_after` where the run
-  without the crash did not.
+  without the crash did not. The filter is the single `kind != "never_received"` in
+  `nolos-sim`'s `check::snapshot`.
 - A scheduled defer row is due at its next run or at `until`, whichever comes first, so a
-  timeout is never later than `until`.
+  timeout is never later than `until`. The TypeScript scheduler had the same bug: both
+  `InMemoryDeferStore` and `PostgresDeferStore` leased a scheduled row only at `next_run_at`, so
+  when `until` fell between two runs, the timeout arm ran at the next run instead. Both now lease
+  it at `until` too (`07` §3 step 2), and the scheduler suite tests it on memory, PGlite and
+  Postgres.
 - A `split` whose parts do not fit stops the simulation with `SimError::SplitFailed`: `05` §2's
   "the function stops and what it owns is escalated" is not in the TypeScript runtime either,
   and no program the simulator runs can fail a split.

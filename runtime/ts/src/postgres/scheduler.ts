@@ -122,7 +122,9 @@ export class PostgresDeferStore implements DeferStore {
         `UPDATE defers SET lease_owner = $1, lease_until = $2, version = version + 1
          WHERE id IN (
            SELECT id FROM defers
-           WHERE (state = 'scheduled' AND next_run_at <= $3 AND (lease_until IS NULL OR lease_until < $3))
+           -- Due at its next run or at \`until\`, whichever comes first (ADR-0046's note).
+           WHERE (state = 'scheduled' AND (next_run_at <= $3 OR until_at <= $3)
+                  AND (lease_until IS NULL OR lease_until < $3))
               OR (state IN ('running', 'done') AND lease_until < $3)
            ORDER BY next_run_at, id LIMIT $4 FOR UPDATE SKIP LOCKED)
          RETURNING id, defer_id, probe_json, captured_json, every_ms::text AS every_ms,
