@@ -86,7 +86,7 @@ sensible diagnostics and a full module.
 
 - [x] **Pending stays local (G1)**: N0111, N0112 (ADR-0023) and verifier rule 8, moved from M3
       (ADR-0033). First, before typestate: rule 8's tripwire is tied to this item
-- [ ] **Atomic segments** (flows and durable functions, ADR-0043): each segment one ledger
+- [x] **Atomic segments** (flows and durable functions, ADR-0043): each segment one ledger
       transaction across function frames, the invocation recorded in the first segment's
       transaction (ADR-0040), resume from the last checkpoint by lookup, a notification outbox,
       N0608 for a `Pin` live across a checkpoint, `Interrupted` only on an IR hash mismatch; then

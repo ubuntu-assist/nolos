@@ -14,7 +14,7 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
   and `PostgresInvocations` are gone (`segments`, `durable`, `InMemoryDurable`,
   `PostgresDurable`, migration `0005_segments.sql`). Arms run by the scheduler journal in their
   own transaction. Crash tests cover every checkpoint of every example with rail calls, on
-  memory, PGlite and Postgres.
+  memory, PGlite and Postgres. Ticked with 0cb1434 fully green, fuzz included.
 - M4, Typestate (G3, ADR-0042): the `03` §5 automaton for holds and collections; N0103 for a
   transition from the wrong state, a use after settling (never also N0101) and `capture` or
   `split_by` on a collection; N0108; N0102 names the state; verifier rule 4. Ticked with 148cef9
