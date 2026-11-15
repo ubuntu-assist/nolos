@@ -1,0 +1,75 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module list_shapes
+  (import mojaloop mod:rails::mojaloop)
+  (rail Switch rails::mojaloop::Mojaloop_FSPIOP_v1_1)
+  (account fees (prelude:Account cur:XAF))
+  (record Employee
+    (field id prelude:String)
+    (field msisdn prelude:Msisdn)
+    (field salary (prelude:Amount cur:XAF int:0)))
+  (fn holds_alone
+    (params (param a#0 (prelude:Hold cur:XAF)))
+    (block (for h#1 (list a#0) (block (tail (escalate h#1))))))
+  (fn holds_with_copy
+    (params (param pool#0 (prelude:Hold cur:XAF)) (param staff#1 (list list_shapes::Employee)))
+    (block
+      (let parts#3 (method pool#0 split_by staff#1 (lambda e#2 (field e#2 salary))))
+      (for (tuple e#4 part#5) parts#3 (block (tail (escalate part#5))))))
+  (fn money_alone
+    (params (param a#0 (prelude:Money cur:XAF int:0)) (param b#1 (prelude:Money cur:XAF int:0)))
+    (block (for m#2 (list a#0 b#1) (block (tail (method list_shapes::fees credit m#2))))))
+  (fn copy_nested
+    (params (param grid#0 (list (list prelude:Int))))
+    (ret prelude:Int)
+    (block (let n#1 int:0) (tail n#1)))
+  (fn copy_list_in_an_arm
+    (params
+      (param hold#0 (prelude:Hold cur:XAF))
+      (param to#1 prelude:Msisdn)
+      (param key#2 prelude:IdemKey))
+    (block
+      (tail
+        (match
+          (call (path list_shapes::Switch transfer) hold#0 to#1 key#2)
+          (arm (variant prelude:Committed r#3) (method hold#0 post r#3))
+          (arm (variant prelude:Aborted why#4) (method hold#0 void why#4))
+          (arm
+            (variant prelude:Unknown p#5)
+            (defer p#5
+              (= every duration:30s)
+              (= until (field hold#0 expiry))
+              (arm (variant prelude:Committed r#6) (method hold#0 post r#6))
+              (arm (variant prelude:Aborted r#7) (method hold#0 void r#7))
+              (arm
+                (variant prelude:Timeout)
+                (block (let tries#8 (list int:1 int:2 int:3)) (tail (escalate hold#0)))))))))))
+
+(module list_shapes
+  (fn holds_alone (fn(Hold<XAF, ι0>) -> ()) (a#0 Hold<XAF, ι0>) (h#1 Hold<XAF, ι0>))
+  (fn holds_with_copy
+    (fn(Hold<XAF, ι1>, [Employee]) -> ())
+    (pool#0 Hold<XAF, ι1>)
+    (staff#1 [Employee])
+    (e#2 Employee)
+    (parts#3 [∃ι*.(Employee, Hold<XAF, ι*>)])
+    (e#4 Employee)
+    (part#5 Hold<XAF, ι3>))
+  (fn money_alone
+    (fn(Money<XAF, 0>, Money<XAF, 0>) -> ())
+    (a#0 Money<XAF, 0>)
+    (b#1 Money<XAF, 0>)
+    (m#2 Money<XAF, 0>))
+  (fn copy_nested (fn([[Int]]) -> Int) (grid#0 [[Int]]) (n#1 Int))
+  (fn copy_list_in_an_arm
+    (fn(Hold<XAF, ι2>, Msisdn, IdemKey) -> ())
+    (hold#0 Hold<XAF, ι2>)
+    (to#1 Msisdn)
+    (key#2 IdemKey)
+    (r#3 Receipt<ι2>)
+    (why#4 Abort<ι2>)
+    (p#5 Probe<ι2>)
+    (r#6 Receipt<ι2>)
+    (r#7 Abort<ι2>)
+    (tries#8 [Int])))

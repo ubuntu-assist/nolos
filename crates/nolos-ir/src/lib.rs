@@ -14,6 +14,7 @@ mod inst_types;
 mod lower;
 mod op;
 mod parse;
+mod pending;
 mod print;
 mod region;
 mod slots;

@@ -1,7 +1,7 @@
 ; expect: rule 11
 module t
 
-flow @t::f(%h: Hold<XAF, ι0>, %k: IdemKey) -> () effects{} durable {
+fn @t::f(%h: Hold<XAF, ι0>, %k: IdemKey) -> () effects{} durable {
 bb0:
   %o: Outcome<ι0> = rail.call t::R::send(%h), key=%k
   switch.outcome %o, committed: bb1, aborted: bb2, unknown: bb3

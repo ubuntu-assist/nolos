@@ -1,0 +1,73 @@
+; expect: rule 8
+; A collection expected on MTN_MoMo is sent through another binding (ADR-0023, ADR-0041).
+module merchant_pay
+rail merchant_pay::MTN_MoMo : rails::gsma::GsmaMM_v1_2
+rail merchant_pay::Other : rails::gsma::GsmaMM_v1_2
+defer #0 (Merchant, Amount<XAF, 0>, Collection<MTN_MoMo, XAF, ι0>) committed=@merchant_pay::pay$d0$committed, aborted=@merchant_pay::pay$d0$aborted, timeout=@merchant_pay::pay$d0$timeout
+
+flow @merchant_pay::pay(%c: Customer, %m: Merchant, %amt: Amount<XAF, 0>, %key: IdemKey) -> () within 4s effects{journal,ledger,notify,rail(merchant_pay::MTN_MoMo),rail(merchant_pay::Other),reconcile} durable audit {
+bb0:
+  %lit: Percent = const.percent "1%"
+  %fee: Amount<XAF, 0> = amount.percent %amt, %lit, round=up
+  %t7: Amount<XAF, 0> = add.amount %amt, %fee
+  journal.emit expect, [%t7, merchant_pay::MTN_MoMo]
+  %hold: Collection<MTN_MoMo, XAF, ι0> = ledger.expect merchant_pay::MTN_MoMo, %t7, expires=120s
+  %msisdn: Msisdn = read %c, field=msisdn
+  journal.emit rail_call, [%hold, %msisdn, %key]
+  checkpoint #seg_1, live=[%c, %m, %amt, %hold], key=%key, hold=%hold, request=[%hold, %msisdn]
+  %t8: Outcome<ι0> = rail.call merchant_pay::Other::debit(%hold, %msisdn), key=%key
+  switch.outcome %t8, committed: bb1, aborted: bb2, unknown: bb3
+bb1(%r: Receipt<ι0>):
+  journal.emit post, [%hold, %r]
+  %t11: Money<XAF, 0> = ledger.post %hold, %r
+  call @merchant_pay::pay_out(%t11, %m, %amt)
+  %name: String = read %m, field=name
+  %t12: String = format "Paid ", %amt, " to ", %name
+  %msisdn.1: Msisdn = read %c, field=msisdn
+  notify.sms %msisdn.1, %t12
+  jump bb4
+bb2(%why: Abort<ι0>):
+  journal.emit void, [%hold, %why]
+  ledger.void %hold, %why
+  jump bb4
+bb3(%p: Probe<ι0>):
+  %expiry: Instant = read %hold, field=expiry
+  defer.schedule #0, probe=%p, every=30s, until=%expiry, captured=[%m, %amt, %hold]
+  jump bb4
+bb4:
+  return ()
+}
+
+fn @merchant_pay::pay_out(%funds: Money<XAF, 0>, %m: Merchant, %amt: Amount<XAF, 0>) -> () effects{journal,ledger} audit {
+bb0:
+  %t5: [Amount<XAF, 0>] = list.make %amt
+  %part: Money<XAF, 0>, %part.1: Remainder<XAF> = split %funds, [%t5], owned=[]
+  %wallet: Wallet = read %m, field=wallet
+  journal.emit credit, [%wallet, %part]
+  ledger.credit %wallet, %part
+  journal.emit credit, [%part.1, merchant_pay::fees]
+  ledger.credit merchant_pay::fees, %part.1
+  return ()
+}
+
+arm @merchant_pay::pay$d0$committed(%m: Merchant, %amt: Amount<XAF, 0>, %hold: Collection<MTN_MoMo, XAF, ι0>, %payload: Receipt<ι0>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit post, [%hold, %payload]
+  %t19: Money<XAF, 0> = ledger.post %hold, %payload
+  call @merchant_pay::pay_out(%t19, %m, %amt)
+  return ()
+}
+
+arm @merchant_pay::pay$d0$aborted(%m: Merchant, %amt: Amount<XAF, 0>, %hold: Collection<MTN_MoMo, XAF, ι0>, %payload: Abort<ι0>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit void, [%hold, %payload]
+  ledger.void %hold, %payload
+  return ()
+}
+
+arm @merchant_pay::pay$d0$timeout(%m: Merchant, %amt: Amount<XAF, 0>, %hold: Collection<MTN_MoMo, XAF, ι0>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit escalate, [%hold]
+  escalate %hold
+  return ()
+}

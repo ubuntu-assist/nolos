@@ -6,7 +6,7 @@ rail t::Switch : rails::gsma::GsmaMM_v1_2
 extern @t::fee(Amount<XAF, 0>) -> Amount<XAF, 0>
 defer #0 (Hold<XAF, ι0>) committed=@t::send$d0$committed, aborted=@t::send$d0$aborted, timeout=@t::send$d0$timeout
 
-flow @t::send(%hold: Hold<XAF, ι0>, %to: Msisdn, %key: IdemKey) -> () effects{journal,ledger,rail(t::Switch),reconcile} durable audit {
+fn @t::send(%hold: Hold<XAF, ι0>, %to: Msisdn, %key: IdemKey) -> () effects{journal,ledger,rail(t::Switch),reconcile} durable audit {
 bb0:
   journal.emit rail_call, [%hold, %to, %key]
   checkpoint #seg_1, live=[%hold], key=%key, hold=%hold, request=[%hold, %to]

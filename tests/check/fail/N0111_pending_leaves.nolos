@@ -1,0 +1,73 @@
+// N0111: a Pending hold, or the evidence bound in a match arm, leaves the body that made the
+// rail call: stored in a tuple, or passed to a fn (ADR-0023, ADR-0041). Evidence types cannot be
+// written, so returning `r` or passing it on is already N0312; storing it is the case here.
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
+
+fn finish(hold: Hold<XAF>) {
+  escalate(hold)
+}
+
+// Straight-line: the arm's receipt and the Pending hold go into a tuple.
+fn stored(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => {
+      let pair = (hold, r)
+      let (h, e) = pair
+      h.post(e)
+    }
+    Aborted(why) => hold.void(why)
+    Unknown(p) => escalate(hold, p)
+  }
+}
+
+// A branch: only one side stores the evidence.
+fn in_a_branch(hold: Hold<XAF>, to: Msisdn, key: IdemKey, keep: Bool) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => {
+      if keep {
+        let pair = (hold, r)
+        let (h, e) = pair
+        h.post(e)
+      } else {
+        hold.post(r)
+      }
+    }
+    Aborted(why) => hold.void(why)
+    Unknown(p) => escalate(hold, p)
+  }
+}
+
+// A defer arm: the captured hold is still Pending there (decision (g)).
+fn in_a_defer_arm(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => finish(hold)
+    }
+  }
+}
+
+// A loop over split_by parts: each part is Pending after its rail call.
+flow in_a_loop(company: Wallet, staff: [Employee], batch: IdemKey) -> Result<(), Insufficient> {
+  let total = sum(staff.map(e -> e.salary))
+  let pool = company.reserve(total, expires = 2h)?
+  let parts = pool.split_by(staff, e -> e.salary)
+  for (e, part) in parts {
+    match Switch::transfer(part, e.msisdn, batch.derive(part.id)) {
+      Committed(r) => {
+        let pair = (part, r)
+        let (h, x) = pair
+        h.post(x)
+      }
+      Aborted(why) => part.void(why)
+      Unknown(p) => escalate(part, p)
+    }
+  }
+  Ok(())
+}

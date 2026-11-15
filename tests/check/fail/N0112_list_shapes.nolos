@@ -1,0 +1,77 @@
+// N0112: a list of holds pairs each hold only with Copy values, and lists of linear values do
+// not nest (ADR-0023). Checked on every list type, written or inferred.
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+account fees: Account<XAF>
+
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
+
+// Straight-line: a hold paired with Money.
+fn paired_with_money(m: Money<XAF,0>, h: Hold<XAF>) {
+  let pairs = [(m, h)]
+  for (money, hold) in pairs {
+    fees.credit(money)
+    escalate(hold)
+  }
+}
+
+// A branch: a list of lists of holds.
+fn nested(a: Hold<XAF>, b: Hold<XAF>, deep: Bool) {
+  if deep {
+    let lists = [[a]]
+    for inner in lists {
+      for h in inner {
+        escalate(h)
+      }
+    }
+    escalate(b)
+  } else {
+    escalate(a)
+    escalate(b)
+  }
+}
+
+// A loop over split_by parts: inside the loop, a part in a nested list.
+fn in_a_loop(pool: Hold<XAF>, staff: [Employee]) {
+  let parts = pool.split_by(staff, e -> e.salary)
+  for (e, part) in parts {
+    let again = [[part]]
+    for inner in again {
+      for h in inner {
+        escalate(h)
+      }
+    }
+  }
+}
+
+// A defer arm: a list pairing the captured hold with Money.
+fn in_a_defer_arm(hold: Hold<XAF>, bonus: Money<XAF,0>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => {
+      hold.post(r)
+      fees.credit(bonus)
+    }
+    Aborted(why) => {
+      hold.void(why)
+      fees.credit(bonus)
+    }
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => {
+        hold.post(r)
+        fees.credit(bonus)
+      }
+      Aborted(r) => {
+        hold.void(r)
+        fees.credit(bonus)
+      }
+      Timeout => {
+        let left = [(bonus, hold)]
+        for (m, h) in left {
+          fees.credit(m)
+          escalate(h)
+        }
+      }
+    }
+  }
+}

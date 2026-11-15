@@ -2100,6 +2100,44 @@ entry links it to the hold's open escalation. Until this, the ledger's refusal r
 back and it was leased again after every lease, for ever. The scheduler's `journal` is now
 required.
 
+## ADR-0041 — Pending stays local: the allowed moves, and the start of the typestate lattice
+**Status:** Accepted
+**Context:** M4's first item enforces N0111, N0112 and verifier rule 8 (ADR-0023, moved here by
+ADR-0033). `03` §4 lists the only moves a `Pending` value may make: into `post`, `void`,
+`escalate` or a `defer reconcile` capture. Three uses the language already relies on are not on
+that list, and N0111 needs to know a hold is `Pending` before the Typestate item exists.
+
+**Decision:**
+1. **Three more allowed moves** keep a `Pending` value in its body:
+   - consuming a hold-bound probe through `R::status(p)` / `p.status()` (ADR-0024, ADR-0032);
+   - moving a probe into a `defer reconcile(p, …)` header;
+   - `match` on an `Outcome<ι>`.
+   Values bound in match arms (`r`, `why`, `p`) are hold-bound evidence and stay local: N0111
+   applies to them. Evidence types cannot be written (N0312), so a function can neither take nor
+   return one; storing one in a tuple, record, list or variant is N0111.
+2. **N0111 is reported** where a `Pending` hold or collection, or hold-bound evidence, is passed
+   to a `fn` or `flow`, returned, or stored in a tuple, record, list or variant. Moving it into
+   another local, or a block parameter in the IR, keeps it here.
+3. **"May be `Pending`" is the first element of the typestate lattice**, not a separate pass:
+   `nolos-check`'s `typestate` module tracks each hold and collection local as a set of states,
+   joined by union. A rail call makes its hold or collection argument `Pending` on that path,
+   a written type means `Reserved`, and a `defer` arm starts from the state at its `defer`
+   (roadmap decision (g)). The Typestate item extends the set with the automaton's other states.
+4. **N0112** is checked in typeck on every expression's resolved type: where a list's element
+   holds a hold or collection, its other components must be Copy, and a list of linear values
+   may not contain another such list.
+5. **Verifier rule 8** re-checks all of `05` §4's clauses: no `Pending` value or hold-bound
+   evidence as a `call` argument, a `return` operand or an aggregate component; a `rail.call` on
+   a `Collection` names the binding that created it; flow signatures are Copy. It leaves
+   `DEFERRED`; its tripwire stays tied to the item. Hand-written `.kir` fixtures that declared a
+   flow taking a hold become `fn`s, which is what the language allows.
+
+**Guarantees affected:** G1 is now enforced for `Pending` values (N0111, rule 8) and packed
+lists (N0112). None weakened.
+
+**Consequences:** `03` §4 and `01` §5 list the three moves. The roadmap's Typestate item builds
+on the `typestate` module.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0112]: list `[(Money<XAF, 0>, Hold<XAF>)]` pairs a hold with a value that is not Copy
+   --> fail/N0112_list_shapes.nolos:12:15
+   |
+12 |   let pairs = [(m, h)]
+   |               ^^^^^^^^ this list
+   |
+   = help: a list of holds pairs each hold only with Copy values, such as a record of ids and amounts, and lists of linear values do not nest (ADR-0023)
+
+
+error[N0112]: list `[[Hold<XAF>]]` nests a list of linear values in another
+   --> fail/N0112_list_shapes.nolos:22:17
+   |
+22 |     let lists = [[a]]
+   |                 ^^^^^ this list
+   |
+   = help: a list of holds pairs each hold only with Copy values, such as a record of ids and amounts, and lists of linear values do not nest (ADR-0023)
+
+
+error[N0112]: list `[[Hold<XAF>]]` nests a list of linear values in another
+   --> fail/N0112_list_shapes.nolos:39:17
+   |
+39 |     let again = [[part]]
+   |                 ^^^^^^^^ this list
+   |
+   = help: a list of holds pairs each hold only with Copy values, such as a record of ids and amounts, and lists of linear values do not nest (ADR-0023)
+
+
+error[N0112]: list `[(Money<XAF, 0>, Hold<XAF>)]` pairs a hold with a value that is not Copy
+   --> fail/N0112_list_shapes.nolos:69:20
+   |
+69 |         let left = [(bonus, hold)]
+   |                    ^^^^^^^^^^^^^^^ this list
+   |
+   = help: a list of holds pairs each hold only with Copy values, such as a record of ids and amounts, and lists of linear values do not nest (ADR-0023)

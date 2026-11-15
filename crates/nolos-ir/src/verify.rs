@@ -2,8 +2,9 @@
 //! stage can break one. A failure is an internal compiler error: `nolos-check` should have
 //! rejected the program first.
 //!
-//! Rules 1, 2, 3, 5, 6, 7, 9, 10, 11 and 12 run here, with rule 2's instructions in
-//! [`crate::inst_types`] and rule 10 in [`crate::idem`] (ADR-0039). [`DEFERRED`] lists the others, each with the
+//! Rules 1, 2, 3, 5, 6, 7, 8, 9, 10, 11 and 12 run here, with rule 2's instructions in
+//! [`crate::inst_types`], rule 8 in [`crate::pending`] (ADR-0041) and rule 10 in
+//! [`crate::idem`] (ADR-0039). [`DEFERRED`] lists the others, each with the
 //! roadmap item it waits for (ADR-0033 decision 16).
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -14,11 +15,7 @@ use crate::*;
 /// A rule, or part of one, not checked yet, and the text of the roadmap item it waits for. A
 /// test fails once that item is ticked while the rule is still listed here. Rule 9 checks
 /// effect sets and `until` now; only its reconciliation-context restrictions (N0603) wait.
-pub const DEFERRED: &[(u32, &str)] = &[
-    (4, "**Typestate (G3)**"),
-    (8, "**Pending stays local (G1)**"),
-    (9, "Effects + budgets (G4)"),
-];
+pub const DEFERRED: &[(u32, &str)] = &[(4, "**Typestate (G3)**"), (9, "Effects + budgets (G4)")];
 
 pub(crate) struct V<'a> {
     pub(crate) m: &'a Module,
@@ -648,6 +645,7 @@ pub fn verify(m: &Module) -> Result<(), Vec<String>> {
     }
     // Rule 10 follows keys across functions and defer arms, so it runs on the whole module.
     errors.extend(crate::idem::check(m));
+    errors.extend(crate::pending::check(m));
     if errors.is_empty() {
         Ok(())
     } else {

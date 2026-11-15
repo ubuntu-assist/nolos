@@ -1,0 +1,47 @@
+// Lists that N0112 accepts (ADR-0023): holds alone or with Copy values, Money alone, and nested
+// lists of Copy values.
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+account fees: Account<XAF>
+
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
+
+fn holds_alone(a: Hold<XAF>) {
+  for h in [a] {
+    escalate(h)
+  }
+}
+
+fn holds_with_copy(pool: Hold<XAF>, staff: [Employee]) {
+  let parts = pool.split_by(staff, e -> e.salary)
+  for (e, part) in parts {
+    escalate(part)
+  }
+}
+
+fn money_alone(a: Money<XAF,0>, b: Money<XAF,0>) {
+  for m in [a, b] {
+    fees.credit(m)
+  }
+}
+
+fn copy_nested(grid: [[Int]]) -> Int {
+  let n = 0
+  n
+}
+
+fn copy_list_in_an_arm(hold: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => {
+        let tries = [1, 2, 3]
+        escalate(hold)
+      }
+    }
+  }
+}

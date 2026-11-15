@@ -3,7 +3,7 @@
 module t
 rail t::R : rails::gsma::GsmaMM_v1_2
 
-flow @t::f(%h: Hold<XAF, ι0>, %g: Hold<XAF, ι1>, %to: Msisdn, %k: IdemKey) -> () effects{rail(t::R)} durable {
+fn @t::f(%h: Hold<XAF, ι0>, %g: Hold<XAF, ι1>, %to: Msisdn, %k: IdemKey) -> () effects{rail(t::R)} durable {
 bb0:
   checkpoint #seg_1, live=[%g, %h], key=%k, hold=%h, request=[%h, %to]
   %o: Outcome<ι0> = rail.call t::R::send(%h, %to), key=%k

@@ -35,3 +35,12 @@ error[N0317]: a lambda cannot capture `n`, which has non-Copy type `Money<XAF, 0
   |                                            ^ captured here
   |
   = help: a function is Copy, so it could use a captured value any number of times; to use a `@copy` field, bind it to a local before the lambda (e.g. `let a = hold.amount`); otherwise use a `for` loop
+
+
+error[N0112]: list `[[Money<XAF, 0>]]` nests a list of linear values in another
+  --> fail/N0317_lambda_capture.nolos:9:16
+  |
+9 |   let nested = staff.map(e -> [e].map(f -> n))
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this list
+  |
+  = help: a list of holds pairs each hold only with Copy values, such as a record of ids and amounts, and lists of linear values do not nest (ADR-0023)

@@ -15,6 +15,7 @@
 mod builtins;
 mod expr;
 mod infer;
+mod lists;
 mod lower;
 mod members;
 mod ops;
@@ -106,6 +107,7 @@ pub fn typeck(
     for (def, body) in bodies {
         cx.body(def, body);
     }
+    cx.list_rules();
     cx.out
 }
 

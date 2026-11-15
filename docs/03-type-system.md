@@ -207,8 +207,13 @@ Rules:
 - A **rail call borrows** its hold argument: it is a `Read`, not a `Move`, and it advances the
   hold's typestate to `Pending` (§5, ADR-0021). Every other by-value argument is a `Move`.
 - A `Pending` hold, or hold-bound evidence, may be `Move`d only into `post`, `void`,
-  `escalate`, or a `defer reconcile` capture in the same body. Any other move (an argument to
-  a `fn`, a `return`, a tuple, record or list) → **N0111** (ADR-0023).
+  `escalate`, a `defer reconcile` capture, a hold-bound probe's `R::status(p)` / `p.status()`,
+  a `defer reconcile(p, …)` header, or a `match` on an `Outcome<ι>`, in the same body, or into
+  another local of that body (ADR-0041). Values bound in match arms stay local too. Any other
+  move (an argument to a `fn` or `flow`, a `return`, a tuple, record, list or variant) →
+  **N0111** (ADR-0023). "May be `Pending`" is tracked by the typestate analysis of §5: a rail
+  call makes its hold `Pending` on that path, and a `defer` arm starts from the state at its
+  `defer`.
 - **Shadowing (N0105, ADR-0026).** At a `let` or pattern binding whose `Local::shadows` is
   set, the hidden local must be `Moved` if it is linear; `Unmoved` or `MaybeMoved` → N0105.
 - Moving a linear value into a `defer` block marks it `Moved` at the defer site (N0104 if

@@ -1,0 +1,50 @@
+; expect: rule 8
+; A flow takes a Hold: flow signatures are Copy (ADR-0023 H4, ADR-0041).
+; A small valid module: this file also seeds the fuzz targets.
+module t
+type Staff = { name: String, pay: Amount<XAF, 0> }
+type Status = Pending | Done(Int)
+rail t::Switch : rails::gsma::GsmaMM_v1_2
+extern @t::fee(Amount<XAF, 0>) -> Amount<XAF, 0>
+defer #0 (Hold<XAF, ι0>) committed=@t::send$d0$committed, aborted=@t::send$d0$aborted, timeout=@t::send$d0$timeout
+
+flow @t::send(%hold: Hold<XAF, ι0>, %to: Msisdn, %key: IdemKey) -> () effects{journal,ledger,rail(t::Switch),reconcile} durable audit {
+bb0:
+  journal.emit rail_call, [%hold, %to, %key]
+  checkpoint #seg_1, live=[%hold], key=%key, hold=%hold, request=[%hold, %to]
+  %o: Outcome<ι0> = rail.call t::Switch::transfer(%hold, %to), key=%key
+  switch.outcome %o, committed: bb1, aborted: bb2, unknown: bb3
+bb1(%r: Receipt<ι0>):
+  journal.emit post, [%hold, %r]
+  ledger.post %hold, %r
+  return ()
+bb2(%a: Abort<ι0>):
+  journal.emit void, [%hold, %a]
+  ledger.void %hold, %a
+  return ()
+bb3(%p: Probe<ι0>):
+  %until: Instant = read %hold, field=expiry
+  defer.schedule #0, probe=%p, every=30s, until=%until, captured=[%hold]
+  return ()
+}
+
+arm @t::send$d0$committed(%hold: Hold<XAF, ι0>, %r: Receipt<ι0>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit post, [%hold, %r]
+  ledger.post %hold, %r
+  return ()
+}
+
+arm @t::send$d0$aborted(%hold: Hold<XAF, ι0>, %a: Abort<ι0>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit void, [%hold, %a]
+  ledger.void %hold, %a
+  return ()
+}
+
+arm @t::send$d0$timeout(%hold: Hold<XAF, ι0>) -> () effects{journal,ledger} durable audit {
+bb0:
+  journal.emit escalate, [%hold]
+  escalate %hold
+  return ()
+}

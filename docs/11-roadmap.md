@@ -90,8 +90,10 @@ sensible diagnostics and a full module.
       from checkpoints; then remove `createRuntime`'s `allowNonDurable` and the `NOT CRASH-SAFE`
       header (ADR-0036). A tripwire fails if this is ticked while the flag remains. The
       invocation is then recorded in the first segment's transaction, not its own (ADR-0040)
-- [ ] **Typestate (G3)** for Hold and Collection: N0102 (orphan), N0103, N0108. Decided at the M3
-      review (prompt 30), to implement when M4 starts:
+- [ ] **Typestate (G3)** for Hold and Collection: N0102 (orphan), N0103, N0108. It extends the
+      lattice of `nolos-check`'s `typestate` module, whose `Reserved` and `Pending` elements
+      the Pending stays local item built (ADR-0041); it is not a separate pass. Decided at the
+      M3 review (prompt 30), to implement when M4 starts:
       - (a) **Order:** "Pending stays local (G1)" (N0111, N0112, verifier rule 8) comes first,
         then typestate.
       - (b) **No `Expired` transition:** expiry is a runtime action (`03` §5).

@@ -1,0 +1,64 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0111]: `Pending` hold or its evidence `hold` cannot be stored; settle it here with `post`, `void`, `escalate` or `defer reconcile`
+   --> fail/N0111_pending_leaves.nolos:17:18
+   |
+17 |       let pair = (hold, r)
+   |                  ^^^^^^^^^ stored here
+   |
+   = help: once a rail call has made a hold `Pending`, the hold and its `Receipt`, `Abort`, `Probe` or `Outcome` stay in this body: pass Copy data such as amounts and ids instead (ADR-0023, ADR-0041)
+
+
+error[N0111]: `Pending` hold or its evidence `r` cannot be stored; settle it here with `post`, `void`, `escalate` or `defer reconcile`
+   --> fail/N0111_pending_leaves.nolos:17:18
+   |
+17 |       let pair = (hold, r)
+   |                  ^^^^^^^^^ stored here
+   |
+   = help: once a rail call has made a hold `Pending`, the hold and its `Receipt`, `Abort`, `Probe` or `Outcome` stay in this body: pass Copy data such as amounts and ids instead (ADR-0023, ADR-0041)
+
+
+error[N0111]: `Pending` hold or its evidence `hold` cannot be stored; settle it here with `post`, `void`, `escalate` or `defer reconcile`
+   --> fail/N0111_pending_leaves.nolos:31:20
+   |
+31 |         let pair = (hold, r)
+   |                    ^^^^^^^^^ stored here
+   |
+   = help: once a rail call has made a hold `Pending`, the hold and its `Receipt`, `Abort`, `Probe` or `Outcome` stay in this body: pass Copy data such as amounts and ids instead (ADR-0023, ADR-0041)
+
+
+error[N0111]: `Pending` hold or its evidence `r` cannot be stored; settle it here with `post`, `void`, `escalate` or `defer reconcile`
+   --> fail/N0111_pending_leaves.nolos:31:20
+   |
+31 |         let pair = (hold, r)
+   |                    ^^^^^^^^^ stored here
+   |
+   = help: once a rail call has made a hold `Pending`, the hold and its `Receipt`, `Abort`, `Probe` or `Outcome` stay in this body: pass Copy data such as amounts and ids instead (ADR-0023, ADR-0041)
+
+
+error[N0111]: `Pending` hold or its evidence `hold` cannot be passed; settle it here with `post`, `void`, `escalate` or `defer reconcile`
+   --> fail/N0111_pending_leaves.nolos:51:18
+   |
+51 |       Timeout => finish(hold)
+   |                  ^^^^^^^^^^^^ passed here
+   |
+   = help: once a rail call has made a hold `Pending`, the hold and its `Receipt`, `Abort`, `Probe` or `Outcome` stay in this body: pass Copy data such as amounts and ids instead (ADR-0023, ADR-0041)
+
+
+error[N0111]: `Pending` hold or its evidence `part` cannot be stored; settle it here with `post`, `void`, `escalate` or `defer reconcile`
+   --> fail/N0111_pending_leaves.nolos:64:20
+   |
+64 |         let pair = (part, r)
+   |                    ^^^^^^^^^ stored here
+   |
+   = help: once a rail call has made a hold `Pending`, the hold and its `Receipt`, `Abort`, `Probe` or `Outcome` stay in this body: pass Copy data such as amounts and ids instead (ADR-0023, ADR-0041)
+
+
+error[N0111]: `Pending` hold or its evidence `r` cannot be stored; settle it here with `post`, `void`, `escalate` or `defer reconcile`
+   --> fail/N0111_pending_leaves.nolos:64:20
+   |
+64 |         let pair = (part, r)
+   |                    ^^^^^^^^^ stored here
+   |
+   = help: once a rail call has made a hold `Pending`, the hold and its `Receipt`, `Abort`, `Probe` or `Outcome` stay in this body: pass Copy data such as amounts and ids instead (ADR-0023, ADR-0041)

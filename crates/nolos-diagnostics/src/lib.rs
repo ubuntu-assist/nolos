@@ -81,6 +81,10 @@ pub mod codes {
     pub const N0108: Code = Code::new(108);
     /// Element access on a list of holds (ADR-0022).
     pub const N0109: Code = Code::new(109);
+    /// A `Pending` hold or its evidence moved out of its body (ADR-0023, ADR-0041).
+    pub const N0111: Code = Code::new(111);
+    /// A list pairing a hold with a non-Copy value, or nesting lists of linear values (ADR-0023).
+    pub const N0112: Code = Code::new(112);
     /// A match or refutable pattern that does not cover every value.
     pub const N0201: Code = Code::new(201);
     /// `Unknown` covered by `_` or a binder instead of being named.

@@ -86,7 +86,9 @@ in state **`Reserved`**. Once a rail call has made a hold `Pending`, it cannot b
 stored, passed or returned. It can only be posted with its `Receipt`, voided with its `Abort`
 or escalated, in the body that made the call, either directly or in the arms of a
 `defer reconcile` written in that body. Hold-bound evidence (`Receipt<ι>`, `Abort<ι>`,
-`Probe<ι>`, `Outcome<ι>`) follows the same rule. A violation is **N0111**.
+`Probe<ι>`, `Outcome<ι>`) follows the same rule, and may also be matched (an `Outcome<ι>`),
+asked again (`R::status(p)` / `p.status()`) or given to a `defer reconcile(p, …)` header
+(ADR-0041). Values bound in match arms are evidence too. A violation is **N0111**.
 
 **Flow signatures are Copy (ADR-0023).** A `flow` is called by host code, which has no
 linearity checker, so flow parameters and results must be Copy: no linear or affine type

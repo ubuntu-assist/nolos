@@ -1,0 +1,127 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module pending_stays_local
+  (import mojaloop mod:rails::mojaloop)
+  (rail Switch rails::mojaloop::Mojaloop_FSPIOP_v1_1)
+  (record Employee
+    (field id prelude:String)
+    (field msisdn prelude:Msisdn)
+    (field salary (prelude:Amount cur:XAF int:0)))
+  (fn send
+    (params
+      (param hold#0 (prelude:Hold cur:XAF))
+      (param to#1 prelude:Msisdn)
+      (param key#2 prelude:IdemKey))
+    (block
+      (tail
+        (match
+          (call (path pending_stays_local::Switch transfer) hold#0 to#1 key#2)
+          (arm
+            (variant prelude:Committed r#3)
+            (block (let settled#4 hold#0) (tail (method settled#4 post r#3))))
+          (arm (variant prelude:Aborted why#5) (method hold#0 void why#5))
+          (arm
+            (variant prelude:Unknown p#6)
+            (match
+              (call (path pending_stays_local::Switch status) p#6)
+              (arm (variant prelude:Committed r#7) (method hold#0 post r#7))
+              (arm (variant prelude:Aborted why#8) (method hold#0 void why#8))
+              (arm (variant prelude:Unknown q#9) (escalate hold#0 q#9))))))))
+  (fn branches
+    (params
+      (param a#0 (prelude:Hold cur:XAF))
+      (param b#1 (prelude:Hold cur:XAF))
+      (param to#2 prelude:Msisdn)
+      (param key#3 prelude:IdemKey)
+      (param fast#4 prelude:Bool))
+    (block
+      (tail
+        (if fast#4
+          (block
+            (call pending_stays_local::send a#0 to#2 (method key#3 derive (str "a")))
+            (tail (escalate b#1)))
+          (block
+            (escalate a#0)
+            (tail (call pending_stays_local::send b#1 to#2 (method key#3 derive (str "b")))))))))
+  (fn deferred
+    (params
+      (param hold#0 (prelude:Hold cur:XAF))
+      (param to#1 prelude:Msisdn)
+      (param key#2 prelude:IdemKey))
+    (block
+      (tail
+        (match
+          (call (path pending_stays_local::Switch transfer) hold#0 to#1 key#2)
+          (arm (variant prelude:Committed r#3) (method hold#0 post r#3))
+          (arm (variant prelude:Aborted why#4) (method hold#0 void why#4))
+          (arm
+            (variant prelude:Unknown p#5)
+            (defer p#5
+              (= every duration:30s)
+              (= until (field hold#0 expiry))
+              (arm (variant prelude:Committed r#6) (method hold#0 post r#6))
+              (arm (variant prelude:Aborted r#7) (method hold#0 void r#7))
+              (arm (variant prelude:Timeout) (escalate hold#0))))))))
+  (flow per_part
+    (params
+      (param company#0 prelude:Wallet)
+      (param staff#1 (list pending_stays_local::Employee))
+      (param batch#2 prelude:IdemKey))
+    (ret (prelude:Result () prelude:Insufficient))
+    (block
+      (let total#4 (call prelude:sum (method staff#1 map (lambda e#3 (field e#3 salary)))))
+      (let pool#5 (? (method company#0 reserve total#4 (= expires duration:2h))))
+      (let parts#7 (method pool#5 split_by staff#1 (lambda e#6 (field e#6 salary))))
+      (for
+        (tuple e#8 part#9)
+        parts#7
+        (block
+          (tail
+            (call pending_stays_local::send part#9
+              (field e#8 msisdn)
+              (method batch#2 derive (field part#9 id))))))
+      (tail (call prelude:Ok ())))))
+
+(module pending_stays_local
+  (fn send
+    (fn(Hold<XAF, ι0>, Msisdn, IdemKey) -> ())
+    (hold#0 Hold<XAF, ι0>)
+    (to#1 Msisdn)
+    (key#2 IdemKey)
+    (r#3 Receipt<ι0>)
+    (settled#4 Hold<XAF, ι0>)
+    (why#5 Abort<ι0>)
+    (p#6 Probe<ι0>)
+    (r#7 Receipt<ι0>)
+    (why#8 Abort<ι0>)
+    (q#9 Probe<ι0>))
+  (fn branches
+    (fn(Hold<XAF, ι1>, Hold<XAF, ι2>, Msisdn, IdemKey, Bool) -> ())
+    (a#0 Hold<XAF, ι1>)
+    (b#1 Hold<XAF, ι2>)
+    (to#2 Msisdn)
+    (key#3 IdemKey)
+    (fast#4 Bool))
+  (fn deferred
+    (fn(Hold<XAF, ι3>, Msisdn, IdemKey) -> ())
+    (hold#0 Hold<XAF, ι3>)
+    (to#1 Msisdn)
+    (key#2 IdemKey)
+    (r#3 Receipt<ι3>)
+    (why#4 Abort<ι3>)
+    (p#5 Probe<ι3>)
+    (r#6 Receipt<ι3>)
+    (r#7 Abort<ι3>))
+  (flow per_part
+    (fn(Wallet, [Employee], IdemKey) -> Result<(), Insufficient>)
+    (company#0 Wallet)
+    (staff#1 [Employee])
+    (batch#2 IdemKey)
+    (e#3 Employee)
+    (total#4 Amount<XAF, 0>)
+    (pool#5 Hold<XAF, ι4>)
+    (e#6 Employee)
+    (parts#7 [∃ι*.(Employee, Hold<XAF, ι*>)])
+    (e#8 Employee)
+    (part#9 Hold<XAF, ι5>)))
