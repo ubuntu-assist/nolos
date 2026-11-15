@@ -35,7 +35,7 @@ Tick boxes as you go. Each milestone should end with a short entry in `CHANGELOG
 **Accept:** all examples parse to snapshots; 30 broken inputs in `tests/parser/err` produce
 sensible diagnostics and a full module.
 
-## M3 — Resolve + types + linearity → TypeScript MVP (≈8 weeks)
+## M3 — Resolve + types + linearity → TypeScript MVP (≈8 weeks) — done 2026-11-15
 
 - [x] Name resolution → HIR (N0001–N0004, N0702; N0105 moved to the linearity check, ADR-0026);
       `account` items and the `nolos.toml` account check (N0907, N0908)
@@ -58,15 +58,16 @@ sensible diagnostics and a full module.
       ts`, structured control flow, exhaustive switches, write-ahead before every rail call,
       defer arms for the scheduler, journal emits without `Pin`; golden files pass `tsc --strict`.
       Not crash-safe until the M4 **Atomic segments** item
-- [ ] **Last remaining M3 item.** `@nolos/runtime` (TS): Money, in-memory ledger, Postgres ledger, scheduler, journal;
+- [x] `@nolos/runtime` (TS): Money, in-memory ledger, Postgres ledger, scheduler, journal;
       write-ahead before rail requests; per-binding collection accounts (ADR-0023); flow
       invocations, `deposits` table, per-currency accounts, the `07` §2 schema (ADR-0025).
       *Done (ADR-0034):* `Amount`, `Money`, `Decimal`, `Percent`, rounding, `en`/`fr` rendering,
       `Outcome`/`Result`/`Option`, unforgeable evidence, `Pin`, the `Ledger` interface, the
       in-memory ledger with deposits and `U(K)`, the JCS hash-chained journal. *Done (ADR-0035):* `PostgresLedger` with
       the `07` §2 migrations, `SERIALIZABLE` with retry, the `DeferScheduler` (lease, version,
-      outbox; first segments), persisted escalations, the Postgres journal. Remaining: flow
-      invocations, and the host retry by invocation id (ADR-0025)
+      outbox; first segments), persisted escalations, the Postgres journal. *Done (ADR-0040):*
+      flow invocations and the host retry by invocation id, with leases; a crashed run is
+      `Interrupted` and its holds escalated until M4's resume
 - [x] Adapters (ADR-0037): the `*.rail.nolos` loader (`02` §7.2) with checks N0902–N0906 and
       N0911–N0914; built-in `GsmaMM_v1_2` and `Mojaloop_FSPIOP_v1_1` embedded from `rails/`; rail
       calls typed from the loaded operations; generated `rails/<file>.ts` clients over the

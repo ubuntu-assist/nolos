@@ -3,6 +3,13 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **M3 done (2026-11-15).** Its last item, flow invocations (ADR-0040): `rt.invoke(flow, args,
+  { invocationId })` runs a generated flow once, with a lease. A retry returns the recorded
+  result, waits for a run in progress, or, after a crash, returns `Interrupted` and escalates
+  every hold the run left `Reserved` or `Pending`, without running the flow or sending again.
+  Generated modules export a `flows` table. The defer scheduler closes, once and journaled, a
+  row whose hold was escalated in the window after its defer was scheduled. Every M3 item and
+  its acceptance criterion are ticked.
 - M4, Idempotency (G5, ADR-0039): N0401 (`IdemKey::new()` outside `@test`, from name
   resolution), N0403 (a rail call without its key, instead of N0314), and N0402: a key compared
   by provenance used twice on one path, through callees and into `defer` arms, fresh per `for`
