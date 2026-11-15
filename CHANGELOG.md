@@ -3,6 +3,12 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M4, Aggregator_Generic (ADR-0045): a built-in adapter (`import rails::aggregator`) with
+  `payout` (outbound) and `charge` (internal), `idempotency = reject`, final aborts, the key
+  echoed. N0917 rejects `aborts_final = false` until `HttpRail` enforces non-final failures. The
+  roadmap's Adapters item is split, and "resending under `replay`" and "status polling" are
+  struck (ADR-0039). Tests against mocked HTTP and a crash-and-resume under `crash_after(n)` on
+  memory, PGlite and Postgres.
 - M4, Durable segmented flows (ADR-0044): defer arms compile into segments and run through the
   dispatcher over their row, so an arm's first segment commits with the row's move to `running`
   and a crashed arm resumes from its checkpoint by lookup only (ADR-0025 H3). `DeferScheduler`

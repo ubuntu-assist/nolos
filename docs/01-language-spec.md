@@ -251,7 +251,7 @@ currency's default scale, so `reserve`, `hold_funds` and `R::expect` take an
   call is typed from its operation's parameters and custody:
   - `GsmaMM_v1_2`: `debit` (a `Collection`) and `credit` (a `Hold`);
   - `Mojaloop_FSPIOP_v1_1`: `transfer` (a `Hold`);
-  - `Aggregator_Generic`: no operations yet (M4).
+  - `Aggregator_Generic`: `payout` (a `Hold`) and `charge` (a `Collection`) (ADR-0045).
 - **Comparisons** need Copy operands (N0312), because a comparison consumes them. Compare
   `@copy` fields instead.
 - **Records.** `@copy` is allowed only on a field of a Copy type (**N0318**). Reading a field of a

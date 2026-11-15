@@ -2330,6 +2330,45 @@ reused key is never sent; a collection is never `Committed` without its deposit.
 (arms as segments, the rail spec); `10` (the arm crash tests). `tests/codegen/ts/arms.nolos`
 exercises arms with rail calls, SMS and a durable call.
 
+## ADR-0045 — `Aggregator_Generic`: a built-in adapter, and N0917 until non-final aborts are enforced
+**Status:** Accepted
+**Context:** Prompt 33 asked for more adapters. ADR-0037 already ships `Mojaloop_FSPIOP_v1_1`,
+and `payroll` and `remittance` already build to TypeScript. `Aggregator_Generic` was a name in
+the prelude (`rails::aggregator`) with no operations (`01` §4, `08` §2). The roadmap's M4 Adapters
+item still listed "resending under `replay`" and "status polling in the generated clients",
+which ADR-0039 superseded. Checking also found that `aborts_final = false` was parsed but never
+enforced: the generated spec does not carry it, and `HttpRail` delivers any mapped failure as
+`Aborted` at once, so an adapter that declared it would abort before the failure is final
+(ADR-0022, `08` §1).
+
+**Decision:**
+1. **The roadmap item is corrected and split.** "Resending under `replay`" and "status polling"
+   are struck (ADR-0039: never resend, one lookup, polling is the program's `defer reconcile`).
+   `Aggregator_Generic` is its own item; callbacks, `nolos.toml` `[rails]` user adapters, an FX
+   adapter's `rate_source`, and enforcing `aborts_final = false` (then lifting N0917) stay in a
+   later one.
+2. **`Aggregator_Generic` is built in** (ADR-0037 decision 8): `rails/aggregator_generic.rail.nolos`,
+   embedded like the other two, copied byte for byte into `08` §1. `import rails::aggregator`.
+3. **Its operations** are `payout(hold: Hold, to: Msisdn, key)`, outbound, and
+   `charge(c: Collection, payer: Msisdn, key)`, internal. Our key is the aggregator's id for the
+   request, so `lookup GET "/payouts/{key}"` (and `/charges/{key}`) is key-addressable, and the
+   response echoes it: an answer about another key is `Unknown` (ADR-0038). `COMPLETED` maps to
+   `Committed`, `FAILED` to `Aborted`, and `ACCEPTED`, `SUBMITTED`, `ENQUEUED` and `_` to
+   `Unknown`.
+4. **Finality:** `aborts_final = true`, `not_found_final_after = 120s`,
+   `idempotency_retention = 30d`.
+5. **`idempotency = reject`:** a 409 is `Unknown`, and is not followed by a lookup (ADR-0039
+   decision 3).
+6. **N0917.** Until `HttpRail` enforces non-final failures, the loader rejects
+   `aborts_final = false` (with `abort_final_after` declared; without it, N0904 as before), so no
+   adapter can be loaded whose failures would be delivered as final too early.
+
+**Guarantees affected:** none weakened; G2 is strengthened: an adapter whose failures are not
+final cannot be loaded until the runtime honours it.
+
+**Consequences:** New code N0917 (`09`, `docs/diagnostics/N0917.md`, a loader fail case). `01`
+§4 lists the operations; `08` §1 gains the file; the loader test no longer excludes the adapter.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

@@ -7,10 +7,77 @@ an MNO wallet API, a switch, a bank, an aggregator.
 
 Adapters are declared in a restricted dialect (`02` §7.2, ADR-0037) that describes operations,
 their outcome semantics and their protocol: what to send, and how to read the answer. The
-built-in adapters live in `rails/` and are embedded in the compiler; the two blocks below are
+built-in adapters live in `rails/` and are embedded in the compiler; the three blocks below are
 those files, byte for byte (a test checks it). An error in a built-in is an internal compiler
-error. Adapter files of a package's own (`nolos.toml` `[rails]`) come later, and
-`Aggregator_Generic` is M4.
+error. Adapter files of a package's own (`nolos.toml` `[rails]`) come later. `Aggregator_Generic`
+is built in (ADR-0045).
+
+```nolos
+/// A generic payment aggregator (PawaPay or Paystack style: create, then a callback or a status):
+/// `import rails::aggregator` (`08` §1, ADR-0045). Our key is the aggregator's id for the request.
+adapter Aggregator_Generic {
+  idempotency = reject            // a repeated id is refused (409): delivered as Unknown, no lookup
+  async = callback | poll
+  timeout = 5s
+  aborts_final = true             // a reported failure is final (ADR-0022)
+  not_found_final_after = 120s    // a lookup "not found" this long after the request is final (A4)
+  idempotency_retention = 30d     // how long the aggregator remembers an id
+
+  op payout(hold: Hold<C, h>, to: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = outbound            // Committed: the funds have left through the aggregator
+    http POST "/payouts"
+    status GET "/payouts/{key}"
+    lookup GET "/payouts/{key}"   // id = key: key-addressable (ADR-0025)
+    request {
+      id: key,
+      amount: hold.amount,
+      currency: hold.amount.currency,
+      recipient: { type: "MSISDN", address: to },
+    }
+    response {
+      status = $.status,
+      reference = $.providerReference,
+      key = $.id,                   // our key, echoed: an answer about another request is Unknown
+      amount = $.amount,
+      reason = $.failureReason,
+    }
+    map_state {
+      "COMPLETED" => Committed,
+      "FAILED" => Aborted,
+      "ACCEPTED" => Unknown,
+      "SUBMITTED" => Unknown,
+      "ENQUEUED" => Unknown,
+      _ => Unknown,
+    }
+
+  op charge(c: Collection<R, C, h>, payer: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = internal            // Committed: the funds are deposited in our collection account
+    http POST "/charges"
+    status GET "/charges/{key}"
+    lookup GET "/charges/{key}"   // id = key: key-addressable (ADR-0025)
+    request {
+      id: key,
+      amount: c.amount,
+      currency: c.amount.currency,
+      payer: { type: "MSISDN", address: payer },
+    }
+    response {
+      status = $.status,
+      reference = $.providerReference,
+      key = $.id,
+      amount = $.amount,
+      reason = $.failureReason,
+    }
+    map_state {
+      "COMPLETED" => Committed,
+      "FAILED" => Aborted,
+      "ACCEPTED" => Unknown,
+      "SUBMITTED" => Unknown,
+      "ENQUEUED" => Unknown,
+      _ => Unknown,
+    }
+}
+```
 
 ```nolos
 /// GSMA Mobile Money API v1.2 (subset): `import rails::gsma` (`08` §1, ADR-0037).
@@ -240,7 +307,7 @@ headers) is checked against an optional OpenAPI file.
 
 1. `GsmaMM_v1_2` (MTN MoMo / Orange Money style)
 2. `Mojaloop_FSPIOP_v1_1`
-3. `Aggregator_Generic` (Paystack/PawaPay-style: create → webhook → status)
+3. `Aggregator_Generic` (Paystack/PawaPay-style: create → webhook → status), built in (ADR-0045)
 
 Internal transfers within our ledger use no adapter: `capture` then `credit` (`InternalLedger`
 was removed, ADR-0024).

@@ -1,0 +1,36 @@
+// Aggregator_Generic (ADR-0045): a payout (outbound) and a charge (internal, a collection).
+import rails::aggregator
+rail Pawa : Aggregator_Generic { idempotency = reject, timeout = 5s }
+
+flow send(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 2m)?
+  match Pawa::payout(hold, to, key) {
+    Committed(r) => {
+      hold.post(r)
+      sms(to, "received {amt}")
+    }
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => {
+        hold.post(r)
+        sms(to, "received {amt}")
+      }
+      Aborted(why) => hold.void(why)
+      Timeout => escalate(hold)
+    }
+  }
+  Ok(())
+}
+
+flow collect(payer: Msisdn, shop: Wallet, amt: Amount<XAF, 0>, key: IdemKey) {
+  let c = Pawa::expect(amt, expires = 120s)
+  match Pawa::charge(c, payer, key) {
+    Committed(r) => shop.credit(c.post(r))
+    Aborted(why) => c.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = c.expiry) {
+      Committed(r) => shop.credit(c.post(r))
+      Aborted(why) => c.void(why)
+      Timeout => escalate(c)
+    }
+  }
+}

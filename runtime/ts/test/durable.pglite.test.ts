@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import { migrate, pgliteDb, PostgresDeferStore, PostgresDurable, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
 import type { Db } from "../src/postgres/index.js";
 import type { ManualClock } from "../src/index.js";
+import { aggregatorSuite } from "./aggregator.js";
 import { armSuite } from "./arms.js";
 import { durableSuite } from "./durable.js";
 import type { MakeStorage } from "./durable.js";
@@ -29,3 +30,4 @@ const pglite: MakeStorage = async (clock) => {
 };
 durableSuite("Atomic segments on PGlite", pglite);
 armSuite("Durable arms on PGlite", pglite);
+aggregatorSuite("Aggregator_Generic on PGlite", pglite);

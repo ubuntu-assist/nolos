@@ -53,6 +53,10 @@ impl Builtin {
 /// The built-in adapter files, embedded (ADR-0037 decision 8).
 pub const BUILTIN_FILES: &[(&str, &str)] = &[
     (
+        "aggregator_generic.rail.nolos",
+        include_str!("../../../rails/aggregator_generic.rail.nolos"),
+    ),
+    (
         "gsma_mm_v1_2.rail.nolos",
         include_str!("../../../rails/gsma_mm_v1_2.rail.nolos"),
     ),
@@ -108,7 +112,10 @@ mod tests {
     fn builtins_load() {
         let b = builtins().unwrap_or_else(|e| panic!("{e}"));
         let names: Vec<_> = b.iter().map(|b| b.adapter.name.as_str()).collect();
-        assert_eq!(names, ["GsmaMM_v1_2", "Mojaloop_FSPIOP_v1_1"]);
+        assert_eq!(
+            names,
+            ["Aggregator_Generic", "GsmaMM_v1_2", "Mojaloop_FSPIOP_v1_1"]
+        );
         let gsma = find("GsmaMM_v1_2").map(|b| &b.adapter);
         let debit = gsma.and_then(|a| a.op("debit"));
         assert_eq!(debit.map(|o| o.custody), Some(Custody::Internal));
@@ -133,6 +140,27 @@ mod tests {
             transfer.and_then(|o| o.response.key.clone()),
             Some(vec!["transferId".to_owned()])
         );
-        assert!(find("Aggregator_Generic").is_none());
+        // ADR-0045: payout is outbound, charge internal; reject, final aborts, the key echoed.
+        let agg = find("Aggregator_Generic").map(|b| &b.adapter);
+        assert_eq!(agg.map(|a| a.idempotency), Some(Idempotency::Reject));
+        assert_eq!(agg.map(|a| a.aborts_final), Some(true));
+        assert_eq!(agg.map(|a| a.not_found_final_after_ms), Some(120_000));
+        assert_eq!(
+            agg.map(|a| a.idempotency_retention_ms),
+            Some(30 * 86_400_000)
+        );
+        let payout = agg.and_then(|a| a.op("payout"));
+        assert_eq!(payout.map(|o| o.custody), Some(Custody::Outbound));
+        assert_eq!(
+            payout.map(|o| o.lookup.path.as_str()),
+            Some("/payouts/{key}")
+        );
+        assert_eq!(
+            payout.and_then(|o| o.response.key.clone()),
+            Some(vec!["id".to_owned()])
+        );
+        let charge = agg.and_then(|a| a.op("charge"));
+        assert_eq!(charge.map(|o| o.custody), Some(Custody::Internal));
+        assert_eq!(charge.map(|o| o.params[0].ty), Some(ParamTy::Collection));
     }
 }

@@ -3,6 +3,7 @@ import { describe, it } from "vitest";
 import { PostgresDeferStore, PostgresDurable, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
 import type { Db } from "../src/postgres/index.js";
 import type { ManualClock } from "../src/index.js";
+import { aggregatorSuite } from "./aggregator.js";
 import { armSuite } from "./arms.js";
 import { durableSuite } from "./durable.js";
 import type { MakeStorage } from "./durable.js";
@@ -24,6 +25,7 @@ if (URL !== undefined) {
   };
   durableSuite("Atomic segments on Postgres", postgres);
   armSuite("Durable arms on Postgres", postgres);
+  aggregatorSuite("Aggregator_Generic on Postgres", postgres);
 } else {
   describe("Atomic segments on Postgres", () => {
     it.skipIf(!REQUIRED)("needs NOLOS_PG_URL", () => {

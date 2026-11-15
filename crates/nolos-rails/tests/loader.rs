@@ -125,14 +125,13 @@ fn loader_codes_are_covered() {
     }
 }
 
-/// The resolver's adapter names (`nolos_hir::BUILTIN_PACKAGES`) are the loaded built-ins, plus
-/// `Aggregator_Generic`, which stays M4 (decision 8).
+/// The resolver's adapter names (`nolos_hir::BUILTIN_PACKAGES`) are exactly the loaded built-ins
+/// (ADR-0037 decision 8, ADR-0045).
 #[test]
 fn resolver_adapters_are_the_builtins() {
     let mut resolver: Vec<&str> = nolos_hir::BUILTIN_PACKAGES
         .iter()
         .flat_map(|p| p.adapters.iter().copied())
-        .filter(|a| *a != "Aggregator_Generic")
         .collect();
     resolver.sort_unstable();
     let mut loaded: Vec<&str> = nolos_rails::builtins()

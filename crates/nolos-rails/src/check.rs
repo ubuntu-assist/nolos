@@ -141,6 +141,24 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
              `abort_final_after = 24h` (assumption A1′, ADR-0023)",
         );
     }
+    // ADR-0045 decision 6: `HttpRail` would deliver a non-final failure as `Aborted` at once.
+    // Without `abort_final_after` it is N0904 alone: one mistake, one code.
+    if !aborts_final && abort_final_after_ms.is_some() {
+        if let Some(s) = raw.settings.iter().find(|s| s.name.v == "aborts_final") {
+            cx.err(
+                codes::N0917,
+                s.value.span,
+                format!(
+                    "adapter `{name}` has `aborts_final = false`, which the runtime does not \
+                     enforce yet"
+                ),
+                "non-final aborts",
+                "until `HttpRail` delivers a non-final failure as `Unknown` until \
+                 `abort_final_after` (ADR-0022), only `aborts_final = true` can be loaded \
+                 (ADR-0045)",
+            );
+        }
+    }
     for (field, missing) in [
         ("not_found_final_after", not_found_final_after_ms.is_none()),
         ("idempotency_retention", idempotency_retention_ms.is_none()),

@@ -1,4 +1,5 @@
 import { InMemoryDeferStore, InMemoryDurable, InMemoryLedger, Journal } from "../src/index.js";
+import { aggregatorSuite } from "./aggregator.js";
 import { armSuite } from "./arms.js";
 import { durableSuite } from "./durable.js";
 import type { MakeStorage } from "./durable.js";
@@ -14,3 +15,4 @@ const memory: MakeStorage = async (clock) => {
 };
 durableSuite("Atomic segments in memory", memory);
 armSuite("Durable arms in memory", memory);
+aggregatorSuite("Aggregator_Generic in memory", memory);

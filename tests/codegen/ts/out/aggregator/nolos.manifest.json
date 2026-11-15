@@ -1,0 +1,10 @@
+{
+  "nolos": "0.0.0",
+  "crashSafe": true,
+  "modules": [
+    { "module": "aggregator", "file": "aggregator.ts", "source": "tests/codegen/ts/aggregator.nolos", "irHash": "668d4cbb9856e26aa927cb9402a873585ef46bd4dc23a1bd26a1422ca701f7eb" }
+  ],
+  "rails": [
+    { "adapter": "Aggregator_Generic", "file": "rails/aggregator_generic.ts", "source": "rails/aggregator_generic.rail.nolos" }
+  ]
+}

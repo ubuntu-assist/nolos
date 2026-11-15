@@ -119,9 +119,15 @@ sensible diagnostics and a full module.
 - [x] **Idempotency (G5)**: N0401–N0403; retry/lookup protocols in codegen (ADR-0039): never
       resend, one lookup under the key after a transport failure, N0402 by provenance with
       rules (a)–(e), verifier rule 10
-- [ ] Adapters: `Aggregator_Generic`; resending under `replay`, status polling and callbacks
-      in the generated clients (G5, ADR-0037); adapter files named in `nolos.toml` `[rails]`; an
-      FX adapter's `rate_source`, which lets lowering skip the quote checkpoint (ADR-0033)
+- [ ] **Aggregator_Generic** (ADR-0045): a built-in adapter, `payout` (outbound) and `charge`
+      (internal), with N0917 rejecting `aborts_final = false` until `HttpRail` enforces it;
+      tests against mocked HTTP and a crash-and-resume under `crash_after(n)`
+- [ ] Adapters: callbacks in the generated clients (G5, ADR-0037); adapter files named in
+      `nolos.toml` `[rails]` (user adapters); an FX adapter's `rate_source`, which lets lowering
+      skip the quote checkpoint (ADR-0033); enforce `aborts_final = false` in `HttpRail` (a
+      non-final failure is `Unknown` until `abort_final_after`, ADR-0022), then lift N0917
+      (ADR-0045). Never resending, and polling as the program's `defer reconcile`, are settled
+      by ADR-0039
 - [ ] `nolos-sim` IR interpreter with the full fault vocabulary (`08-rails.md` §3), incl.
       `commit_amount`, `late_success_after_abort(after)`, `host_retry`, `not_found`,
       `duplicate_rejected` and `deposit_mismatch` (ADR-0025)
