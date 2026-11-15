@@ -169,6 +169,65 @@ function duplicates(ledger: Ledger, dups: Set<string>): Ledger {
 /** The program's answer to a request that was never sent: its key belongs to another hold. */
 const duplicateAbort = (hold: Hold | Collection) => ({ tag: "Aborted", value: issueAbort(hold.id, "DuplicateKey") }) as const;
 
+/** A request whose outcome is delivered next: what the deposit check needs (ADR-0044). */
+interface Delivered {
+  readonly holdId: string;
+  readonly binding: string;
+  readonly key: string;
+  readonly op: string;
+}
+
+/** The request a step waits on, if its outcome is about a hold. */
+function delivered(step: { tag: string; hold?: Hold | Collection; probe?: HoldProbe | Probe<unknown>; binding?: string; key?: string; op?: string }): Delivered | undefined {
+  if (step.tag === "rail" && step.hold !== undefined && step.binding !== undefined && step.key !== undefined && step.op !== undefined) {
+    return { holdId: step.hold.id, binding: step.binding, key: step.key, op: step.op };
+  }
+  if (step.tag === "status" && step.probe instanceof HoldProbe) {
+    return { holdId: step.probe.holdId, binding: step.probe.binding, key: step.probe.key, op: step.probe.op };
+  }
+  return undefined;
+}
+
+/**
+ * ADR-0025 H4, ADR-0044 decision 6: a collection is `Committed` only with its whole deposit
+ * recorded; otherwise the program gets `Unknown`, and a reconciliation exception is opened. An
+ * abort for a collection that has a deposit opens one too. Runs in the transaction the outcome is
+ * delivered to.
+ */
+async function reconcile(tx: Ledger, journal: JournalSink, d: Delivered, outcome: unknown): Promise<unknown> {
+  const o = outcome as { tag?: string; value?: unknown };
+  if (o.tag !== "Committed" && o.tag !== "Aborted") {
+    return outcome;
+  }
+  const dep = await tx.collectionDeposit(d.holdId);
+  if (dep === undefined) {
+    return outcome;
+  }
+  const full = dep.deposited.equals(dep.expected);
+  const cause =
+    o.tag === "Committed"
+      ? full
+        ? undefined
+        : dep.deposited.minor === 0n
+          ? "committed_without_deposit"
+          : "short_deposit"
+      : dep.deposited.minor > 0n
+        ? "deposit_with_abort"
+        : undefined;
+  if (cause === undefined) {
+    return outcome;
+  }
+  const detail = journalValue({ expected: dep.expected, deposited: dep.deposited, report: o.tag }) as JsonValue;
+  if ((await tx.exception(d.holdId, cause, detail)) !== undefined) {
+    await journal.emit("deposit_mismatch", journalValue({ holdId: d.holdId, cause, expected: dep.expected, deposited: dep.deposited, report: o.tag }) as JsonValue);
+  }
+  if (o.tag === "Aborted") {
+    return outcome;
+  }
+  const reference = (o.value as { reference?: unknown } | undefined)?.reference;
+  return { tag: "Unknown", value: issueHoldProbe(d.holdId, d.binding, d.key, d.op, dep.expected, typeof reference === "string" ? reference : undefined) };
+}
+
 /** The pending step as stored: what a resume needs, encoded. */
 function storedStep(step: Exclude<Step, { tag: "done" }>): JsonValue {
   switch (step.tag) {
@@ -203,7 +262,7 @@ export class Dispatcher<Rails> {
   }
 
   /** Runs one segment of the top frame; returns its step. */
-  private async segment(run: Run | undefined, stack: Frame[], inputs: readonly unknown[]): Promise<Step> {
+  private async segment(run: Run | undefined, stack: Frame[], given: readonly unknown[], check?: Delivered): Promise<Step> {
     const top = stack.at(-1);
     invariant(top !== undefined, "an empty stack");
     const def = this.fn(top.fn);
@@ -229,6 +288,8 @@ export class Dispatcher<Rails> {
           await w.claim(run.id, this.d.owner, leaseUntil);
         }
       }
+      // The outcome the step waited on, checked against deposits in this transaction.
+      const inputs = check === undefined ? given : [...given.slice(0, -1), await reconcile(tx, journal, check, given.at(-1))];
       const dups = new Set<string>();
       const ledger = duplicates(run !== undefined && w !== undefined ? tracking(tx, (h) => w.track(run.id, h)) : tx, dups);
       const notify: Notifier = {
@@ -352,10 +413,12 @@ export class Dispatcher<Rails> {
   }
 
   /** Runs frames until the bottom one returns. */
-  private async drive(run: Run | undefined, stack: Frame[], first: readonly unknown[]): Promise<unknown> {
+  private async drive(run: Run | undefined, stack: Frame[], first: readonly unknown[], firstCheck?: Delivered): Promise<unknown> {
     let inputs = first;
+    let check = firstCheck;
     for (;;) {
-      const step = await this.segment(run, stack, inputs);
+      const step = await this.segment(run, stack, inputs, check);
+      check = undefined;
       const top = stack.at(-1) as Frame;
       switch (step.tag) {
         case "done": {
@@ -377,6 +440,7 @@ export class Dispatcher<Rails> {
           top.next = step.next;
           top.live = step.live;
           inputs = [...step.live, await this.perform(step)];
+          check = delivered(step);
       }
     }
   }
@@ -493,7 +557,7 @@ export class Dispatcher<Rails> {
         break;
     }
     const run: Run = { id, flow: name, argsHash, count: cp.count, begin: false };
-    const value = await this.drive(run, stack, inputs);
+    const value = await this.drive(run, stack, inputs, pending.tag === "rail" || pending.tag === "status" ? delivered(pending) : undefined);
     return { tag: "Done", value };
   }
 

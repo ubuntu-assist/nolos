@@ -393,6 +393,46 @@ export class PostgresLedger implements Ledger {
     });
   }
 
+  async exception(holdId: string, cause: string, context?: JsonValue): Promise<Escalation | undefined> {
+    return this.run(async (h, sql) => {
+      const [held] = await sql.query<{ id: string }>("SELECT id FROM holds WHERE id = $1", [holdId]);
+      invariant(held !== undefined, `no hold ${holdId}`);
+      const ref = { id: holdId };
+      const open = await sql.query<{ id: string }>(
+        `SELECT id FROM escalations WHERE kind = 'exception' AND ref_id = $1 AND status = 'open'
+         AND (payload_json::jsonb -> 'context' ->> 'cause') = $2`,
+        [ref.id, cause],
+      );
+      if (open.length > 0) {
+        return undefined;
+      }
+      const full = { cause, holdId: ref.id, ...(context === undefined ? {} : { detail: context }) };
+      const { id } = await h.nextId(sql, "e");
+      await sql.query(
+        "INSERT INTO escalations (id, kind, ref_id, payload_json, created_at) VALUES ($1, 'exception', $2, $3, $4)",
+        [id, ref.id, canonicalize({ context: full } as never), h.clock.now()],
+      );
+      return Object.freeze({ id, kind: "exception" as const, context: full as JsonValue });
+    });
+  }
+
+  async collectionDeposit(holdId: string): Promise<{ expected: Amount; deposited: Amount } | undefined> {
+    return this.run(async (_, sql) => {
+      const [r] = await sql.query<{ kind: string; currency: string; scale: number; amount: string; deposited: string }>(
+        `SELECT kind, currency, scale, amount_minor::text AS amount, deposited_minor::text AS deposited
+         FROM holds WHERE id = $1`,
+        [holdId],
+      );
+      if (r === undefined || r.kind !== "collection") {
+        return undefined;
+      }
+      return {
+        expected: Amount.of(BigInt(r.amount), r.currency, r.scale),
+        deposited: Amount.of(BigInt(r.deposited), r.currency, r.scale),
+      };
+    });
+  }
+
   post(hold: Hold, receipt: Receipt): Promise<void>;
   post(collection: Collection, receipt: Receipt): Promise<Money>;
   async post(hold: Hold | Collection, receipt: Receipt): Promise<void | Money> {

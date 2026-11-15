@@ -41,7 +41,7 @@ import type {
   Step,
   WalletRef,
 } from "../src/index.js";
-import { issueHoldProbe, issueQuote, issueReceipt } from "../src/internal.js";
+import { issueAbort, issueHoldProbe, issueQuote, issueReceipt } from "../src/internal.js";
 import { DeferScheduler, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
 import type { Db, StatusSource } from "../src/postgres/index.js";
 import type { TestLedger } from "./conformance.js";
@@ -80,6 +80,8 @@ class Switch {
   drop?: number;
   /** The 1-based request after whose sending the process crashes, if any. */
   crashAfterSend?: number;
+  /** For a collection: the rail reports a commit with no deposit, a short one, or aborts after depositing. */
+  deposit?: "none" | "short" | "abort_with";
 
   constructor(private readonly ledger: TestLedger) {}
 
@@ -90,8 +92,12 @@ class Switch {
       return { tag: "Unknown", value: issueHoldProbe(hold.id, binding, key, "op", hold.amount) };
     }
     const ref = `ref-${key}`;
-    if (hold.kind === "collection") {
-      await this.ledger.recordDeposit(binding, ref, hold.amount);
+    if (hold.kind === "collection" && this.deposit !== "none") {
+      const minor = this.deposit === "short" ? hold.amount.minor - 1n : hold.amount.minor;
+      await this.ledger.recordDeposit(binding, ref, Amount.of(minor, hold.amount.currency, hold.amount.scale));
+    }
+    if (this.deposit === "abort_with") {
+      return { tag: "Aborted", value: issueAbort(hold.id, "declined") };
     }
     this.done.set(key, { hold: hold.id, ref, amount: hold.amount });
     if (this.crashAfterSend === n) {
@@ -508,6 +514,58 @@ export function durableSuite(name: string, make: MakeStorage): void {
       expect(sw.lookups).toBe(0);
       expect((await a.kinds()).filter((k) => k === "duplicate_key")).toHaveLength(1);
       await balanced(a.ledger);
+    });
+
+    describe("deposits against reports (ADR-0044 decision 6)", () => {
+      async function cashOut(deposit: "none" | "short" | "abort_with", crashAfterSend = false) {
+        const clock = new ManualClock(1_000);
+        const { a, again } = await make(clock);
+        const ex = examples[1] as Example;
+        const { args, accounts } = await ex.setup(a.ledger);
+        const sw = new Switch(a.ledger);
+        sw.deposit = deposit;
+        if (crashAfterSend) sw.crashAfterSend = 1;
+        const defers = new InMemoryDefers(clock);
+        let result: InvocationResult;
+        try {
+          result = await process(a, clock, ex, sw, defers, [], accounts, "a").invoke(ex.flow, args, { invocationId: "dep" });
+        } catch (e) {
+          if (!(e instanceof Crash)) throw e;
+          delete sw.crashAfterSend;
+          clock.advance(LEASE + 1);
+          result = await process(again(), clock, ex, sw, defers, [], accounts, "b").invoke(ex.flow, args, { invocationId: "dep" });
+        }
+        const exceptions = (await a.ledger.escalations()).filter((e) => e.kind === "exception");
+        return { a, sw, defers, result, kinds: await a.kinds(), exceptions };
+      }
+
+      for (const [deposit, cause] of [
+        ["none", "committed_without_deposit"],
+        ["short", "short_deposit"],
+      ] as const) {
+        for (const crash of [false, true]) {
+          it(`a commit with ${deposit === "none" ? "no" : "a short"} deposit is Unknown, with one exception${crash ? ", also by lookup after a crash" : ""}`, async () => {
+            const { a, sw, defers, result, kinds, exceptions } = await cashOut(deposit, crash);
+            expect(result.tag).toBe("Done");
+            expect(exceptions.map((e) => (e.context as { cause: string }).cause)).toEqual([cause]);
+            expect(kinds.filter((k) => k === "deposit_mismatch")).toHaveLength(1);
+            expect(kinds).not.toContain("post");
+            // The program took its Unknown path: the collection waits for reconciliation.
+            expect(defers.records).toHaveLength(1);
+            expect(sw.posts).toHaveLength(1);
+            await balanced(a.ledger);
+          });
+        }
+      }
+
+      it("an abort for a collection that has a deposit opens an exception; the deposit is nobody's", async () => {
+        const { a, result, kinds, exceptions } = await cashOut("abort_with");
+        expect(result.tag).toBe("Done");
+        expect(exceptions.map((e) => (e.context as { cause: string }).cause)).toEqual(["deposit_with_abort"]);
+        expect(kinds).toContain("void");
+        expect((await a.ledger.unattributedOf("cash_out::Orange_Money")).length).toBeGreaterThan(0);
+        await balanced(a.ledger);
+      });
     });
 
     it("refuses the same id with other arguments", async () => {

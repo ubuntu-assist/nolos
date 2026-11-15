@@ -49,6 +49,8 @@ interface State {
   unattributed: Unattributed[];
   suspense: { currency: string; minor: bigint; escalation: string }[];
   escalations: Escalation[];
+  /** `holdId|cause` of each reconciliation exception opened (ADR-0044 decision 6). */
+  exceptions: Set<string>;
   /** `binding|key` → the hold it is bound to, and when the write-ahead bound it. */
   keys: Map<string, { hold: string; at: number; neverReceivedAt?: number }>;
   next: number;
@@ -80,6 +82,7 @@ export class InMemoryLedger implements Ledger {
       unattributed: [],
       suspense: [],
       escalations: [],
+      exceptions: new Set(),
       keys: new Map(),
       next: 1,
     },
@@ -527,6 +530,35 @@ export class InMemoryLedger implements Ledger {
   async writeAheadAt(binding: string, key: string): Promise<number | undefined> {
     await this.gate();
     return this.st.s.keys.get(`${binding}|${key}`)?.at;
+  }
+
+  async exception(holdId: string, cause: string, context?: JsonValue): Promise<Escalation | undefined> {
+    await this.gate();
+    return this.run(() => {
+      invariant(this.st.s.holds.has(holdId), `no hold ${holdId}`);
+      const k = `${holdId}|${cause}`;
+      if (this.st.s.exceptions.has(k)) {
+        return undefined;
+      }
+      const id = this.id("e");
+      const full = { cause, holdId, ...(context === undefined ? {} : { detail: context }) };
+      const escalation: Escalation = Object.freeze({ id, kind: "exception", context: full });
+      this.st.s.exceptions.add(k);
+      this.st.s.escalations.push(escalation);
+      return escalation;
+    });
+  }
+
+  async collectionDeposit(holdId: string): Promise<{ expected: Amount; deposited: Amount } | undefined> {
+    await this.gate();
+    const r = this.st.s.holds.get(holdId);
+    if (r === undefined || r.kind !== "collection") {
+      return undefined;
+    }
+    return {
+      expected: Amount.of(r.minor, r.currency, r.scale),
+      deposited: Amount.of(r.deposited, r.currency, r.scale),
+    };
   }
 
   async recordDeposit(binding: string, railRef: string, amount: Amount): Promise<DepositResult> {

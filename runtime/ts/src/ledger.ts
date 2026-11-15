@@ -23,8 +23,8 @@ export interface DepositResult {
 /** What `escalate` put in front of a human. */
 export interface Escalation {
   readonly id: string;
-  /** A hold, a collection, money in suspense, or a plain probe. */
-  readonly kind: "hold" | "collection" | "suspense" | "probe";
+  /** A hold, a collection, money in suspense, a plain probe, or a reconciliation exception. */
+  readonly kind: "hold" | "collection" | "suspense" | "probe" | "exception";
   /** Why the runtime escalated it, e.g. an interrupted invocation (ADR-0040). */
   readonly context?: JsonValue;
 }
@@ -78,6 +78,14 @@ export interface Ledger {
     evidence?: Receipt | Abort | HoldProbe,
     context?: JsonValue,
   ): Promise<Escalation>;
+  /**
+   * Opens a reconciliation exception about hold `holdId` for `cause` (ADR-0025 H4, ADR-0044 decision 6),
+   * once: `undefined` if one for the same hold and cause is already open. It moves nothing and
+   * leaves the hold to the program.
+   */
+  exception(holdId: string, cause: string, context?: JsonValue): Promise<Escalation | undefined>;
+  /** For a collection: what it expects and what deposits it has recorded; else `undefined`. */
+  collectionDeposit(holdId: string): Promise<{ readonly expected: Amount; readonly deposited: Amount } | undefined>;
   /** A `Reserved` hold that was never sent, past its expiry, goes back to where it came from. */
   expire(hold: Hold | Collection): Promise<void>;
   /** A deposit event: the only thing that credits a collection account (ADR-0025). */
