@@ -130,6 +130,8 @@ sensible diagnostics and a full module.
       retention, deposit events and deposit/report mismatch (ADR-0025)
 - [ ] `nolos test --simulate`; soundness property suite (10k cases)
 - [ ] Differential testing sim vs generated TS
+- [ ] Speed up PGlite tests: migrate once into a snapshot and load it in each test, then remove
+      the 20 s timeout of `ledger.pglite.test.ts` and `scheduler.pglite.test.ts` (2026-11-15)
 
 **Accept:** all examples pass all fault scenarios; soundness suite green; corpus items 2, 4, 10 rejected.
 
