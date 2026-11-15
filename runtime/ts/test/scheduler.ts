@@ -52,6 +52,7 @@ function dyingAfter(store: DeferStore, n: number): DeferStore {
     insert: (l, r) => store.insert(l, r),
     lease: (...a) => store.lease(...a),
     reschedule: (...a) => store.reschedule(...a),
+    release: (...a) => store.release(...a),
     locked: (...a) => store.locked(...a),
     get: (i) => store.get(i),
     run: (...a) => {

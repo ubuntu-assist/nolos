@@ -290,14 +290,21 @@ impl<'a> FnGen<'a> {
         values.extend(t.args.iter().map(|&a| self.v(a).to_owned()));
         if !params.is_empty() {
             let lhs: Vec<String> = params.iter().map(|&p| self.v(p).to_owned()).collect();
+            // A copy into a block parameter nobody reads is left out (`function`).
             if lhs.len() == 1 {
                 self.line(&format!(
-                    "{} = {};",
+                    "{DROP}{}{DROP} = {};",
                     lhs[0],
                     values.first().ok_or("a missing argument")?
                 ));
             } else {
-                self.line(&format!("[{}] = [{}];", lhs.join(", "), values.join(", ")));
+                let marked: Vec<String> =
+                    lhs.iter().map(|l| format!("{WRITE}{l}{WRITE}")).collect();
+                self.line(&format!(
+                    "[{}] = [{}];",
+                    marked.join(", "),
+                    values.join(", ")
+                ));
             }
         }
         if self.cfg.is_back_edge(src, dst) {
@@ -529,15 +536,18 @@ pub(crate) fn module_alias(path: &str) -> String {
 /// Marks a destructuring target in emitted code, so a target nobody reads can be left out.
 pub(crate) const WRITE: char = '\u{1}';
 
+/// Marks the target of a copy that is a whole line, so the line goes if nobody reads it.
+pub(crate) const DROP: char = '\u{2}';
+
 /// `text` with every marked target and every string literal removed: what the code reads.
 fn without_writes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         match c {
-            WRITE => {
+            WRITE | DROP => {
                 for d in chars.by_ref() {
-                    if d == WRITE {
+                    if d == c {
                         break;
                     }
                 }
@@ -560,8 +570,24 @@ fn without_writes(text: &str) -> String {
     out
 }
 
-/// `text` with each marked target kept if `reads` mentions it, else left out (`[, b] = t`).
+/// `text` with each marked target kept if `reads` mentions it, else left out (`[, b] = t`), and
+/// each marked copy's line kept only if `reads` mentions its target.
 fn keep_read_writes(text: &str, reads: &str) -> String {
+    let mut lines = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let mut parts = line.splitn(3, DROP);
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(indent), Some(name), Some(rest)) => {
+                if mentions(reads, name) {
+                    lines.push_str(indent);
+                    lines.push_str(name);
+                    lines.push_str(rest);
+                }
+            }
+            _ => lines.push_str(line),
+        }
+    }
+    let text = lines.as_str();
     let mut out = String::with_capacity(text.len());
     let mut parts = text.split(WRITE);
     if let Some(first) = parts.next() {

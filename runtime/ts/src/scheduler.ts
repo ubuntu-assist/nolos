@@ -43,8 +43,11 @@ export interface DeferRow {
   readonly untilAt: number;
   /** The row's version once leased: every later write requires it. */
   readonly version: number;
-  /** `running`: an arm committed its first segment and is resumed from its checkpoint. */
-  readonly state: "scheduled" | "running";
+  /**
+   * `running`: an arm committed its first segment and is resumed from its checkpoint. `done`:
+   * its last segment committed, but the worker died before sending its outbox (ADR-0044).
+   */
+  readonly state: "scheduled" | "running" | "done";
   readonly arm?: ArmName;
 }
 
@@ -75,10 +78,12 @@ export interface DeferStore {
   /** Step 1: inserts a `scheduled` row in `ledger`'s transaction. */
   insert(ledger: Ledger, row: NewDefer): Promise<string>;
   /**
-   * Step 2: leases up to `limit` rows: due `scheduled` ones, and `running` ones whose lease
-   * lapsed. Each lease bumps the row's version. No two workers lease the same row.
+   * Step 2: leases up to `limit` rows: due `scheduled` ones, and `running` or `done` ones whose
+   * lease lapsed. Each lease bumps the row's version. No two workers lease the same row.
    */
   lease(owner: string, now: number, leaseUntil: number, limit: number): Promise<DeferRow[]>;
+  /** A `done` row's lease ends, once its outbox is sent; false if `owner` no longer holds it. */
+  release(id: string, owner: string): Promise<boolean>;
   /** Releases the lease and reschedules at `nextRunAt`; false if the lease was lost. */
   reschedule(row: DeferRow, owner: string, nextRunAt: number): Promise<boolean>;
   /**
@@ -97,7 +102,7 @@ export interface DeferStore {
 }
 
 /** What processing a leased row did. */
-export type Processed = "done" | "running" | "rescheduled" | "lost" | "refused" | "interrupted";
+export type Processed = "done" | "running" | "rescheduled" | "lost" | "refused" | "interrupted" | "flushed";
 
 /** Options of a {@link DeferScheduler}. */
 export interface SchedulerOptions<Rails> {
@@ -197,6 +202,16 @@ export class DeferScheduler<Rails = never> implements Defers {
   /** Steps 3 and 4 for one leased row. */
   async process(row: DeferRow): Promise<Processed> {
     const rt = this.rt;
+    if (row.state === "done") {
+      // A crash after the arm's last commit: its outbox goes now, under the same ids.
+      invariant(row.arm !== undefined, `done defer ${row.id} has no arm`);
+      const store = this.o.store.run(row, this.o.workerId, row.arm, this.leaseMs, this.clock);
+      for (const e of await store.unsent(row.id)) {
+        await rt.notify.sms(e.to as never, e.text, `defer:${row.id}:${e.n}:${e.i}`);
+        await store.markSent(row.id, e.n, e.i);
+      }
+      return (await this.o.store.release(row.id, this.o.workerId)) ? "flushed" : "lost";
+    }
     if (row.state === "running") {
       // Step 5: resumed from its checkpoint, never from the start (ADR-0025 H3).
       invariant(row.arm !== undefined, `running defer ${row.id} has no arm`);
@@ -257,7 +272,8 @@ export class DeferScheduler<Rails = never> implements Defers {
     if (end === "interrupted") {
       return "interrupted";
     }
-    return (await this.o.store.get(id)).state === "done" ? "done" : "running";
+    // The dispatcher sent the outbox after the last commit: the lease can end.
+    return (await this.o.store.release(id, this.o.workerId)) ? "done" : "lost";
   }
 
   /**
@@ -317,7 +333,15 @@ export class DeferScheduler<Rails = never> implements Defers {
 
   /** Leases and processes due rows, one at a time. */
   async runDue(limit = 10): Promise<Record<Processed, number>> {
-    const counts: Record<Processed, number> = { done: 0, running: 0, rescheduled: 0, lost: 0, refused: 0, interrupted: 0 };
+    const counts: Record<Processed, number> = {
+      done: 0,
+      running: 0,
+      rescheduled: 0,
+      lost: 0,
+      refused: 0,
+      interrupted: 0,
+      flushed: 0,
+    };
     for (const row of await this.lease(limit)) {
       counts[await this.process(row)] += 1;
     }

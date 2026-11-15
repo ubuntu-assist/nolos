@@ -262,7 +262,7 @@ Fault vocabulary (CLI `--simulate` and `simulate()` in tests):
 | `lost_callback` | callback never arrives; only polling works |
 | `stuck_pending` | status stays pending forever (exercises Timeout arm) |
 | `http_5xx_but_done` | 5xx returned but rail committed (GSMA lookup case) |
-| `crash_after(n)` | process crashes after n effects; restart and resume flows and defers from their checkpoints. The run must end in the same ledger state, up to a renaming of hold names (generated ids), with the same rail effects, as without the crash, and no request is ever sent twice (ADR-0024, ADR-0025) |
+| `crash_after(n)` | process crashes after n effects (committed segments and network steps; a fault of the TypeScript test harness until the simulator exists, ADR-0044); restart and resume flows and defers from their checkpoints. The run must end in the same ledger state, up to a renaming of hold names (generated ids), with the same rail effects, as without the crash, and no request is ever sent twice (ADR-0024, ADR-0025) |
 | `excess_deposit(n)` | the rail deposits `n` more than the collection expected, or deposits for no open collection: the excess goes to `U(K)` and is not settled (ADR-0024) |
 | `reuse_key` | the program reuses a key for another hold: never sent, `Aborted(DuplicateKey)` (ADR-0024) |
 | `host_retry(n)` | the host re-invokes the flow `n` times with the same invocation id: the flow runs once and every retry gets its result (ADR-0025) |

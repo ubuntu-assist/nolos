@@ -2,7 +2,7 @@
   "nolos": "0.0.0",
   "crashSafe": true,
   "modules": [
-    { "module": "arms", "file": "arms.ts", "source": "tests/codegen/ts/arms.nolos", "irHash": "1a3692c29b11eaf4adb4c707e998f949e614bba73494b2009e2ec86dc60ee137" }
+    { "module": "arms", "file": "arms.ts", "source": "tests/codegen/ts/arms.nolos", "irHash": "ee50d5d9c6084a60fbc2bd072b3e0919afac8f0356a9a9104d8e0870c3fe9dab" }
   ],
   "rails": [
     { "adapter": "Mojaloop_FSPIOP_v1_1", "file": "rails/mojaloop_fspiop_v1_1.ts", "source": "rails/mojaloop_fspiop_v1_1.rail.nolos" }

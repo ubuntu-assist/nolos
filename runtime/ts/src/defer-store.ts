@@ -102,7 +102,7 @@ export class InMemoryDeferStore implements DeferStore {
       everyMs: r.everyMs,
       untilAt: r.untilAt,
       version: r.version,
-      state: r.state === "running" ? "running" : "scheduled",
+      state: r.state,
       ...(r.arm === null ? {} : { arm: r.arm }),
     });
   }
@@ -138,7 +138,7 @@ export class InMemoryDeferStore implements DeferStore {
       .filter(
         (r) =>
           (r.state === "scheduled" && r.nextRunAt <= now && (r.leaseUntil === undefined || r.leaseUntil < now)) ||
-          (r.state === "running" && (r.leaseUntil ?? 0) < now),
+          ((r.state === "running" || r.state === "done") && r.leaseUntil !== undefined && r.leaseUntil < now),
       )
       .sort((a, b) => a.nextRunAt - b.nextRunAt || (a.id < b.id ? -1 : 1))
       .slice(0, limit);
@@ -148,6 +148,17 @@ export class InMemoryDeferStore implements DeferStore {
       r.version += 1;
     }
     return due.map((r) => this.leased(r)).sort((a, b) => (a.id < b.id ? -1 : 1));
+  }
+
+  async release(id: string, owner: string): Promise<boolean> {
+    const r = this.row(id);
+    if (r.state !== "done" || r.leaseOwner !== owner) {
+      return false;
+    }
+    delete r.leaseOwner;
+    delete r.leaseUntil;
+    r.version += 1;
+    return true;
   }
 
   async reschedule(row: DeferRow, owner: string, nextRunAt: number): Promise<boolean> {
@@ -261,8 +272,8 @@ class ArmRun implements DurableStore {
           undo(set(r, "segmentIndex", (r.checkpoint?.count ?? 0) + 1));
           undo(set(r, "state", "done"));
           undo(set(r, "checkpoint", undefined));
-          undo(set(r, "leaseOwner", undefined));
-          undo(set(r, "leaseUntil", undefined));
+          // The lease stays until the outbox is sent (`release`): a crash before that leaves it
+          // to lapse, and another worker sends what is left.
         },
         track: async (_id, h) => {
           if (!r.holds.has(h.id)) {

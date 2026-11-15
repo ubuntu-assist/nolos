@@ -4,7 +4,9 @@ import { vi } from "vitest";
 import { migrate, pgliteDb, PostgresDeferStore, PostgresDurable, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
 import type { Db } from "../src/postgres/index.js";
 import type { ManualClock } from "../src/index.js";
+import { armSuite } from "./arms.js";
 import { durableSuite } from "./durable.js";
+import type { MakeStorage } from "./durable.js";
 
 // The same 20 s per-file timeout as the other PGlite suites (decision of 2026-11-15): it covers
 // PGlite startup plus migrations on slow machines, and is not a correctness limit.
@@ -20,8 +22,10 @@ function over(db: Db, clock: ManualClock) {
 }
 
 // Two processes over one PGlite database (ADR-0043).
-durableSuite("Atomic segments on PGlite", async (clock) => {
+const pglite: MakeStorage = async (clock) => {
   const db = pgliteDb(new PGlite());
   await migrate(db, clock);
   return { a: over(db, clock), again: () => over(db, clock) };
-});
+};
+durableSuite("Atomic segments on PGlite", pglite);
+armSuite("Durable arms on PGlite", pglite);

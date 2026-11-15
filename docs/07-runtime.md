@@ -449,7 +449,9 @@ generated code, a `Clock`, and a journal.
    and another worker repeats steps 2 to 4, so the arm's effects happen once. A `running` row
    whose lease lapsed is leased again and resumes its arm from its last checkpoint, never from
    the start (ADR-0024, ADR-0025 H3, ADR-0044): a pending request by lookup only, never a
-   resend; unsent outbox entries first. If the arm's recorded IR hash differs from the generated
+   resend; unsent outbox entries first. A `done` row keeps its worker's lease until the arm's
+   outbox is sent; after a crash in between, the lease lapses and another worker leases the row,
+   sends what is left under the same ids, and releases it. If the arm's recorded IR hash differs from the generated
    code's, it is not resumed: its captured holds and the holds it made, still `Reserved` or
    `Pending`, are escalated, `defer_interrupted` is journaled with both hashes, and the row ends
    `done` with `interrupted`.

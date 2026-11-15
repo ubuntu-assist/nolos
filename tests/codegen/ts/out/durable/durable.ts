@@ -127,21 +127,17 @@ async function rate$s0(_rt: Runtime<Rails>, usd: Amount): Promise<Step> {
 }
 
 async function rate$s1(_rt: Runtime<Rails>, t2: Result<Quote, string>): Promise<Step> {
-  let q!: Quote;
-  let why!: string;
   let lit!: boolean;
   let t0!: boolean;
   let lit_1!: boolean;
   bb4: {
     switch (t2.tag) {
       case "Ok": {
-        q = t2.value;
         lit_1 = true;
         t0 = lit_1;
         break bb4;
       }
       case "Err": {
-        why = t2.error;
         lit = false;
         t0 = lit;
         break bb4;

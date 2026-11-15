@@ -2311,6 +2311,21 @@ the simulator's `crash_after(n)` equivalence. At its check:
 **Guarantees affected:** none weakened. Arms now run once and never resend across crashes; a
 reused key is never sent; a collection is never `Committed` without its deposit.
 
+**Implementation notes** (added with the implementation; the decisions above are unchanged):
+
+- A crash after an arm's last commit leaves its outbox unsent, as for flows (ADR-0043's note).
+  The last segment leaves the row `done` with its worker's lease, released once the outbox is
+  sent; a lapsed lease on a `done` row is leased again, and the worker sends what is left under
+  the same ids.
+- The refusal of an escalated capture (ADR-0040) and the deposit check of decision 6 run in one
+  transaction that re-checks the lease, just before the arm's first segment. A hold escalated
+  between the two makes the arm's `post` or `void` fail and roll back; the row is leased again
+  and refused then.
+- The arm fallback escalates the holds the arm made as well as those it captured: both would
+  otherwise be left `Reserved` or `Pending` with nobody to settle them.
+- Generated code leaves out a copy into a block parameter that nobody reads (a match payload
+  bound to `_`), as it already left out unread locals (ADR-0043's note).
+
 **Consequences:** `07` §2 (migration `0006`), §3 (steps 4 and 5), its table rows and §4; `06`
 (arms as segments, the rail spec); `10` (the arm crash tests). `tests/codegen/ts/arms.nolos`
 exercises arms with rail calls, SMS and a durable call.

@@ -30,7 +30,6 @@ export async function total(rt: Runtime<Rails>, staff: readonly Staff[]): Promis
 export async function rank(_rt: Runtime<Rails>, g: Grade): Promise<bigint> {
   let years!: bigint;
   let years_1!: bigint;
-  let team!: string;
   let lit!: bigint;
   let t0!: bigint;
   let t0_1!: bigint;
@@ -48,7 +47,7 @@ export async function rank(_rt: Runtime<Rails>, g: Grade): Promise<bigint> {
         break bb4;
       }
       case "Lead": {
-        [years_1, team] = [g.value[0], g.value[1]];
+        [years_1, ] = [g.value[0], g.value[1]];
         lit = 10n;
         t0 = years_1 + lit;
         t0_1 = t0;

@@ -89,7 +89,7 @@ interface LeasedRow {
   every_ms: string;
   until_at: string;
   version: number;
-  state: "scheduled" | "running";
+  state: "scheduled" | "running" | "done";
   arm: ArmName | null;
 }
 
@@ -123,7 +123,7 @@ export class PostgresDeferStore implements DeferStore {
          WHERE id IN (
            SELECT id FROM defers
            WHERE (state = 'scheduled' AND next_run_at <= $3 AND (lease_until IS NULL OR lease_until < $3))
-              OR (state = 'running' AND lease_until < $3)
+              OR (state IN ('running', 'done') AND lease_until < $3)
            ORDER BY next_run_at, id LIMIT $4 FOR UPDATE SKIP LOCKED)
          RETURNING id, defer_id, probe_json, captured_json, every_ms::text AS every_ms,
                    until_at::text AS until_at, version, state, arm`,
@@ -148,6 +148,17 @@ export class PostgresDeferStore implements DeferStore {
       return out;
     });
     return rows.sort((a, b) => (a.id < b.id ? -1 : 1));
+  }
+
+  async release(id: string, owner: string): Promise<boolean> {
+    const rows = await this.db.transaction((sql) =>
+      sql.query(
+        `UPDATE defers SET lease_owner = NULL, lease_until = NULL, version = version + 1
+         WHERE id = $1 AND state = 'done' AND lease_owner = $2 RETURNING id`,
+        [id, owner],
+      ),
+    );
+    return rows.length === 1;
   }
 
   async reschedule(row: DeferRow, owner: string, nextRunAt: number): Promise<boolean> {
@@ -287,7 +298,9 @@ class ArmRun implements DurableStore {
           // The segments the arm committed, this last one included.
           const [cp] = await sql.query<{ n: number }>("SELECT segment_index AS n FROM checkpoints WHERE defer_row = $1", [id]);
           await sql.query("DELETE FROM checkpoints WHERE defer_row = $1", [id]);
-          await update("state = 'done', segment_index = $4, lease_owner = NULL, lease_until = NULL", [(cp?.n ?? 0) + 1]);
+          // The lease stays until the outbox is sent (`release`): a crash before that leaves it
+          // to lapse, and another worker sends what is left.
+          await update("state = 'done', segment_index = $4", [(cp?.n ?? 0) + 1]);
         },
         track: async (_id, h) => {
           await sql.query(

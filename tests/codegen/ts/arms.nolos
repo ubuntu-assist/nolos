@@ -13,7 +13,7 @@ fn fee(w: Wallet, to: Msisdn, key: IdemKey) {
       Aborted(why) => h.void(why)
       Unknown(q) => escalate(h, q)
     }
-    Err(short) => sms(to, "no fee")
+    Err(_) => sms(to, "no fee")
   }
 }
 
@@ -40,7 +40,7 @@ flow pay(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(),
             Aborted(no) => again.void(no)
             Unknown(q) => escalate(again, q)
           }
-          Err(short) => sms(to, "could not retry")
+          Err(_) => sms(to, "could not retry")
         }
       }
       Timeout => escalate(hold)

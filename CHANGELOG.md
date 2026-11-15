@@ -3,6 +3,18 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M4, Durable segmented flows (ADR-0044): defer arms compile into segments and run through the
+  dispatcher over their row, so an arm's first segment commits with the row's move to `running`
+  and a crashed arm resumes from its checkpoint by lookup only (ADR-0025 H3). `DeferScheduler`
+  is one core over `InMemoryDeferStore` and `PostgresDeferStore`. The outbox has one owner per
+  row, ids `inv:<id>:<n>:<i>` and `defer:<row>:<n>:<i>`. A reused key is
+  `Aborted(DuplicateKey)`, never sent. A collection is `Committed` only with its whole deposit,
+  otherwise `Unknown` and a reconciliation exception (`Ledger.exception`). The rail spec carries
+  `notFoundFinalAfterMs` and `idempotencyRetentionMs`, and `until` is clamped at the write-ahead
+  time plus retention. A4 is evidence only: a final "not found" is journaled `never_received`
+  and stays `Unknown`. Migration `0006_arms.sql`. `crash_after(n)` is a fault of the test
+  harness; arm crash tests on memory, PGlite and Postgres. An opt-in `not_found_aborts` was not
+  approved and is a post-pilot candidate.
 - M4, Atomic segments (ADR-0043): generated durable flows and fns are one function per segment
   plus the runtime's dispatcher. Each segment is one ledger transaction: the invocation is
   recorded in the first; each writes its checkpoint (frames, live values by amount or id, the
