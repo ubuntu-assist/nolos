@@ -1,11 +1,16 @@
-// Flow invocations (ADR-0025 C1, ADR-0040): the record that makes a host retry return the first
-// run's result instead of running the flow again.
+// Flow invocations (ADR-0025 C1, ADR-0040, ADR-0043): what `rt.invoke` returns, and how values
+// are written to the database exactly, for results and for checkpoints.
 
 import { Amount } from "./amount.js";
 import { Decimal, Percent } from "./decimal.js";
 import { NolosInternalError } from "./errors.js";
+import { Abort, HoldProbe, Probe, Receipt } from "./evidence.js";
 import { Collection, Hold } from "./hold.js";
+import { issueAbort, issueHoldProbe, issueProbe, issueQuote, issueReceipt } from "./internal.js";
 import { canonicalize, JsonValue } from "./jcs.js";
+import { ISSUE, Money, Remainder } from "./money.js";
+import { Pin } from "./pin.js";
+import { Quote } from "./quote.js";
 
 /** The same invocation id with other arguments, or for another flow: refused (ADR-0025 (d)). */
 export class InvocationMismatch extends Error {
@@ -31,54 +36,17 @@ export interface EscalatedHold {
 }
 
 /**
- * What `rt.invoke` returns: the flow's own result, or, in M3, `Interrupted` when the run that
- * owned the invocation stopped before it finished (ADR-0040). M4's resume replaces `Interrupted`.
+ * What `rt.invoke` returns: the flow's own result, or `Interrupted` when the code changed between
+ * a crash and the retry, so the run could not resume (ADR-0043).
  */
 export type InvocationResult<T = unknown> =
   | { readonly tag: "Done"; readonly value: T }
   | { readonly tag: "Interrupted"; readonly invocationId: string; readonly escalated: readonly EscalatedHold[] };
 
-/** An invocation as stored. */
-export interface InvocationRow {
-  readonly flow: string;
-  readonly argsHash: string;
-  readonly state: "running" | "done" | "aborted";
-  /** The JCS-canonical JSON of the [`InvocationResult`], once finished. */
-  readonly result?: string;
-  readonly leaseOwner?: string;
-  readonly leaseUntil?: number;
-}
-
-/** Where invocations live: in memory for tests, `flows` and `flow_holds` on Postgres. */
-export interface Invocations {
-  /** Records invocation `id` as running under `owner`, or returns the row already there. */
-  begin(
-    id: string,
-    req: { readonly flow: string; readonly argsHash: string; readonly owner: string; readonly now: number; readonly leaseUntil: number },
-  ): Promise<{ readonly started: boolean; readonly row: InvocationRow }>;
-  /** Extends `owner`'s lease; false if another owner took it. */
-  renew(id: string, owner: string, leaseUntil: number): Promise<boolean>;
-  /** Takes over a running invocation whose lease ended by `now`; false if it did not. */
-  takeOver(id: string, owner: string, now: number, leaseUntil: number): Promise<boolean>;
-  /** Records the result, if `owner` still holds the lease; false otherwise. */
-  finish(id: string, owner: string, state: "done" | "aborted", result: string, now: number): Promise<boolean>;
-  /** The row, if any. */
-  get(id: string): Promise<InvocationRow | undefined>;
-  /** Remembers a hold or collection the invocation made. */
-  track(id: string, hold: Hold | Collection): Promise<void>;
-  /** A scheduled `defer` took these over: they are no longer the invocation's. */
-  release(id: string, holdIds: readonly string[]): Promise<void>;
-  /** The holds and collections the invocation made and still owns. */
-  holds(id: string): Promise<(Hold | Collection)[]>;
-}
-
 // --- values as JSON ------------------------------------------------------------------------------
 
-/**
- * A Copy value as JSON, exactly: bigints, amounts, decimals and percents are tagged, so
- * [`decodeValue`] gives the same value back. Flow results and holds are made of these.
- */
-export function encodeValue(v: unknown): JsonValue {
+function encodeWith(v: unknown, linear: boolean): JsonValue {
+  const next = (x: unknown) => encodeWith(x, linear);
   if (v === undefined) {
     return { $undefined: true };
   }
@@ -103,20 +71,67 @@ export function encodeValue(v: unknown): JsonValue {
   if (v instanceof Decimal) {
     return { $decimal: v.toString() };
   }
+  if (v instanceof Pin) {
+    // N0608 keeps a PIN out of every checkpoint; this is the last line (ADR-0026).
+    throw new NolosInternalError("a Pin is never persisted (ADR-0026, ADR-0043)");
+  }
+  if (linear) {
+    // Linear values in a checkpoint are written by amount or id and issued again on resume: the
+    // process that held them is gone (ADR-0043).
+    if (v instanceof Money) {
+      return { $money: next(v.amount) };
+    }
+    if (v instanceof Remainder) {
+      return { $remainder: next(v.amount) };
+    }
+    if (v instanceof Quote) {
+      return { $quote: { from: v.from, to: v.to, rate: v.rate.toString(), expiresAt: v.expiresAt, max: next(v.max) } };
+    }
+    if (v instanceof Receipt) {
+      return { $receipt: { holdId: v.holdId, reference: v.reference, amount: next(v.amount) } };
+    }
+    if (v instanceof Abort) {
+      return { $abort: { holdId: v.holdId, reason: v.reason } };
+    }
+    if (v instanceof HoldProbe) {
+      return {
+        $holdProbe: {
+          holdId: v.holdId,
+          binding: v.binding,
+          key: v.key,
+          op: v.op,
+          amount: next(v.amount),
+          ...(v.reference === undefined ? {} : { reference: v.reference }),
+        },
+      };
+    }
+    if (v instanceof Probe) {
+      return { $probe: { binding: v.binding, key: v.key } };
+    }
+  }
   if (Array.isArray(v)) {
-    return v.map(encodeValue);
+    return v.map(next);
   }
   if (typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
     const out: Record<string, JsonValue> = {};
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
-      out[k] = encodeValue(x);
+      out[k] = next(x);
     }
     return out;
   }
-  throw new NolosInternalError(`not a Copy value: ${String(v)}`);
+  throw new NolosInternalError(`not a value that can be written: ${String(v)}`);
 }
 
-/** The value [`encodeValue`] wrote. */
+/**
+ * A Copy value as JSON, exactly: bigints, amounts, decimals and percents are tagged, so
+ * [`decodeValue`] gives the same value back. Flow results and holds are made of these.
+ */
+export const encodeValue = (v: unknown): JsonValue => encodeWith(v, false);
+
+/** Like [`encodeValue`], also for the linear values a checkpoint holds (ADR-0043). */
+export const encodeLive = (v: unknown): JsonValue => encodeWith(v, true);
+
+/** The value [`encodeValue`] or [`encodeLive`] wrote; linear values are issued again. */
 export function decodeValue(j: JsonValue): unknown {
   if (Array.isArray(j)) {
     return j.map(decodeValue);
@@ -125,6 +140,7 @@ export function decodeValue(j: JsonValue): unknown {
     return j;
   }
   const o = j as { readonly [k: string]: JsonValue };
+  const amount = (x: JsonValue | undefined) => decodeValue(x ?? null) as Amount;
   if (o["$undefined"] === true) {
     return undefined;
   }
@@ -141,6 +157,34 @@ export function decodeValue(j: JsonValue): unknown {
   if (a !== undefined) {
     return Amount.of(BigInt(a.minor), a.currency, a.scale);
   }
+  if (o["$money"] !== undefined) {
+    return new Money(ISSUE, amount(o["$money"]));
+  }
+  if (o["$remainder"] !== undefined) {
+    return new Remainder(ISSUE, amount(o["$remainder"]));
+  }
+  const q = o["$quote"] as { from: string; to: string; rate: string; expiresAt: number; max: JsonValue } | undefined;
+  if (q !== undefined) {
+    return issueQuote(q.from, q.to, Decimal.parse(q.rate), q.expiresAt, amount(q.max));
+  }
+  const r = o["$receipt"] as { holdId: string; reference: string; amount: JsonValue } | undefined;
+  if (r !== undefined) {
+    return issueReceipt(r.holdId, r.reference, amount(r.amount));
+  }
+  const ab = o["$abort"] as { holdId: string; reason: string } | undefined;
+  if (ab !== undefined) {
+    return issueAbort(ab.holdId, ab.reason);
+  }
+  const hp = o["$holdProbe"] as
+    | { holdId: string; binding: string; key: string; op: string; amount: JsonValue; reference?: string }
+    | undefined;
+  if (hp !== undefined) {
+    return issueHoldProbe(hp.holdId, hp.binding, hp.key, hp.op, amount(hp.amount), hp.reference);
+  }
+  const pr = o["$probe"] as { binding: string; key: string } | undefined;
+  if (pr !== undefined) {
+    return issueProbe(pr.binding, pr.key);
+  }
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(o)) {
     out[k] = decodeValue(x);
@@ -153,106 +197,3 @@ export const canonicalValue = (v: unknown): string => canonicalize(encodeValue(v
 
 /** A hold or collection back from its JSON. */
 export const decodeHold = (text: string): Hold | Collection => decodeValue(JSON.parse(text) as JsonValue) as Hold | Collection;
-
-// --- in memory -----------------------------------------------------------------------------------
-
-interface Row {
-  flow: string;
-  argsHash: string;
-  state: InvocationRow["state"];
-  result?: string;
-  leaseOwner?: string;
-  leaseUntil?: number;
-  holds: Map<string, { hold: string; released: boolean }>;
-}
-
-/** Invocations in memory, for tests and with `InMemoryLedger`. */
-export class InMemoryInvocations implements Invocations {
-  private readonly rows = new Map<string, Row>();
-
-  private view(r: Row): InvocationRow {
-    return Object.freeze({
-      flow: r.flow,
-      argsHash: r.argsHash,
-      state: r.state,
-      ...(r.result === undefined ? {} : { result: r.result }),
-      ...(r.leaseOwner === undefined ? {} : { leaseOwner: r.leaseOwner }),
-      ...(r.leaseUntil === undefined ? {} : { leaseUntil: r.leaseUntil }),
-    });
-  }
-
-  async begin(
-    id: string,
-    req: { flow: string; argsHash: string; owner: string; now: number; leaseUntil: number },
-  ): Promise<{ started: boolean; row: InvocationRow }> {
-    const found = this.rows.get(id);
-    if (found !== undefined) {
-      return { started: false, row: this.view(found) };
-    }
-    const row: Row = {
-      flow: req.flow,
-      argsHash: req.argsHash,
-      state: "running",
-      leaseOwner: req.owner,
-      leaseUntil: req.leaseUntil,
-      holds: new Map(),
-    };
-    this.rows.set(id, row);
-    return { started: true, row: this.view(row) };
-  }
-
-  async renew(id: string, owner: string, leaseUntil: number): Promise<boolean> {
-    const r = this.rows.get(id);
-    if (r === undefined || r.state !== "running" || r.leaseOwner !== owner) {
-      return false;
-    }
-    r.leaseUntil = leaseUntil;
-    return true;
-  }
-
-  async takeOver(id: string, owner: string, now: number, leaseUntil: number): Promise<boolean> {
-    const r = this.rows.get(id);
-    if (r === undefined || r.state !== "running" || (r.leaseUntil ?? 0) > now) {
-      return false;
-    }
-    r.leaseOwner = owner;
-    r.leaseUntil = leaseUntil;
-    return true;
-  }
-
-  async finish(id: string, owner: string, state: "done" | "aborted", result: string): Promise<boolean> {
-    const r = this.rows.get(id);
-    if (r === undefined || r.state !== "running" || r.leaseOwner !== owner) {
-      return false;
-    }
-    r.state = state;
-    r.result = result;
-    delete r.leaseOwner;
-    delete r.leaseUntil;
-    return true;
-  }
-
-  async get(id: string): Promise<InvocationRow | undefined> {
-    const r = this.rows.get(id);
-    return r === undefined ? undefined : this.view(r);
-  }
-
-  async track(id: string, hold: Hold | Collection): Promise<void> {
-    this.rows.get(id)?.holds.set(hold.id, { hold: canonicalValue(hold), released: false });
-  }
-
-  async release(id: string, holdIds: readonly string[]): Promise<void> {
-    const r = this.rows.get(id);
-    for (const h of holdIds) {
-      const t = r?.holds.get(h);
-      if (t !== undefined) {
-        t.released = true;
-      }
-    }
-  }
-
-  async holds(id: string): Promise<(Hold | Collection)[]> {
-    const r = this.rows.get(id);
-    return r === undefined ? [] : [...r.holds.values()].filter((t) => !t.released).map((t) => decodeHold(t.hold));
-  }
-}

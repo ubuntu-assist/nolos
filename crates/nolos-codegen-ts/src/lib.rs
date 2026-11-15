@@ -9,20 +9,18 @@
 mod emit;
 mod insts;
 mod rails;
+mod segment;
 mod structure;
 mod types;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-use nolos_ir::{FnKind, Item, Module, Op, TypeBody};
+use nolos_ir::{Item, Module, Op, TypeBody};
 use sha2::{Digest, Sha256};
 
 use crate::emit::{fn_ident, json, module_alias, FnGen};
 use crate::types::{generic_count, ts, Imports};
-
-/// The line every generated file states (ADR-0036 decision 1).
-pub const NOT_CRASH_SAFE: &str = "NOT CRASH-SAFE: segment atomicity arrives in M4";
 
 /// One generated file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,7 +147,6 @@ fn rails_section(
                 .insert(emit::ident(op), sig);
         }
     }
-    let rail = im.ty("RailClient");
     let extends: Vec<String> = imported
         .iter()
         .map(|m| format!("{}.Rails", module_alias(m)))
@@ -159,6 +156,7 @@ fn rails_section(
         if extends.is_empty() { String::new() } else { format!(" extends {}", extends.join(", ")) }
     );
     for (binding, sigs) in &ops {
+        let rail = im.ty("RailClient");
         let _ = writeln!(out, "  readonly {}: {rail} & {{", json(binding));
         for sig in sigs.values() {
             let _ = writeln!(out, "    {sig}");
@@ -169,26 +167,57 @@ fn rails_section(
     Ok(out)
 }
 
-/// `flows`: the module's flows by full name, for `createRuntime({ flows })` and `rt.invoke`
-/// (ADR-0040). Empty when the module has no flow.
-fn flows_section(m: &Module) -> String {
-    let names: Vec<&str> = m
-        .functions
-        .iter()
-        .filter(|f| matches!(f.kind, FnKind::Flow))
-        .map(|f| f.name.as_str())
-        .collect();
-    if names.is_empty() {
-        return String::new();
-    }
-    let mut out = String::from(
-        "\n/** The flows of this module by full name, for `createRuntime({ flows })` (ADR-0040). */\nexport const flows = {\n",
+/// `segments`: this module's durable functions and those of the modules it calls, for the
+/// dispatcher and `createRuntime({ segments })` (ADR-0043). Every module exports one, so a module
+/// can always spread the tables of those it imports.
+fn segments_section(
+    durable: &[(String, Vec<u32>)],
+    hash: &str,
+    modules: &BTreeSet<String>,
+    im: &mut Imports,
+) -> String {
+    let table = im.ty("SegmentTable");
+    let mut out = format!(
+        "\n/** The durable functions of this module and of those it calls, for the dispatcher (ADR-0043). */\nexport const segments: {table}<Rails> = {{\n"
     );
-    for name in names {
-        let _ = writeln!(out, "  {}: {},", json(name), fn_ident(name));
+    for other in modules {
+        let _ = writeln!(out, "  ...{}.segments,", module_alias(other));
+    }
+    for (name, numbers) in durable {
+        let fns: Vec<String> = numbers
+            .iter()
+            .map(|n| segment::segment_name(name, *n))
+            .collect();
+        let _ = writeln!(
+            out,
+            "  {}: {{ hash: {}, segments: [{}] }},",
+            json(name),
+            json(hash),
+            fns.join(", ")
+        );
     }
     out.push_str("};\n");
     out
+}
+
+/// A durable function's entry point: its segments, run by the dispatcher (ADR-0043).
+fn entry(gen: &mut FnGen<'_>) -> Result<String, String> {
+    let f = gen.f;
+    let mut params = vec![format!("rt: {}<Rails>", gen.im.ty("Runtime"))];
+    let mut args = Vec::new();
+    for &p in &f.params {
+        let name = gen.v(p).to_owned();
+        params.push(format!("{name}: {}", gen.ts_of(p)?));
+        args.push(name);
+    }
+    let ret = ts(gen.m, &f.ret, gen.im)?;
+    Ok(format!(
+        "export async function {}({}): Promise<{ret}> {{\n  return rt.run<{ret}>(segments, {}, [{}]);\n}}\n",
+        fn_ident(&f.name),
+        params.join(", "),
+        json(&f.name),
+        args.join(", ")
+    ))
 }
 
 /// `defers(rt)`: the arms the scheduler runs, for each `defer reconcile` of the module.
@@ -244,21 +273,46 @@ pub fn module(package: &Module, path: &str, source: &str, version: &str) -> Resu
     let mut im = Imports::default();
     let mut modules = BTreeSet::new();
     let mut functions = String::new();
+    let mut durable: Vec<(String, Vec<u32>)> = Vec::new();
     for f in &m.functions {
-        let gen =
-            FnGen::new(&m, f, &mut im, &mut modules).map_err(|e| format!("@{}: {e}", f.name))?;
-        functions.push_str(
-            &gen.function("Rails")
-                .map_err(|e| format!("@{}: {e}", f.name))?,
-        );
+        let at = |e: String| format!("@{}: {e}", f.name);
+        if !segment::segmented(f) {
+            let gen = FnGen::new(&m, f, &mut im, &mut modules).map_err(at)?;
+            functions.push_str(&gen.function("Rails").map_err(at)?);
+            functions.push('\n');
+            continue;
+        }
+        // ADR-0043: the entry point, then segment 0, then one function per suspension point.
+        let mut gen = FnGen::new(&m, f, &mut im, &mut modules).map_err(at)?;
+        functions.push_str(&entry(&mut gen).map_err(at)?);
         functions.push('\n');
+        gen.segment_mode(segment::segment_name(&f.name, 0))
+            .map_err(at)?;
+        functions.push_str(&gen.function("Rails").map_err(at)?);
+        functions.push('\n');
+        let mut points = segment::points(f);
+        points.sort_by_key(|p| p.n);
+        let mut numbers = vec![0u32];
+        for p in &points {
+            if p.n as usize != numbers.len() {
+                return Err(at(format!("segment {} is out of order", p.n)));
+            }
+            let synth = segment::after(f, p);
+            let mut gen = FnGen::new(&m, &synth, &mut im, &mut modules).map_err(at)?;
+            gen.segment_mode(segment::segment_name(&f.name, p.n))
+                .map_err(at)?;
+            functions.push_str(&gen.function("Rails").map_err(at)?);
+            functions.push('\n');
+            numbers.push(p.n);
+        }
+        durable.push((f.name.clone(), numbers));
     }
     let types = types_section(&m, &mut im)?;
     let rails = rails_section(&m, &mut im, &modules)?;
     let defers = defers_section(&m, &mut im)?;
-    let flows = flows_section(&m);
+    let segments = segments_section(&durable, &hash, &modules, &mut im);
     let mut out = format!(
-        "// Generated by nolos {version} from {source}. DO NOT EDIT. nolos-ir-hash: {hash}\n// {NOT_CRASH_SAFE} (ADR-0036).\n\n"
+        "// Generated by nolos {version} from {source}. DO NOT EDIT. nolos-ir-hash: {hash}\n\n"
     );
     let values: Vec<&str> = im.values.iter().copied().collect();
     let types_only: Vec<&str> = im
@@ -294,7 +348,7 @@ pub fn module(package: &Module, path: &str, source: &str, version: &str) -> Resu
     out.push_str(&rails);
     out.push_str(&functions);
     out.push_str(&defers);
-    out.push_str(&flows);
+    out.push_str(&segments);
     while out.ends_with("\n\n") {
         out.pop();
     }
@@ -330,9 +384,7 @@ pub fn package(
         ));
         files.push(file);
     }
-    let mut index = format!(
-        "// Generated by nolos {version}. DO NOT EDIT.\n// {NOT_CRASH_SAFE} (ADR-0036).\n\n"
-    );
+    let mut index = format!("// Generated by nolos {version}. DO NOT EDIT.\n\n");
     for (path, _) in modules {
         let _ = writeln!(
             index,
@@ -376,7 +428,7 @@ pub fn package(
     files.push(File {
         path: "nolos.manifest.json".to_owned(),
         text: format!(
-            "{{\n  \"nolos\": {},\n  \"crashSafe\": false,\n  \"modules\": [\n{}\n  ],\n  \"rails\": [{}{}]\n}}\n",
+            "{{\n  \"nolos\": {},\n  \"crashSafe\": true,\n  \"modules\": [\n{}\n  ],\n  \"rails\": [{}{}]\n}}\n",
             json(version),
             manifest.join(",\n"),
             if clients.is_empty() { "" } else { "\n" },

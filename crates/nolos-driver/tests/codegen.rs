@@ -69,11 +69,17 @@ fn generate(modules: &[(String, PathBuf)]) -> Vec<nolos_codegen_ts::File> {
             "{path}: wrong IR hash"
         );
     }
+    // ADR-0043: segments are atomic, so no file carries ADR-0036's warning any more.
     for f in &files {
-        if f.path.ends_with(".ts") {
+        assert!(
+            !f.text.contains("NOT CRASH-SAFE"),
+            "{}: a stale warning",
+            f.path
+        );
+        if f.path.ends_with(".json") {
             assert!(
-                f.text.contains(nolos_codegen_ts::NOT_CRASH_SAFE),
-                "{}: no warning",
+                f.text.contains("\"crashSafe\": true"),
+                "{}: not crash-safe",
                 f.path
             );
         }

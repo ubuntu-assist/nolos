@@ -1,0 +1,28 @@
+import { describe, it } from "vitest";
+
+import { PostgresDurable, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
+import type { Db } from "../src/postgres/index.js";
+import type { ManualClock } from "../src/index.js";
+import { durableSuite } from "./durable.js";
+import { freshDb, REQUIRED, URL } from "./postgres.js";
+
+function over(db: Db, clock: ManualClock) {
+  const ledger = new PostgresLedger(db, clock);
+  const journal = new PostgresJournal(db, clock);
+  const durable = new PostgresDurable(db, ledger, journal);
+  return { ledger, durable, journal, db, kinds: async () => (await journal.entries()).map((e) => e.kind) };
+}
+
+// Real Postgres 16: two processes over one database (ADR-0043).
+if (URL !== undefined) {
+  durableSuite("Atomic segments on Postgres", async (clock) => {
+    const db = await freshDb(clock);
+    return { a: over(db, clock), again: () => over(db, clock) };
+  });
+} else {
+  describe("Atomic segments on Postgres", () => {
+    it.skipIf(!REQUIRED)("needs NOLOS_PG_URL", () => {
+      throw new Error("NOLOS_REQUIRE_PG=1, but NOLOS_PG_URL is not set: this gate cannot be skipped");
+    });
+  });
+}

@@ -1,6 +1,6 @@
 {
   "nolos": "0.0.0",
-  "crashSafe": false,
+  "crashSafe": true,
   "modules": [
     { "module": "cash_out", "file": "cash_out.ts", "source": "examples/cash_out.nolos", "irHash": "26fcadfb4e7cf9086621a930ee9d9b31b631e6566ea822b9f5fbccddbd5d90ea" },
     { "module": "merchant_pay", "file": "merchant_pay.ts", "source": "examples/merchant_pay.nolos", "irHash": "7b0698dba8a4baebf8a492d8d7353a9303eb0ff0d18d8037288d97f117606417" },

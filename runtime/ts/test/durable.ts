@@ -1,0 +1,522 @@
+// Atomic segments (ADR-0043), on every storage: the generated examples under `rt.invoke`, with a
+// fake switch, crashed at every checkpoint and retried.
+//
+// A crash after segment j commits, or after a rail request is sent, is followed by a retry in
+// another process. The retry must end like a run without the crash: the same result, the same
+// ledger, the same journal (no segment applied twice), one POST per key, no SMS sent twice. One
+// exception is forced by ADR-0025 H1: a crash after the write-ahead but before the request
+// leaves is never resent, so the retry's lookup finds nothing and the run takes its `Unknown`
+// path, exactly like a run whose request was lost on the way.
+import { describe, expect, it } from "vitest";
+
+import * as cashOut from "../../../tests/codegen/ts/out/examples/cash_out.js";
+import * as merchantPay from "../../../tests/codegen/ts/out/examples/merchant_pay.js";
+import * as p2pMod from "../../../tests/codegen/ts/out/examples/p2p.js";
+import * as payroll from "../../../tests/codegen/ts/out/examples/payroll.js";
+import * as remittance from "../../../tests/codegen/ts/out/examples/remittance.js";
+import {
+  Amount,
+  createRuntime,
+  Decimal,
+  idemKey,
+  InMemoryDefers,
+  InvocationMismatch,
+  LeaseLost,
+  ManualClock,
+  msisdn,
+  ok,
+} from "../src/index.js";
+import type {
+  AccountRef,
+  Collection,
+  Defers,
+  DurableStore,
+  Hold,
+  HoldProbe,
+  InvocationResult,
+  JournalSink,
+  Runtime,
+  SegmentTable,
+  DeferArms,
+  Step,
+  WalletRef,
+} from "../src/index.js";
+import { issueHoldProbe, issueQuote, issueReceipt } from "../src/internal.js";
+import { DeferScheduler, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
+import type { Db, StatusSource } from "../src/postgres/index.js";
+import type { TestLedger } from "./conformance.js";
+
+/** One storage that two processes share: a ledger, the durable store and the journal. */
+export interface Storage {
+  readonly ledger: TestLedger;
+  readonly durable: DurableStore;
+  readonly journal: JournalSink;
+  /** The database, for storages that can run the real `DeferScheduler`. */
+  readonly db?: Db;
+  /** The journal's entry kinds, in order. */
+  kinds(): Promise<string[]>;
+}
+
+/** Fresh storage; `again` gives a second process's view of the same one. */
+export type MakeStorage = (clock: ManualClock) => Promise<{ readonly a: Storage; readonly again: () => Storage }>;
+
+const LEASE = 10_000;
+const xaf = (n: bigint) => Amount.of(n, "XAF");
+const usd = (n: bigint) => Amount.of(n, "USD");
+
+/** A simulated crash: the process stops here. */
+class Crash extends Error {}
+
+/**
+ * A switch shared by all processes: it executes each request once, by key, and answers a lookup
+ * for a key it executed. A dropped request is lost on the way (never executed).
+ */
+class Switch {
+  readonly posts: string[] = [];
+  private readonly done = new Map<string, { hold: string; ref: string; amount: Amount }>();
+  /** The 1-based request to lose, if any. */
+  drop?: number;
+  /** The 1-based request after whose sending the process crashes, if any. */
+  crashAfterSend?: number;
+
+  constructor(private readonly ledger: TestLedger) {}
+
+  async request(binding: string, hold: Hold | Collection, key: string): Promise<unknown> {
+    this.posts.push(key);
+    const n = this.posts.length;
+    if (this.drop === n) {
+      return { tag: "Unknown", value: issueHoldProbe(hold.id, binding, key, "op", hold.amount) };
+    }
+    const ref = `ref-${key}`;
+    if (hold.kind === "collection") {
+      await this.ledger.recordDeposit(binding, ref, hold.amount);
+    }
+    this.done.set(key, { hold: hold.id, ref, amount: hold.amount });
+    if (this.crashAfterSend === n) {
+      throw new Crash(`after sending request ${n}`);
+    }
+    return { tag: "Committed", value: issueReceipt(hold.id, ref, hold.amount) };
+  }
+
+  /** A lookup by key (ADR-0039): the outcome of an executed request, else Unknown. */
+  async lookup(probe: HoldProbe): Promise<unknown> {
+    const d = this.done.get(probe.key);
+    return d === undefined
+      ? { tag: "Unknown", value: probe }
+      : { tag: "Committed", value: issueReceipt(d.hold, d.ref, d.amount) };
+  }
+
+  /** Rail clients for `bindings`, each with the generated operation names. */
+  rails(bindings: Record<string, string[]>): Record<string, Record<string, unknown>> {
+    const out: Record<string, Record<string, unknown>> = {};
+    for (const [binding, ops] of Object.entries(bindings)) {
+      const client: Record<string, unknown> = { status: (p: HoldProbe) => this.lookup(p) };
+      for (const op of ops) {
+        client[op] = (...a: unknown[]) => this.request(binding, a[0] as Hold | Collection, a.at(-1) as string);
+      }
+      out[binding] = client;
+    }
+    return out;
+  }
+}
+
+/** What an example needs: its table, flow, rails, and a setup that gives the arguments. */
+interface Example {
+  readonly name: string;
+  readonly table: SegmentTable<never>;
+  readonly flow: string;
+  readonly rails: Record<string, string[]>;
+  /** The step each segment of a run without a crash ends with, in order. */
+  readonly steps: readonly Step["tag"][];
+  setup(ledger: TestLedger): Promise<{ args: unknown[]; accounts: Record<string, AccountRef>; watch: (WalletRef | AccountRef)[] }>;
+}
+
+const examples: readonly Example[] = [
+  {
+    name: "p2p",
+    table: p2pMod.segments as SegmentTable<never>,
+    flow: "p2p::p2p",
+    steps: ["rail", "done"],
+    rails: { "p2p::Switch": ["transfer"] },
+    async setup(l) {
+      const alice = await l.openWallet("alice", [xaf(10_000n)]);
+      return { args: [alice, msisdn("+237670000001"), xaf(3_000n), idemKey("k-p2p")], accounts: {}, watch: [alice] };
+    },
+  },
+  {
+    name: "cash_out",
+    table: cashOut.segments as SegmentTable<never>,
+    flow: "cash_out::cash_out",
+    steps: ["rail", "done"],
+    rails: { "cash_out::Orange_Money": ["debit"] },
+    async setup(l) {
+      const float = await l.openWallet("agent", [xaf(0n)]);
+      const revenue = l.openAccount("revenue", "XAF");
+      const customer = { msisdn: msisdn("+237670000002") };
+      const agent = { msisdn: msisdn("+237670000003"), float };
+      return {
+        args: [customer, agent, xaf(5_000n), idemKey("k-cash")],
+        accounts: { "cash_out::revenue": revenue },
+        watch: [float, revenue],
+      };
+    },
+  },
+  {
+    name: "merchant_pay",
+    table: merchantPay.segments as SegmentTable<never>,
+    flow: "merchant_pay::pay",
+    steps: ["rail", "done"],
+    rails: { "merchant_pay::MTN_MoMo": ["debit"] },
+    async setup(l) {
+      const shop = await l.openWallet("shop", [xaf(0n)]);
+      const fees = l.openAccount("fees", "XAF");
+      const customer = { msisdn: msisdn("+237670000004") };
+      const merchant = { msisdn: msisdn("+237670000005"), wallet: shop, name: "Shop" };
+      return {
+        args: [customer, merchant, xaf(10_000n), idemKey("k-pay")],
+        accounts: { "merchant_pay::fees": fees },
+        watch: [shop, fees],
+      };
+    },
+  },
+  {
+    name: "remittance",
+    table: remittance.segments as SegmentTable<never>,
+    flow: "remittance::remit",
+    steps: ["quote", "rail", "done"],
+    rails: { "remittance::MTN_MoMo": ["credit"] },
+    async setup(l) {
+      const wallet = await l.openWallet("sender", [usd(10_000n)]);
+      const dust = l.openAccount("fx_dust", "USD");
+      const pool = l.openAccount("payout_pool", "XAF");
+      await l.fundDesk(xaf(10_000_000n));
+      const sender = { msisdn: msisdn("+237670000006"), wallet };
+      return {
+        args: [sender, msisdn("+237670000007"), usd(2_550n), idemKey("k-remit")],
+        accounts: { "remittance::fx_dust": dust, "remittance::payout_pool": pool },
+        watch: [wallet, dust, pool],
+      };
+    },
+  },
+  {
+    name: "payroll",
+    table: payroll.segments as SegmentTable<never>,
+    flow: "payroll::payroll",
+    steps: ["call", "rail", "done", "call", "rail", "done", "done"],
+    rails: { "payroll::MTN_MoMo": ["credit"] },
+    async setup(l) {
+      const company = await l.openWallet("company", [xaf(100_000n)]);
+      const staff = [
+        { id: "e1", msisdn: msisdn("+237670000008"), salary: xaf(20_000n) },
+        { id: "e2", msisdn: msisdn("+237670000009"), salary: xaf(30_000n) },
+      ];
+      return { args: [company, staff, idemKey("k-payroll")], accounts: {}, watch: [company] };
+    },
+  },
+];
+
+/** A process: a runtime over `s`, with its own owner. */
+function process(
+  s: Storage,
+  clock: ManualClock,
+  ex: Example,
+  sw: Switch,
+  defers: Defers,
+  sent: string[],
+  accounts: Record<string, AccountRef>,
+  owner: string,
+): Runtime<never> {
+  return createRuntime({
+    ledger: s.ledger,
+    journal: s.journal,
+    rails: sw.rails(ex.rails) as never,
+    defers,
+    clock,
+    fx: {
+      quote: async (from, to, o) => ok(issueQuote(from, to, Decimal.parse("600"), clock.now() + o.validMs, o.max)),
+    },
+    notify: {
+      sms: async (_to, text, id) => {
+        sent.push(`${id ?? "?"}|${text}`);
+      },
+    },
+    accounts,
+    tariffs: { "cash_out::cash_out_fee": () => xaf(100n) },
+    segments: ex.table,
+    durable: s.durable,
+    leaseMs: LEASE,
+    pollMs: 5,
+    owner,
+  }) as Runtime<never>;
+}
+
+/** `durable`, crashing right after its `after`-th segment commits; it reports each step. */
+function crashing(durable: DurableStore, after: number | undefined, steps: string[]): DurableStore {
+  let commits = 0;
+  return new Proxy(durable, {
+    get(target, prop, receiver) {
+      const v: unknown = Reflect.get(target, prop, receiver);
+      if (prop === "segment") {
+        return async (fn: never) => {
+          const step = (await (v as (f: never) => Promise<Step>).call(target, fn)) as Step;
+          commits += 1;
+          steps.push(step.tag);
+          if (commits === after) {
+            throw new Crash(`after segment ${commits}`);
+          }
+          return step;
+        };
+      }
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+}
+
+/** Every transaction balances, per currency. */
+async function balanced(ledger: TestLedger): Promise<void> {
+  const sums = new Map<string, bigint>();
+  for (const e of await ledger.entries()) {
+    const k = `${e.tx}|${e.currency}`;
+    sums.set(k, (sums.get(k) ?? 0n) + e.delta);
+  }
+  for (const [k, total] of sums) {
+    expect(total, k).toBe(0n);
+  }
+}
+
+/** The end state a test compares. */
+interface Outcome {
+  result: InvocationResult;
+  balances: string[];
+  kinds: string[];
+  posts: string[];
+  sms: string[];
+  defers: number;
+  steps: string[];
+}
+
+export function durableSuite(name: string, make: MakeStorage): void {
+  /** One run: optionally crashing after commit `after` or after sending request `send`. */
+  async function scenario(
+    ex: Example,
+    crash: { after?: number; send?: number; drop?: number },
+  ): Promise<Outcome> {
+    const clock = new ManualClock(1_000);
+    const { a, again } = await make(clock);
+    const { args, accounts, watch } = await ex.setup(a.ledger);
+    const sw = new Switch(a.ledger);
+    const defers = new InMemoryDefers(clock);
+    const sent: string[] = [];
+    const steps: string[] = [];
+    if (crash.drop !== undefined) sw.drop = crash.drop;
+    if (crash.send !== undefined) sw.crashAfterSend = crash.send;
+    const first: Storage = { ...a, durable: crashing(a.durable, crash.after, steps) };
+    let result: InvocationResult;
+    try {
+      result = await process(first, clock, ex, sw, defers, sent, accounts, "a").invoke(ex.flow, args, { invocationId: "inv" });
+      expect(crash.after === undefined && crash.send === undefined, "the crash did not happen").toBe(true);
+    } catch (e) {
+      if (!(e instanceof Crash)) {
+        throw e;
+      }
+      // Another process retries once the dead one's lease has lapsed.
+      delete sw.crashAfterSend;
+      clock.advance(LEASE + 1);
+      const b = again();
+      result = await process(b, clock, ex, sw, defers, sent, accounts, "b").invoke(ex.flow, args, { invocationId: "inv" });
+    }
+    await balanced(a.ledger);
+    const balances: string[] = [];
+    for (const w of watch) {
+      const currencies = w.kind === "account" ? [w.currency] : ["XAF", "USD"];
+      for (const c of currencies) {
+        balances.push(`${w.id}:${(await a.ledger.balance(w, c)).toString()}`);
+      }
+    }
+    return { result, balances, kinds: await a.kinds(), posts: [...sw.posts], sms: sent, defers: defers.records.length, steps };
+  }
+
+  /** What a crashed run must end like. */
+  function same(got: Outcome, want: Outcome) {
+    expect(got.result).toEqual(want.result);
+    expect(got.balances).toEqual(want.balances);
+    // No segment applied twice: the journal is entry for entry the one of the expected run.
+    expect(got.kinds).toEqual(want.kinds);
+    expect(got.defers).toBe(want.defers);
+    // One POST per key, and never a resend.
+    expect(new Set(got.posts).size).toBe(got.posts.length);
+    expect(got.sms.map((s) => s.split("|")[1])).toEqual(want.sms.map((s) => s.split("|")[1]));
+    expect(new Set(got.sms).size).toBe(got.sms.length);
+  }
+
+  describe(name, () => {
+    for (const ex of examples) {
+      describe(ex.name, () => {
+        it("runs without a crash", async () => {
+          const clean = await scenario(ex, {});
+          expect(clean.result.tag).toBe("Done");
+          // The crash points below are these commits.
+          expect(clean.steps).toEqual(ex.steps);
+          expect(new Set(clean.posts).size).toBe(clean.posts.length);
+        });
+
+        // One test per crash point. Every commit but the last ends at a checkpoint; after the
+        // last, only the outbox is left to send.
+        let railsSoFar = 0;
+        ex.steps.forEach((step, i) => {
+          const after = i + 1;
+          if (step === "rail") railsSoFar += 1;
+          const dropped = railsSoFar;
+          it(`ends like the run without the crash, after a crash at commit ${after} (${step})`, async () => {
+            // Crashed after the write-ahead, before the request left: never resent, so it ends
+            // like a run whose request was lost (ADR-0025 H1).
+            const want = await scenario(ex, step === "rail" ? { drop: dropped } : {});
+            const got = await scenario(ex, { after });
+            same(got, want);
+            // The lost request was never sent at all: one POST fewer, and never a key twice.
+            expect(got.posts.length).toBe(want.posts.length - (step === "rail" ? 1 : 0));
+          });
+        });
+        for (let send = 1; send <= ex.steps.filter((t) => t === "rail").length; send += 1) {
+          it(`ends like the run without the crash, after a crash once request ${send} was sent`, async () => {
+            // The retry's lookup finds the request: nothing is sent again.
+            const clean = await scenario(ex, {});
+            const got = await scenario(ex, { send });
+            same(got, clean);
+            expect(got.posts).toEqual(clean.posts);
+          });
+        }
+      });
+    }
+
+    async function p2pRun(owner = "a") {
+      const clock = new ManualClock(1_000);
+      const { a, again } = await make(clock);
+      const ex = examples[0] as Example;
+      const { args } = await ex.setup(a.ledger);
+      const sw = new Switch(a.ledger);
+      const defers = new InMemoryDefers(clock);
+      const rt = process(a, clock, ex, sw, defers, [], {}, owner);
+      return { clock, a, again, ex, args, sw, defers, rt };
+    }
+
+    it("returns the recorded result to a duplicate, without running again", async () => {
+      const { clock, again, ex, args, sw, defers, rt } = await p2pRun();
+      const first = await rt.invoke(ex.flow, args, { invocationId: "dup" });
+      const second = await process(again(), clock, ex, sw, defers, [], {}, "b").invoke(ex.flow, args, { invocationId: "dup" });
+      expect(second).toEqual(first);
+      expect(sw.posts).toEqual(["k-p2p"]);
+    });
+
+    it("records a business error result and returns it again, with its amounts", async () => {
+      const { clock, again, ex, args, sw, defers, rt } = await p2pRun();
+      const short = [...args];
+      short[2] = xaf(20_000n);
+      const first = await rt.invoke(ex.flow, short, { invocationId: "err" });
+      expect(first).toMatchObject({ tag: "Done", value: { tag: "Err", error: { reason: "insufficient_funds" } } });
+      const second = await process(again(), clock, ex, sw, defers, [], {}, "b").invoke(ex.flow, short, { invocationId: "err" });
+      expect(second).toEqual(first);
+      if (second.tag === "Done") {
+        expect((second.value as { error: { requested: unknown } }).error.requested).toBeInstanceOf(Amount);
+      }
+      expect(sw.posts).toEqual([]);
+    });
+
+    it("hands a defer committed before a crash to the real scheduler, which runs its arm once", async (t) => {
+      const { clock, a, again, ex, args, sw } = await p2pRun();
+      if (a.db === undefined) {
+        t.skip();
+        return;
+      }
+      const db = a.db;
+      // The request is lost: the run schedules its defer, then crashes after its last commit.
+      sw.drop = 1;
+      const arms: Record<string, DeferArms> = {};
+      let asked = 0;
+      const status: StatusSource = {
+        async status(probe) {
+          asked += 1;
+          const m = probe.amount as { currency: string; minor: string; scale: number };
+          // A late success: the switch executed the request after all.
+          return { tag: "Committed", value: issueReceipt(probe.holdId ?? "", "late", Amount.of(BigInt(m.minor), m.currency, m.scale)) };
+        },
+      };
+      const journal = new PostgresJournal(db, clock);
+      const worker = new DeferScheduler({ db, ledger: a.ledger as PostgresLedger, status, arms, clock, journal, workerId: "w" });
+      const first: Storage = { ...a, durable: crashing(a.durable, ex.steps.length, []) };
+      const rt = process(first, clock, ex, sw, worker, [], {}, "a");
+      Object.assign(arms, p2pMod.defers(rt as never));
+      await expect(rt.invoke(ex.flow, args, { invocationId: "df" })).rejects.toThrow(Crash);
+      clock.advance(LEASE + 1);
+      const retry = await process(again(), clock, ex, sw, worker, [], {}, "b").invoke(ex.flow, args, { invocationId: "df" });
+      expect(retry).toMatchObject({ tag: "Done" });
+      clock.advance(60_000);
+      expect(await worker.runDue()).toMatchObject({ done: 1, refused: 0 });
+      expect(await worker.runDue()).toMatchObject({ done: 0, refused: 0, rescheduled: 0 });
+      expect(asked).toBe(1);
+      expect(sw.posts).toEqual(["k-p2p"]);
+      const alice = { kind: "wallet" as const, id: "alice" } as WalletRef;
+      expect((await a.ledger.balance(alice, "XAF")).toString()).toBe(xaf(7_000n).toString());
+      await balanced(a.ledger);
+    });
+
+    it("refuses the same id with other arguments", async () => {
+      const { ex, args, sw, rt } = await p2pRun();
+      await rt.invoke(ex.flow, args, { invocationId: "mm" });
+      const other = [...args];
+      other[2] = xaf(4_000n);
+      await expect(rt.invoke(ex.flow, other, { invocationId: "mm" })).rejects.toThrow(InvocationMismatch);
+      expect(sw.posts).toEqual(["k-p2p"]);
+    });
+
+    it("joins a concurrent duplicate in the process, and makes another process wait", async () => {
+      const { clock, again, ex, args, sw, defers, rt } = await p2pRun();
+      const one = rt.invoke(ex.flow, args, { invocationId: "cc" });
+      const two = rt.invoke(ex.flow, args, { invocationId: "cc" });
+      const three = process(again(), clock, ex, sw, defers, [], {}, "b").invoke(ex.flow, args, { invocationId: "cc" });
+      const [x, y, z] = await Promise.all([one, two, three]);
+      expect(y).toEqual(x);
+      expect(z).toEqual(x);
+      expect(sw.posts).toEqual(["k-p2p"]);
+    });
+
+    it("stops a run whose lease was taken over; the new owner resumes it", async () => {
+      const { clock, a, again, ex, args, sw, defers } = await p2pRun();
+      let release = (): void => undefined;
+      const gate = new Promise<void>((r) => (release = r));
+      const slow: Switch = Object.create(sw) as Switch;
+      slow.request = async (binding, hold, key) => {
+        const out = await sw.request(binding, hold, key);
+        await gate;
+        return out;
+      };
+      const old = process(a, clock, ex, slow, defers, [], {}, "a").invoke(ex.flow, args, { invocationId: "lt" });
+      await new Promise((r) => setTimeout(r, 30));
+      clock.advance(LEASE + 1);
+      const taken = await process(again(), clock, ex, sw, defers, [], {}, "b").invoke(ex.flow, args, { invocationId: "lt" });
+      expect(taken.tag).toBe("Done");
+      release();
+      await expect(old).rejects.toThrow(LeaseLost);
+      expect(sw.posts).toEqual(["k-p2p"]);
+      await balanced(a.ledger);
+    });
+
+    it("falls back to Interrupted, escalating, only when the code changed (decision 5)", async () => {
+      const { clock, a, again, ex, args, sw, defers } = await p2pRun();
+      const first: Storage = { ...a, durable: crashing(a.durable, 1, []) };
+      await expect(process(first, clock, ex, sw, defers, [], {}, "a").invoke(ex.flow, args, { invocationId: "hm" })).rejects.toThrow(Crash);
+      clock.advance(LEASE + 1);
+      const original = ex.table[ex.flow] as { hash: string; segments: never[] };
+      const changed: Example = { ...ex, table: { [ex.flow]: { ...original, hash: "other-code" } } as SegmentTable<never> };
+      const result = await process(again(), clock, changed, sw, defers, [], {}, "b").invoke(ex.flow, args, { invocationId: "hm" });
+      expect(result.tag).toBe("Interrupted");
+      if (result.tag === "Interrupted") {
+        expect(result.escalated.map((e) => e.state)).toEqual(["Pending"]);
+      }
+      expect(sw.posts).toEqual([]);
+      const kinds = await a.kinds();
+      expect(kinds).toContain("invocation_interrupted");
+      await balanced(a.ledger);
+    });
+  });
+}

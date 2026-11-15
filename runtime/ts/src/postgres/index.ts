@@ -8,5 +8,5 @@ export { PostgresLedger } from "./ledger.js";
 export { migrate, migrations, MIGRATIONS_DIR } from "./migrate.js";
 export { DeferScheduler } from "./scheduler.js";
 export type { Arm, Captured, Leased, Processed, SchedulerOptions, Status, StatusSource, StoredProbe } from "./scheduler.js";
-export { PostgresInvocations } from "./invocations.js";
+export { PostgresDurable } from "./durable.js";
 export type { DeferArms } from "../runtime.js";

@@ -208,7 +208,8 @@ fn build_writes_typescript() {
     ]);
     assert_eq!(run.status.code(), Some(0), "{}", stderr(&run));
     let code = std::fs::read_to_string(out.join("p2p.ts")).unwrap();
-    assert!(code.contains("NOT CRASH-SAFE"), "{code}");
+    assert!(!code.contains("NOT CRASH-SAFE"), "{code}");
+    assert!(code.contains("export const segments"), "{code}");
     assert!(code.contains("export async function p2p("), "{code}");
     assert!(out.join("index.ts").exists() && out.join("nolos.manifest.json").exists());
     std::fs::remove_dir_all(&out).unwrap();

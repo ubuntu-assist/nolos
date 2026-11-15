@@ -1,6 +1,6 @@
 {
   "nolos": "0.0.0",
-  "crashSafe": false,
+  "crashSafe": true,
   "modules": [
     { "module": "values_and_loops", "file": "values_and_loops.ts", "source": "tests/codegen/ts/values_and_loops.nolos", "irHash": "3f4ea79304b6a63dd7d452ed8fd12d694f18ee7d3aec9dc3f6aad7b8ef6dfc60" }
   ],

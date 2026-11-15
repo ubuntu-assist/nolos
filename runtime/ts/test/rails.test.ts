@@ -41,7 +41,6 @@ function setup(answer: (path: string, body: unknown) => { status: number; body: 
     defers,
     clock,
     checkpoints: new CheckpointLog(),
-    allowNonDurable: true,
   });
   const alice = ledger.openWallet("alice", [xaf(10_000n)]);
   return { rt, ledger, defers, sent, alice };

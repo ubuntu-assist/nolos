@@ -2216,6 +2216,23 @@ the run without it, with no request sent twice.
 **Consequences:** `allowNonDurable` and the NOT CRASH-SAFE header are removed; their tripwire now
 checks that both are gone. New code N0608.
 
+**Implementation notes** (added with the implementation; the decisions above are unchanged):
+
+- A crash after a rail step's write-ahead commits but before the request leaves is never
+  followed by a send: the retry's lookup finds nothing, and the run takes its `Unknown` path,
+  exactly as if the request had been lost on the way (decision 2, ADR-0025 H1). The crash tests
+  compare that case with a run whose request was dropped.
+- A crash after the last segment commits leaves the result recorded and its outbox entries
+  unsent. A retry that finds the result sends them first, under the same ids, then returns it.
+- `rt.withLedger(tx)` also binds the journal to `tx` when the journal can join it
+  (`JournalSink.within`, implemented by `PostgresJournal`). A generated arm run by the
+  `DeferScheduler` so journals in the arm's own transaction, as `07` §3 requires. Before this, its
+  entries went through a transaction of their own.
+- Generated functions declare only the locals their body reads and name an unread parameter
+  `_x`, so every module passes `tsc` with `noUnusedLocals` and `noUnusedParameters` (a segment
+  reads only part of its function). The journal records no function values (the `split_by`
+  closure): the split is journaled by the holds it makes.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

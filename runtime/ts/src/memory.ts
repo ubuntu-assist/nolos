@@ -140,6 +140,20 @@ export class InMemoryLedger implements Ledger {
     return this.st.s.unattributed.filter((u) => u.binding === binding);
   }
 
+  /**
+   * Inside a transaction, `undo` runs if it rolls back; outside one it never runs. Stores that
+   * live beside the ledger (invocations, checkpoints, defers in tests) make their writes atomic
+   * with a segment this way (ADR-0043).
+   */
+  onRollback(undo: () => void): void {
+    this.st.tx?.undo.push(undo);
+  }
+
+  /** Whether a transaction is running. */
+  inTransaction(): boolean {
+    return this.st.tx !== undefined;
+  }
+
   /** Every escalation, in order. */
   escalations(): readonly Escalation[] {
     return this.st.s.escalations;

@@ -2,7 +2,7 @@
 
 use nolos_ir::{Inst, Item, Op, Ty, TyArg};
 
-use crate::emit::{json, millis, FnGen};
+use crate::emit::{json, millis, FnGen, WRITE};
 use crate::types::ts;
 
 type R<T> = Result<T, String>;
@@ -38,7 +38,7 @@ fn currency_of(t: &Ty) -> R<String> {
 }
 
 impl FnGen<'_> {
-    fn pos(&mut self, inst: &Inst, i: usize) -> R<String> {
+    pub(crate) fn pos(&mut self, inst: &Inst, i: usize) -> R<String> {
         let item = inst
             .items
             .get(i)
@@ -77,7 +77,7 @@ impl FnGen<'_> {
     }
 
     /// A duration operand in milliseconds.
-    fn duration(&mut self, item: Option<&Item>) -> R<String> {
+    pub(crate) fn duration(&mut self, item: Option<&Item>) -> R<String> {
         match item {
             Some(Item::Word(w)) => Ok(millis(w)?.to_string()),
             Some(other) => self.ex(other),
@@ -97,12 +97,16 @@ impl FnGen<'_> {
         }
     }
 
-    /// Values for the journal and checkpoints: a `Pin` is never one of them (ADR-0026).
+    /// Values for the journal and checkpoints: a `Pin` is never one of them (ADR-0026), and a
+    /// function is code, not data (the split it computes is journaled by its holds).
     fn journaled(&mut self, items: &[Item]) -> R<String> {
         let mut out = Vec::new();
         for item in items {
             if let Item::Val(v) = item {
-                if self.ty_of(*v).is_ok_and(|t| self.m.contains_pin(t)) {
+                if self
+                    .ty_of(*v)
+                    .is_ok_and(|t| self.m.contains_pin(t) || matches!(t, nolos_ir::Ty::Fn(..)))
+                {
                     continue;
                 }
             }
@@ -492,8 +496,12 @@ impl FnGen<'_> {
                 self.set(inst, &format!("[{}] as const", parts.join(", ")));
             }
             Op::TupleUnpack => {
-                let names: Vec<String> =
-                    inst.results.iter().map(|&r| self.v(r).to_owned()).collect();
+                // Each target is marked, so `function` can leave out one the body never reads.
+                let names: Vec<String> = inst
+                    .results
+                    .iter()
+                    .map(|&r| format!("{WRITE}{}{WRITE}", self.v(r)))
+                    .collect();
                 let t = p(self, 0)?;
                 self.line(&format!("[{}] = {t};", names.join(", ")));
             }

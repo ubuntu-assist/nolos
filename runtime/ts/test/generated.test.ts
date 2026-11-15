@@ -1,5 +1,5 @@
 // Generated code, run (ADR-0036): `examples/p2p.nolos` against the in-memory ledger.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -44,7 +44,7 @@ function setup(answer: Answer) {
       },
     },
   };
-  const rt = createRuntime({ ledger, journal, rails, defers: defers_, clock, checkpoints, allowNonDurable: true });
+  const rt = createRuntime({ ledger, journal, rails, defers: defers_, clock, checkpoints });
   const alice = ledger.openWallet("alice", [xaf(10_000n)]);
   return { rt, ledger, journal, defers: defers_, checkpoints, sent, alice };
 }
@@ -59,8 +59,8 @@ describe("generated p2p", () => {
     expect(sent[0]?.state).toBe("Pending");
     expect(await ledger.state(sent[0]!.hold)).toBe("Posted");
     expect(await ledger.balance(alice, "XAF")).toEqual(xaf(7_000n));
-    expect(checkpoints.records).toHaveLength(1);
-    expect(checkpoints.records[0]).toMatchObject({ fn: "p2p::p2p", segment: 1, key: "key-1" });
+    // Segments, not checkpoint records: the rail call is the step between segment 0 and 1.
+    expect(checkpoints.records).toHaveLength(0);
     expect(journal.entries().map((e) => e.kind)).toEqual(["reserve", "rail_call", "post"]);
     expect(Journal.verify(journal.entries())).toBeUndefined();
   });
@@ -99,19 +99,9 @@ describe("generated p2p", () => {
 });
 
 describe("createRuntime", () => {
-  it("refuses to start without allowNonDurable: generated code is not crash-safe yet", () => {
-    const ledger = new InMemoryLedger();
-    const make = (allowNonDurable?: boolean) =>
-      createRuntime({
-        ledger,
-        journal: new Journal(),
-        rails: {},
-        defers: new InMemoryDefers(),
-        ...(allowNonDurable === undefined ? {} : { allowNonDurable }),
-      });
-    expect(() => make()).toThrow(NolosInternalError);
-    expect(() => make(false)).toThrow("NOT CRASH-SAFE");
-    expect(() => make(true)).not.toThrow();
+  it("starts without any flag; `invoke` needs a durable store", async () => {
+    const rt = createRuntime({ ledger: new InMemoryLedger(), journal: new Journal(), rails: {}, defers: new InMemoryDefers() });
+    await expect(rt.invoke("p2p::p2p", [], { invocationId: "x" })).rejects.toThrow(NolosInternalError);
   });
 
   it("routes a probe to its binding", async () => {
@@ -120,16 +110,20 @@ describe("createRuntime", () => {
   });
 });
 
-// ADR-0036: once M4 makes segments atomic, the flag goes. The tripwire fails if the roadmap item
-// is ticked while the runtime still has it.
-it("tripwire: allowNonDurable goes when segments are atomic", () => {
-  const roadmap = readFileSync(new URL("../../../docs/11-roadmap.md", import.meta.url), "utf8");
-  // The item itself, not a line that mentions it.
-  const item = roadmap
-    .split("\n")
-    .find((l) => /^\s*- \[[ x]\] \*\*Atomic segments\*\*/.test(l));
-  expect(item, "the roadmap has no **Atomic segments** item").toBeDefined();
+// ADR-0036, ADR-0043: segments are atomic, so the `allowNonDurable` flag and the NOT CRASH-SAFE
+// header are gone for good. The tripwire fails if either comes back.
+it("tripwire: no allowNonDurable, no NOT CRASH-SAFE header, every manifest crash-safe", () => {
   const runtime = readFileSync(new URL("../src/runtime.ts", import.meta.url), "utf8");
-  const ticked = item!.trimStart().startsWith("- [x]");
-  expect(ticked && runtime.includes("allowNonDurable")).toBe(false);
+  expect(runtime.includes("allowNonDurable")).toBe(false);
+  for (const dir of ["examples", "durable", "values_and_loops"]) {
+    const base = new URL(`../../../tests/codegen/ts/out/${dir}/`, import.meta.url);
+    for (const file of readdirSync(base, { recursive: true }).map(String)) {
+      if (!file.endsWith(".ts") && !file.endsWith(".json")) continue;
+      const text = readFileSync(new URL(file, base), "utf8");
+      expect(text.includes("NOT CRASH-SAFE"), `${dir}/${file}`).toBe(false);
+      if (file === "nolos.manifest.json") {
+        expect((JSON.parse(text) as { crashSafe?: boolean }).crashSafe, `${dir}/${file}`).toBe(true);
+      }
+    }
+  }
 });

@@ -6,8 +6,9 @@ import { Clock, systemClock } from "./clock.js";
 import { invariant, NolosInternalError } from "./errors.js";
 import { Abort, HoldProbe, Probe, Reason, Receipt } from "./evidence.js";
 import { AccountRef, Collection, Hold } from "./hold.js";
-import { InvocationResult, Invocations } from "./invocations.js";
-import { makeInvoke } from "./invoke.js";
+import { DurableStore } from "./durable.js";
+import { InvocationResult } from "./invocations.js";
+import { Dispatcher, SegmentTable } from "./segments.js";
 import { canonicalize, JsonValue } from "./jcs.js";
 import { journalValue } from "./journal-value.js";
 import { Ledger } from "./ledger.js";
@@ -84,12 +85,22 @@ export interface FxSource {
 
 /** SMS and push notifications. */
 export interface Notifier {
-  sms(to: Msisdn, text: string): Promise<void>;
+  /**
+   * Sends an SMS. Generated code's are sent from the outbox after their segment commits, with
+   * `id` (invocation, segment, index) for the gateway to deduplicate (ADR-0043).
+   */
+  sms(to: Msisdn, text: string, id?: string): Promise<void>;
 }
 
 /** A journal: `Journal` in memory, `PostgresJournal` on Postgres. */
 export interface JournalSink {
   emit(kind: string, payload: JsonValue): unknown;
+  /**
+   * This journal inside `ledger`'s transaction, when `ledger` is a transaction's handle and the
+   * journal can join it (`PostgresJournal`). `rt.withLedger` uses it, so an arm the scheduler runs
+   * journals in the arm's own transaction (`07` §3).
+   */
+  within?(ledger: Ledger): JournalSink | undefined;
 }
 
 /** Everything generated code reaches through `rt` (ADR-0036). */
@@ -112,9 +123,15 @@ export interface Runtime<Rails = Record<string, RailClient>> {
   /** The same runtime, with `ledger` in place of its ledger: a transaction's handle. */
   withLedger(ledger: Ledger): Runtime<Rails>;
   /**
+   * Runs durable function `name` of `table` without an invocation: atomic segments, but nothing
+   * to resume from. Generated code's direct entry points call this (ADR-0043).
+   */
+  run<T>(table: SegmentTable<Rails>, name: string, args: readonly unknown[]): Promise<T>;
+  /**
    * Runs flow `flow` as invocation `invocationId`, once: a retry with the same id returns the
-   * recorded result, waits for the run in progress, or reports `Interrupted` after a crash
-   * (ADR-0025, ADR-0040). Other arguments under the same id throw `InvocationMismatch`.
+   * recorded result, waits for the run in progress, or resumes it from its last checkpoint after
+   * a crash (ADR-0025, ADR-0040, ADR-0043). Other arguments under the same id throw
+   * `InvocationMismatch`.
    */
   invoke<T = unknown>(
     flow: string,
@@ -122,9 +139,6 @@ export interface Runtime<Rails = Record<string, RailClient>> {
     opts: { readonly invocationId: string },
   ): Promise<InvocationResult<T>>;
 }
-
-/** A generated flow, as the `flows` table of a module exports it (ADR-0040). */
-export type FlowFn<Rails> = (rt: Runtime<Rails>, ...args: never[]) => Promise<unknown>;
 
 /** What `createRuntime` takes. */
 export interface RuntimeOptions<Rails> {
@@ -139,15 +153,10 @@ export interface RuntimeOptions<Rails> {
   readonly accounts?: Readonly<Record<string, AccountRef>>;
   readonly tariffs?: Readonly<Record<string, (input: Amount) => Amount>>;
   readonly locale?: Locale;
-  /**
-   * M3 code is not crash-safe: segments are not atomic until M4 (ADR-0036). A host must say it
-   * knows, or the runtime does not start. An M4 roadmap item removes this flag.
-   */
-  readonly allowNonDurable?: boolean;
-  /** The flows `invoke` can run, by full name: the generated modules' `flows` tables. */
-  readonly flows?: Readonly<Record<string, FlowFn<Rails>>>;
-  /** Where invocations are recorded: `InMemoryInvocations`, or `PostgresInvocations`. */
-  readonly invocations?: Invocations;
+  /** The durable functions `invoke` can run: the generated modules' `segments` tables. */
+  readonly segments?: SegmentTable<Rails>;
+  /** Where invocations, checkpoints and the outbox live: `InMemoryDurable` or `PostgresDurable`. */
+  readonly durable?: DurableStore;
   /** How long a run's lease lasts without renewal, in milliseconds (default 5 minutes). */
   readonly leaseMs?: number;
   /** How often a duplicate in another process checks a running invocation (default 200 ms). */
@@ -170,23 +179,44 @@ export class CheckpointLog implements Checkpoints {
 
 /** Builds the runtime generated code runs on (`07` §4). */
 export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): Runtime<Rails> {
-  if (o.allowNonDurable !== true) {
-    throw new NolosInternalError(
-      "generated code is NOT CRASH-SAFE until M4 makes segments atomic: pass `allowNonDurable: true` " +
-        "to run it anyway (ADR-0036)",
-    );
-  }
-  // Shared by every handle of this runtime, so an in-process duplicate joins the run.
-  const inflight = new Map<string, { argsHash: string; done: Promise<InvocationResult> }>();
   const owner = o.owner ?? `rt-${randomUUID()}`;
-  const make = (ledger: Ledger, defers: Defers = o.defers): Runtime<Rails> => {
+  const notify = o.notify ?? { sms: missing("notifier") };
+  // One dispatcher per table, so an in-process duplicate of an invocation joins its run.
+  const dispatchers = new Map<SegmentTable<Rails>, Dispatcher<Rails>>();
+  const make = (
+    ledger: Ledger,
+    defers: Defers = o.defers,
+    journal: JournalSink = o.journal,
+    notifier: Notifier = notify,
+  ): Runtime<Rails> => {
+    const dispatcher = (table: SegmentTable<Rails>) => {
+      let d = dispatchers.get(table);
+      if (d === undefined) {
+        d = new Dispatcher<Rails>({
+          table,
+          ledger: o.ledger,
+          journal: o.journal,
+          notify,
+          defers: o.defers,
+          now: () => rt.clock.now(),
+          scoped: (l, j, n, df) => make(l, df, j, n),
+          rt: base,
+          ...(o.durable === undefined ? {} : { store: o.durable }),
+          owner,
+          leaseMs: o.leaseMs ?? 300_000,
+          pollMs: o.pollMs ?? 200,
+        });
+        dispatchers.set(table, d);
+      }
+      return d;
+    };
     const rt: Runtime<Rails> = {
       ledger,
-      journal: o.journal,
+      journal,
       clock: o.clock ?? systemClock,
       rails: o.rails,
       fx: o.fx ?? { quote: missing("FX source") },
-      notify: o.notify ?? { sms: missing("notifier") },
+      notify: notifier,
       defers,
       checkpoints: o.checkpoints ?? new CheckpointLog(),
       accounts: o.accounts ?? {},
@@ -197,32 +227,19 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
         invariant(client !== undefined, `no rail binding \`${probe.binding}\``);
         return client.status(probe) as Promise<Outcome<Receipt | unknown, Abort | Reason, HoldProbe | Probe<unknown>>>;
       },
-      withLedger: (other) => make(other, defers),
+      withLedger: (other) => make(other, defers, journal.within?.(other) ?? journal, notifier),
+      run: (table, name, args) => dispatcher(table).run(name, args),
       invoke(flow, args, opts) {
-        if (o.invocations === undefined || o.flows === undefined) {
-          throw new NolosInternalError("this runtime has no `flows` or `invocations` to invoke");
+        if (o.segments === undefined) {
+          return Promise.reject(new NolosInternalError("this runtime has no `segments` table to invoke"));
         }
-        const run = makeInvoke(
-          {
-            flows: o.flows,
-            invocations: o.invocations,
-            owner,
-            leaseMs: o.leaseMs ?? 300_000,
-            pollMs: o.pollMs ?? 200,
-            runtime: (l, d) => make(l, d),
-            ledger,
-            defers,
-            now: () => rt.clock.now(),
-            journal: (kind, payload) => o.journal.emit(kind, payload),
-          },
-          inflight,
-        );
-        return run(flow, args, opts);
+        return dispatcher(o.segments).invoke(flow, args, opts.invocationId);
       },
     };
     return rt;
   };
-  return make(o.ledger);
+  const base = make(o.ledger);
+  return base;
 }
 
 /** The hash of a rail request, for write-ahead (ADR-0024): SHA-256 of its canonical JSON. */

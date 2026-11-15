@@ -3,6 +3,18 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M4, Atomic segments (ADR-0043): generated durable flows and fns are one function per segment
+  plus the runtime's dispatcher. Each segment is one ledger transaction: the invocation is
+  recorded in the first; each writes its checkpoint (frames, live values by amount or id, the
+  pending step) or the result. A retry after a crash resumes from the last checkpoint, a rail
+  call's outcome by lookup only, never a resend. `sms` goes through an outbox, sent after commit
+  once per (invocation, segment, index). N0608 rejects a `Pin` live across a checkpoint.
+  `Interrupted` remains only when the IR hash changed, journaled with both hashes.
+  `allowNonDurable`, the NOT CRASH-SAFE header, `flows`, `invocations`, `InMemoryInvocations`
+  and `PostgresInvocations` are gone (`segments`, `durable`, `InMemoryDurable`,
+  `PostgresDurable`, migration `0005_segments.sql`). Arms run by the scheduler journal in their
+  own transaction. Crash tests cover every checkpoint of every example with rail calls, on
+  memory, PGlite and Postgres.
 - M4, Typestate (G3, ADR-0042): the `03` §5 automaton for holds and collections; N0103 for a
   transition from the wrong state, a use after settling (never also N0101) and `capture` or
   `split_by` on a collection; N0108; N0102 names the state; verifier rule 4. Ticked with 148cef9

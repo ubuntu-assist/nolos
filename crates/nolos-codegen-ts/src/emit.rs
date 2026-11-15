@@ -127,6 +127,9 @@ pub(crate) struct FnGen<'a> {
     pub cfg: Cfg,
     pub out: String,
     pub depth: usize,
+    /// In segment mode (ADR-0043), the segment function's name: suspension points return a
+    /// `Step`, and so does `return`.
+    pub seg: Option<String>,
 }
 
 impl<'a> FnGen<'a> {
@@ -165,6 +168,7 @@ impl<'a> FnGen<'a> {
             cfg: Cfg::new(succ)?,
             out: String::new(),
             depth: 1,
+            seg: None,
         })
     }
 
@@ -189,35 +193,53 @@ impl<'a> FnGen<'a> {
         let _ = writeln!(self.out, "{}{text}", "  ".repeat(self.depth));
     }
 
-    /// The function's signature and body.
+    /// The function's signature and body. Only the locals the body mentions are declared, and a
+    /// parameter it never reads is named with a leading `_`, so the output passes TypeScript's
+    /// `noUnusedLocals` and `noUnusedParameters` (a segment reads only part of its function).
     pub fn function(mut self, rails: &str) -> Result<String, String> {
         let f = self.f;
-        let mut params = vec![format!("rt: {}<{rails}>", self.im.ty("Runtime"))];
+        let (ret, exported, name) = match &self.seg {
+            Some(seg) => (self.im.ty("Step"), false, seg.clone()),
+            None => (
+                ts(self.m, &f.ret, self.im)?,
+                matches!(f.kind, FnKind::Flow | FnKind::Fn),
+                fn_ident(&f.name),
+            ),
+        };
+        self.do_tree(0)?;
+        let marked = std::mem::take(&mut self.out);
+        let reads = without_writes(&marked);
+        let body = keep_read_writes(&marked, &reads);
+        let rt = if mentions(&reads, "rt") { "rt" } else { "_rt" };
+        let mut params = vec![format!("{rt}: {}<{rails}>", self.im.ty("Runtime"))];
         for &p in &f.params {
-            params.push(format!("{}: {}", self.v(p).to_owned(), self.ts_of(p)?));
+            let v = self.v(p).to_owned();
+            let shown = if mentions(&reads, &v) {
+                v
+            } else {
+                format!("_{v}")
+            };
+            params.push(format!("{shown}: {}", self.ts_of(p)?));
         }
-        let ret = ts(self.m, &f.ret, self.im)?;
-        let exported = matches!(f.kind, FnKind::Flow | FnKind::Fn);
         let head = format!(
-            "{}async function {}({}): Promise<{ret}> {{",
+            "{}async function {name}({}): Promise<{ret}> {{",
             if exported { "export " } else { "" },
-            fn_ident(&f.name),
             params.join(", ")
         );
         let params: BTreeSet<ValueId> = f.params.iter().copied().collect();
         let mut decls = Vec::new();
         for (i, _) in f.values.iter().enumerate() {
             let id = ValueId(u32::try_from(i).map_err(|_| "too many values")?);
-            if !params.contains(&id) {
+            let v = self.v(id).to_owned();
+            if !params.contains(&id) && mentions(&reads, &v) {
                 let t = self.ts_of(id)?;
-                decls.push(format!("let {}!: {t};", self.v(id).to_owned()));
+                decls.push(format!("let {v}!: {t};"));
             }
         }
         for d in decls {
             self.line(&d);
         }
-        self.do_tree(0)?;
-        Ok(format!("{head}\n{}}}\n", self.out))
+        Ok(format!("{head}\n{}{body}}}\n", self.out))
     }
 
     fn label(b: usize) -> String {
@@ -292,6 +314,10 @@ impl<'a> FnGen<'a> {
         let block = self.f.blocks.get(b).ok_or("a missing block")?;
         let insts = block.insts.clone();
         for (i, inst) in insts.iter().enumerate() {
+            // ADR-0043: a segment ends here; the rest of the block is the next segment's.
+            if self.seg.is_some() && crate::segment::suspends(self.f, b, i) {
+                return self.suspend(&insts, i);
+            }
             self.inst(inst, insts.get(i + 1))?;
         }
         let term = block.term.clone();
@@ -321,9 +347,19 @@ impl<'a> FnGen<'a> {
             } => self.switch(b, *kind, *value, arms, otherwise.as_ref())?,
             Term::Return(Some(v)) => {
                 let v = self.v(*v).to_owned();
-                self.line(&format!("return {v};"));
+                if self.seg.is_some() {
+                    self.line(&format!("return {{ tag: \"done\", value: {v} }};"));
+                } else {
+                    self.line(&format!("return {v};"));
+                }
             }
-            Term::Return(None) => self.line("return;"),
+            Term::Return(None) => {
+                if self.seg.is_some() {
+                    self.line("return { tag: \"done\", value: undefined };");
+                } else {
+                    self.line("return;");
+                }
+            }
             Term::Unreachable => {
                 let e = self.im.value("NolosInternalError");
                 self.line(&format!(
@@ -488,4 +524,74 @@ pub(crate) fn json(s: &str) -> String {
 /// The import alias of another module: `payments::p2p` is `m_payments_p2p`.
 pub(crate) fn module_alias(path: &str) -> String {
     format!("m_{}", ident(&path.replace("::", "_")))
+}
+
+/// Marks a destructuring target in emitted code, so a target nobody reads can be left out.
+pub(crate) const WRITE: char = '\u{1}';
+
+/// `text` with every marked target and every string literal removed: what the code reads.
+fn without_writes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            WRITE => {
+                for d in chars.by_ref() {
+                    if d == WRITE {
+                        break;
+                    }
+                }
+            }
+            '"' => {
+                out.push(' ');
+                while let Some(d) = chars.next() {
+                    match d {
+                        '\\' => {
+                            chars.next();
+                        }
+                        '"' => break,
+                        _ => {}
+                    }
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// `text` with each marked target kept if `reads` mentions it, else left out (`[, b] = t`).
+fn keep_read_writes(text: &str, reads: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut parts = text.split(WRITE);
+    if let Some(first) = parts.next() {
+        out.push_str(first);
+    }
+    while let (Some(name), Some(rest)) = (parts.next(), parts.next()) {
+        if mentions(reads, name) {
+            out.push_str(name);
+        }
+        out.push_str(rest);
+    }
+    out
+}
+
+/// Whether `text` reads identifier `name`: not as part of a longer identifier, as a property
+/// after a `.`, or as an object key before a `:`.
+fn mentions(text: &str, name: &str) -> bool {
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$';
+    let mut from = 0;
+    while let Some(at) = text[from..].find(name) {
+        let start = from + at;
+        let end = start + name.len();
+        let before = text[..start].chars().next_back();
+        let after = text[end..].chars().next();
+        if !before.is_some_and(|c| ident(c) || c == '.')
+            && !after.is_some_and(|c| ident(c) || c == ':')
+        {
+            return true;
+        }
+        from = end;
+    }
+    false
 }

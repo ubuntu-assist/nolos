@@ -104,6 +104,11 @@ export class PostgresLedger implements Ledger {
     return h;
   }
 
+  /** The transaction this handle belongs to, or `undefined` outside one. */
+  transactionSql(): Sql | undefined {
+    return this.sql;
+  }
+
   /** Runs `fn` with this handle's raw transaction, for the scheduler (ADR-0035). */
   async withTransaction<T>(fn: (ledger: PostgresLedger, sql: Sql) => Promise<T>): Promise<T> {
     return this.run(fn);

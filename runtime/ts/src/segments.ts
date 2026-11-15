@@ -1,0 +1,472 @@
+// Atomic segments (ADR-0043): the dispatcher that runs generated segment functions.
+//
+// A durable function is compiled to one function per segment. A segment runs in one ledger
+// transaction and ends with a `Step`: its result, or the network wait it stops before (a rail
+// call, a probe's status, an FX quote, or a call to another durable function). The transaction
+// also writes the checkpoint (frames, live values, the pending step) or the result, the holds the
+// run made, journal entries and the notification outbox. The network step happens after commit,
+// outside any transaction; then the next segment starts from its result.
+//
+// After a crash, a retry resumes from the last checkpoint. It never runs a committed segment again
+// and never resends: a rail call's outcome comes from the adapter's `lookup` under its key
+// (ADR-0025 H1, ADR-0039), a quote is asked again, a durable call starts its callee.
+
+import { createHash } from "node:crypto";
+
+import { Amount } from "./amount.js";
+import { DurableStore, OutboxEntry, SegmentWriter, StoredFrame } from "./durable.js";
+import { invariant } from "./errors.js";
+import { HoldProbe, Probe } from "./evidence.js";
+import { Collection, Hold } from "./hold.js";
+import {
+  canonicalValue,
+  decodeValue,
+  encodeLive,
+  EscalatedHold,
+  InvocationMismatch,
+  InvocationResult,
+} from "./invocations.js";
+import { canonicalize, JsonValue } from "./jcs.js";
+import { journalValue } from "./journal-value.js";
+import { issueHoldProbe } from "./internal.js";
+import { Ledger } from "./ledger.js";
+import type { Defers, JournalSink, Notifier, Runtime } from "./runtime.js";
+
+/** What a segment ends with. */
+export type Step =
+  | { readonly tag: "done"; readonly value: unknown }
+  | {
+      readonly tag: "rail";
+      readonly next: number;
+      readonly live: readonly unknown[];
+      readonly binding: string;
+      readonly op: string;
+      readonly args: readonly unknown[];
+      readonly key: string;
+      readonly hold: Hold | Collection;
+    }
+  | { readonly tag: "status"; readonly next: number; readonly live: readonly unknown[]; readonly probe: HoldProbe | Probe<unknown> }
+  | {
+      readonly tag: "quote";
+      readonly next: number;
+      readonly live: readonly unknown[];
+      readonly from: string;
+      readonly to: string;
+      readonly validMs: number;
+      readonly max: Amount;
+    }
+  | { readonly tag: "call"; readonly next: number; readonly live: readonly unknown[]; readonly fn: string; readonly args: readonly unknown[] };
+
+/** One segment of a durable function: its inputs are its live values, then the step's result. */
+export type SegmentFn<Rails> = (rt: Runtime<Rails>, ...inputs: never[]) => Promise<Step>;
+
+/** A durable function, as generated: the IR hash of its module, and its segments. */
+export interface DurableFn<Rails> {
+  readonly hash: string;
+  readonly segments: readonly SegmentFn<Rails>[];
+}
+
+/** Durable functions by full name: the generated modules' `segments` tables. */
+export type SegmentTable<Rails> = Readonly<Record<string, DurableFn<Rails>>>;
+
+/** A frame of a run in this process. */
+interface Frame {
+  readonly fn: string;
+  next: number;
+  live: readonly unknown[];
+}
+
+/** What the dispatcher needs from the runtime that runs it. */
+export interface Dispatch<Rails> {
+  readonly table: SegmentTable<Rails>;
+  readonly ledger: Ledger;
+  readonly journal: JournalSink;
+  readonly notify: Notifier;
+  readonly defers: Defers;
+  readonly now: () => number;
+  /** A runtime over one segment's transaction, journal, notifier and defers. */
+  readonly scoped: (ledger: Ledger, journal: JournalSink, notify: Notifier, defers: Defers) => Runtime<Rails>;
+  /** The live runtime, for network steps. */
+  readonly rt: Runtime<Rails>;
+  readonly store?: DurableStore;
+  readonly owner: string;
+  readonly leaseMs: number;
+  readonly pollMs: number;
+}
+
+/** An invocation being run here. */
+interface Run {
+  readonly id: string;
+  readonly flow: string;
+  readonly argsHash: string;
+  /** Segments committed so far. */
+  count: number;
+  /** Whether segment 0 still has to record the invocation. */
+  begin: boolean;
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+const isHeld = (v: unknown): v is Hold | Collection =>
+  typeof v === "object" && v !== null && ((v as Hold).kind === "hold" || (v as Collection).kind === "collection");
+
+/** The ledger methods that create a hold the run then owns. */
+const CREATES = new Set(["reserve", "holdFunds", "expect", "splitBy"]);
+
+/** `ledger`, reporting each hold it creates to `made`. */
+function tracking(ledger: Ledger, made: (h: Hold | Collection) => Promise<void>): Ledger {
+  return new Proxy(ledger, {
+    get(target, prop, receiver) {
+      const v: unknown = Reflect.get(target, prop, receiver);
+      if (typeof v !== "function") {
+        return v;
+      }
+      const method = (v as (...a: unknown[]) => unknown).bind(target);
+      if (typeof prop !== "string" || !CREATES.has(prop)) {
+        return method;
+      }
+      return async (...args: unknown[]) => {
+        const out = await method(...args);
+        const created = Array.isArray(out)
+          ? out
+          : [(out as { tag?: string })?.tag === "Ok" ? (out as { value: unknown }).value : out];
+        for (const h of created) {
+          if (isHeld(h)) {
+            await made(h);
+          }
+        }
+        return out;
+      };
+    },
+  });
+}
+
+/** The pending step as stored: what a resume needs, encoded. */
+function storedStep(step: Exclude<Step, { tag: "done" }>): JsonValue {
+  switch (step.tag) {
+    case "rail":
+      return encodeLive({ tag: "rail", binding: step.binding, op: step.op, key: step.key, hold: step.hold });
+    case "status":
+      return encodeLive({ tag: "status", probe: step.probe });
+    case "quote":
+      return encodeLive({ tag: "quote", from: step.from, to: step.to, validMs: step.validMs, max: step.max });
+    case "call":
+      return encodeLive({ tag: "call", fn: step.fn, args: step.args });
+  }
+}
+
+/** The dispatcher of one runtime. */
+export class Dispatcher<Rails> {
+  private readonly inflight = new Map<string, { argsHash: string; done: Promise<InvocationResult> }>();
+
+  constructor(private readonly d: Dispatch<Rails>) {}
+
+  private fn(name: string) {
+    const f = this.d.table[name];
+    invariant(f !== undefined, `no durable function \`${name}\` in the segments table`);
+    return f;
+  }
+
+  /** Runs one segment of the top frame; returns its step. */
+  private async segment(run: Run | undefined, stack: Frame[], inputs: readonly unknown[]): Promise<Step> {
+    const top = stack.at(-1);
+    invariant(top !== undefined, "an empty stack");
+    const def = this.fn(top.fn);
+    const seg = def.segments[top.next] as unknown as (rt: Runtime<Rails>, ...inputs: unknown[]) => Promise<Step>;
+    invariant(seg !== undefined, `\`${top.fn}\` has no segment ${top.next}`);
+    const body = async (tx: Ledger, w: SegmentWriter | undefined, journal: JournalSink, outbox: OutboxEntry[]) => {
+      const n = run?.count ?? 0;
+      if (run !== undefined && w !== undefined) {
+        const leaseUntil = this.d.now() + this.d.leaseMs;
+        if (run.begin) {
+          const fresh = await w.begin(run.id, {
+            flow: run.flow,
+            argsHash: run.argsHash,
+            irHash: this.fn(run.flow).hash,
+            owner: this.d.owner,
+            leaseUntil,
+            now: this.d.now(),
+          });
+          if (!fresh) {
+            throw new Exists();
+          }
+        } else {
+          await w.claim(run.id, this.d.owner, leaseUntil);
+        }
+      }
+      const ledger = run !== undefined && w !== undefined ? tracking(tx, (h) => w.track(run.id, h)) : tx;
+      const notify: Notifier = {
+        sms: async (to, text) => {
+          const entry = { n, i: outbox.length, to, text };
+          outbox.push(entry);
+          if (run !== undefined && w !== undefined) {
+            await w.sms(run.id, entry);
+          }
+        },
+      };
+      const defers: Defers = {
+        schedule: async (l, req) => {
+          const deferId = await this.d.defers.schedule(l, req);
+          if (run !== undefined && w !== undefined) {
+            await w.release(run.id, req.captured.filter(isHeld).map((h) => h.id));
+          }
+          return deferId;
+        },
+      };
+      const step = await seg(this.d.scoped(ledger, journal, notify, defers), ...inputs);
+      if (run !== undefined && w !== undefined) {
+        if (step.tag === "done" && stack.length === 1) {
+          const result: InvocationResult = { tag: "Done", value: step.value };
+          await w.finish(run.id, "done", canonicalValue(result), this.d.now());
+        } else {
+          const frames: StoredFrame[] = stack.map((f, i) => {
+            const last = i === stack.length - 1;
+            const fn = this.fn(f.fn);
+            if (!last) {
+              return { fn: f.fn, hash: fn.hash, next: f.next, live: encodeLive(f.live) };
+            }
+            return step.tag === "done"
+              ? { fn: f.fn, hash: fn.hash, next: f.next, live: encodeLive(f.live) }
+              : { fn: f.fn, hash: fn.hash, next: step.next, live: encodeLive(step.live) };
+          });
+          // A callee's result goes to its caller's next segment.
+          const stored =
+            step.tag === "done"
+              ? { count: n + 1, frames: frames.slice(0, -1), step: encodeLive({ tag: "value", value: step.value }) }
+              : { count: n + 1, frames, step: storedStep(step) };
+          await w.checkpoint(run.id, stored);
+        }
+      }
+      return step;
+    };
+    const outbox: OutboxEntry[] = [];
+    let step: Step;
+    if (this.d.store !== undefined && run !== undefined) {
+      step = await this.d.store.segment((tx, w, journal) => body(tx, w, journal, outbox));
+    } else {
+      // No invocation: still one transaction, and its journal entries only if it commits.
+      const emitted: [string, JsonValue][] = [];
+      const journal: JournalSink = {
+        emit: (kind, payload) => {
+          emitted.push([kind, payload]);
+          return undefined;
+        },
+      };
+      step = await this.d.ledger.transaction((tx) => body(tx, undefined, journal, outbox));
+      for (const [kind, payload] of emitted) {
+        await this.d.journal.emit(kind, payload);
+      }
+    }
+    if (run !== undefined) {
+      run.count += 1;
+      run.begin = false;
+    }
+    await this.flush(run, outbox);
+    return step;
+  }
+
+  /** Sends the outbox entries of committed segments, once each (ADR-0043 decision 4). */
+  private async flush(run: Run | undefined, entries: readonly OutboxEntry[]): Promise<void> {
+    for (const e of entries) {
+      if (run !== undefined && this.d.store !== undefined) {
+        await this.d.rt.notify.sms(e.to as never, e.text, `${run.id}:${e.n}:${e.i}`);
+        await this.d.store.markSent(run.id, e.n, e.i);
+      } else {
+        await this.d.rt.notify.sms(e.to as never, e.text);
+      }
+    }
+  }
+
+  /** The result of a network step taken live. */
+  private async perform(step: Exclude<Step, { tag: "done" | "call" }>): Promise<unknown> {
+    const rt = this.d.rt;
+    switch (step.tag) {
+      case "rail": {
+        const client = (rt.rails as Record<string, Record<string, (...a: unknown[]) => Promise<unknown>> | undefined>)[step.binding];
+        const op = client?.[step.op];
+        invariant(op !== undefined, `no rail operation \`${step.binding}::${step.op}\``);
+        return op.call(client, ...step.args, step.key);
+      }
+      case "status":
+        return rt.status(step.probe);
+      case "quote":
+        return rt.fx.quote(step.from, step.to, { validMs: step.validMs, max: step.max });
+    }
+  }
+
+  /** Runs frames until the bottom one returns. */
+  private async drive(run: Run | undefined, stack: Frame[], first: readonly unknown[]): Promise<unknown> {
+    let inputs = first;
+    for (;;) {
+      const step = await this.segment(run, stack, inputs);
+      const top = stack.at(-1) as Frame;
+      switch (step.tag) {
+        case "done": {
+          stack.pop();
+          const caller = stack.at(-1);
+          if (caller === undefined) {
+            return step.value;
+          }
+          inputs = [...caller.live, step.value];
+          break;
+        }
+        case "call":
+          top.next = step.next;
+          top.live = step.live;
+          stack.push({ fn: step.fn, next: 0, live: [] });
+          inputs = step.args;
+          break;
+        default:
+          top.next = step.next;
+          top.live = step.live;
+          inputs = [...step.live, await this.perform(step)];
+      }
+    }
+  }
+
+  /** `name(args)` without an invocation: atomic segments, nothing to resume from. */
+  async run<T>(name: string, args: readonly unknown[]): Promise<T> {
+    return (await this.drive(undefined, [{ fn: name, next: 0, live: [] }], args)) as T;
+  }
+
+  /** `rt.invoke`: runs `name` as invocation `id`, once (ADR-0040, ADR-0043). */
+  async invoke<T>(name: string, args: readonly unknown[], id: string): Promise<InvocationResult<T>> {
+    invariant(this.d.store !== undefined, "`invoke` needs a durable store (`createRuntime({ durable })`)");
+    this.fn(name);
+    const argsHash = createHash("sha256").update(canonicalize(journalValue(args))).digest("hex");
+    const live = this.inflight.get(id);
+    if (live !== undefined) {
+      if (live.argsHash !== argsHash) {
+        throw new InvocationMismatch(id);
+      }
+      return live.done as Promise<InvocationResult<T>>;
+    }
+    const done = this.settle(name, args, id, argsHash);
+    this.inflight.set(id, { argsHash, done });
+    try {
+      return (await done) as InvocationResult<T>;
+    } finally {
+      this.inflight.delete(id);
+    }
+  }
+
+  private async settle(name: string, args: readonly unknown[], id: string, argsHash: string): Promise<InvocationResult> {
+    const store = this.d.store as DurableStore;
+    for (;;) {
+      const row = await store.load(id);
+      if (row === undefined) {
+        const run: Run = { id, flow: name, argsHash, count: 0, begin: true };
+        try {
+          const value = await this.drive(run, [{ fn: name, next: 0, live: [] }], args);
+          return { tag: "Done", value };
+        } catch (e) {
+          if (e instanceof Exists) {
+            continue;
+          }
+          throw e;
+        }
+      }
+      if (row.flow !== name || row.argsHash !== argsHash) {
+        throw new InvocationMismatch(id);
+      }
+      if (row.state !== "running") {
+        invariant(row.result !== undefined, "a finished invocation has a result");
+        // A crash after the last commit can leave its notifications unsent: they go now.
+        await this.flush({ id, flow: name, argsHash, count: 0, begin: false }, await store.unsent(id));
+        return decodeValue(JSON.parse(row.result) as JsonValue) as InvocationResult;
+      }
+      if ((row.leaseUntil ?? 0) > this.d.now()) {
+        await sleep(this.d.pollMs);
+        continue;
+      }
+      if (!(await store.takeOver(id, this.d.owner, this.d.now(), this.d.now() + this.d.leaseMs))) {
+        continue;
+      }
+      return this.resume(name, id, argsHash);
+    }
+  }
+
+  /** Continues an invocation from its last checkpoint, this owner holding its lease. */
+  private async resume(name: string, id: string, argsHash: string): Promise<InvocationResult> {
+    const store = this.d.store as DurableStore;
+    const row = await store.load(id);
+    const cp = row?.checkpoint;
+    invariant(row !== undefined && cp !== undefined, `invocation ${id} is running with no checkpoint`);
+    // Decision 5: other code than the one that wrote the checkpoint cannot resume it.
+    const stale = [{ fn: name, hash: row.irHash }, ...cp.frames].find((f) => this.d.table[f.fn]?.hash !== f.hash);
+    if (stale !== undefined) {
+      return this.interrupt(name, id, stale.fn, stale.hash, this.d.table[stale.fn]?.hash ?? "none");
+    }
+    // Outbox entries a crash left unsent go first.
+    const unsent = await store.unsent(id);
+    await this.flush({ id, flow: name, argsHash, count: cp.count, begin: false }, unsent);
+    const stack: Frame[] = cp.frames.map((f) => ({ fn: f.fn, next: f.next, live: decodeValue(f.live) as unknown[] }));
+    const pending = decodeValue(cp.step) as
+      | { tag: "rail"; binding: string; op: string; key: string; hold: Hold | Collection }
+      | { tag: "status"; probe: HoldProbe | Probe<unknown> }
+      | { tag: "quote"; from: string; to: string; validMs: number; max: Amount }
+      | { tag: "call"; fn: string; args: unknown[] }
+      | { tag: "value"; value: unknown };
+    const top = stack.at(-1) as Frame;
+    let inputs: readonly unknown[];
+    switch (pending.tag) {
+      case "rail": {
+        // Never a resend: the outcome comes from the adapter's lookup under the same key.
+        const probe = issueHoldProbe(pending.hold.id, pending.binding, pending.key, pending.op, pending.hold.amount);
+        inputs = [...top.live, await this.d.rt.status(probe)];
+        break;
+      }
+      case "status":
+        inputs = [...top.live, await this.d.rt.status(pending.probe)];
+        break;
+      case "quote":
+        inputs = [...top.live, await this.d.rt.fx.quote(pending.from, pending.to, { validMs: pending.validMs, max: pending.max })];
+        break;
+      case "call":
+        stack.push({ fn: pending.fn, next: 0, live: [] });
+        inputs = pending.args;
+        break;
+      case "value":
+        inputs = [...top.live, pending.value];
+        break;
+    }
+    const run: Run = { id, flow: name, argsHash, count: cp.count, begin: false };
+    const value = await this.drive(run, stack, inputs);
+    return { tag: "Done", value };
+  }
+
+  /** Decision 5: escalate what the run left, journal both hashes, record `Interrupted`. */
+  private async interrupt(name: string, id: string, fn: string, recorded: string, current: string): Promise<InvocationResult> {
+    const store = this.d.store as DurableStore;
+    const escalated: EscalatedHold[] = [];
+    for (const hold of await store.holds(id)) {
+      const state = await this.d.ledger.state(hold);
+      if (state !== "Reserved" && state !== "Pending") {
+        continue;
+      }
+      const e = await this.d.ledger.escalate(hold, undefined, {
+        reason: "interrupted_invocation",
+        invocationId: id,
+        flow: name,
+        holdId: hold.id,
+        state,
+      });
+      escalated.push({ holdId: hold.id, state, escalation: e.id });
+    }
+    const result: InvocationResult = { tag: "Interrupted", invocationId: id, escalated };
+    this.d.journal.emit(
+      "invocation_interrupted",
+      journalValue({ invocationId: id, flow: name, fn, recordedHash: recorded, currentHash: current, escalated }) as JsonValue,
+    );
+    if (await store.abandon(id, this.d.owner, canonicalValue(result), this.d.now())) {
+      return result;
+    }
+    const row = await store.load(id);
+    invariant(row?.result !== undefined, "an abandoned invocation has a result");
+    return decodeValue(JSON.parse(row.result) as JsonValue) as InvocationResult;
+  }
+}
+
+/** Segment 0 found the invocation already recorded: another process started it first. */
+class Exists extends Error {}
+

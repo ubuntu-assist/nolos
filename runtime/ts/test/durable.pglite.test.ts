@@ -1,0 +1,26 @@
+import { PGlite } from "@electric-sql/pglite";
+import { vi } from "vitest";
+
+import { migrate, pgliteDb, PostgresDurable, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
+import type { Db } from "../src/postgres/index.js";
+import type { ManualClock } from "../src/index.js";
+import { durableSuite } from "./durable.js";
+
+// The same 20 s per-file timeout as the other PGlite suites (decision of 2026-11-15): it covers
+// PGlite startup plus migrations on slow machines, and is not a correctness limit.
+vi.setConfig({ testTimeout: 20_000 });
+
+/** A process's view of `db`: its own ledger, journal and durable store. */
+function over(db: Db, clock: ManualClock) {
+  const ledger = new PostgresLedger(db, clock);
+  const journal = new PostgresJournal(db, clock);
+  const durable = new PostgresDurable(db, ledger, journal);
+  return { ledger, durable, journal, db, kinds: async () => (await journal.entries()).map((e) => e.kind) };
+}
+
+// Two processes over one PGlite database (ADR-0043).
+durableSuite("Atomic segments on PGlite", async (clock) => {
+  const db = pgliteDb(new PGlite());
+  await migrate(db, clock);
+  return { a: over(db, clock), again: () => over(db, clock) };
+});

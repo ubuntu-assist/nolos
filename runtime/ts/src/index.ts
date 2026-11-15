@@ -66,6 +66,8 @@ export type {
   Template,
   UnknownCause,
 } from "./http-rail.js";
-export { decodeValue, encodeValue, InMemoryInvocations, InvocationMismatch, LeaseLost } from "./invocations.js";
-export type { EscalatedHold, InvocationResult, InvocationRow, Invocations } from "./invocations.js";
-export type { FlowFn } from "./runtime.js";
+export { decodeValue, encodeLive, encodeValue, InvocationMismatch, LeaseLost } from "./invocations.js";
+export type { EscalatedHold, InvocationResult } from "./invocations.js";
+export { InMemoryDurable } from "./durable.js";
+export type { CheckpointData, DurableStore, OutboxEntry, SegmentWriter, StoredFrame, StoredInvocation } from "./durable.js";
+export type { DurableFn, SegmentFn, SegmentTable, Step } from "./segments.js";

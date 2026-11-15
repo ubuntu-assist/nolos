@@ -2,7 +2,10 @@ import { Clock, systemClock } from "../clock.js";
 import { invariant } from "../errors.js";
 import { canonicalize, JsonValue } from "../jcs.js";
 import { GENESIS, hashEntry, JournalEntry } from "../journal.js";
+import { Ledger } from "../ledger.js";
+import type { JournalSink } from "../runtime.js";
 import { Db, Sql } from "./db.js";
+import { PostgresLedger } from "./ledger.js";
 
 /**
  * The journal in the `journal` table of `07` §2: the same chain as `Journal` (ADR-0034), and an
@@ -33,6 +36,12 @@ export class PostgresJournal {
       [entry.seq, entry.prevHash, entry.hash, kind, canonical, entry.createdAt],
     );
     return entry;
+  }
+
+  /** This journal in `ledger`'s transaction, if `ledger` is a `PostgresLedger` transaction's handle. */
+  within(ledger: Ledger): JournalSink | undefined {
+    const sql = ledger instanceof PostgresLedger ? ledger.transactionSql() : undefined;
+    return sql === undefined ? undefined : { emit: (kind, payload) => this.emitIn(sql, kind, payload) };
   }
 
   /** Appends an entry in its own transaction. */
