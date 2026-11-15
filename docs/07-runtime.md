@@ -335,6 +335,17 @@ CREATE TABLE flow_holds (
 );
 ```
 
+`0004_defer_refused.sql` (ADR-0040):
+
+```sql
+-- A defer whose hold was escalated before its arm ran ends without running it (ADR-0040).
+ALTER TABLE defers ADD COLUMN refused boolean NOT NULL DEFAULT false;
+ALTER TABLE defers DROP CONSTRAINT defers_check1;
+ALTER TABLE defers ADD CONSTRAINT defers_segment_or_refused
+  CHECK (((state = 'scheduled') = (segment_index = 0) AND NOT refused)
+         OR (state = 'done' AND refused AND segment_index = 0));
+```
+
 ## 3. Defer execution contract
 
 The `DeferScheduler` (ADR-0035) runs this over the `defers` table of §2. Its collaborators are
@@ -364,6 +375,12 @@ generated code, a `Clock`, and a journal.
    of one segment) or to `running` with the arm and `segment_index` 1 (ADR-0025). That
    transaction first re-reads the row and requires the version and owner its lease set, so a
    worker whose lease expired, and whose row another worker took, changes nothing.
+   - **A hold escalated before its arm (ADR-0040).** If a captured hold or collection is already
+     `Escalated` (an interrupted invocation's retry escalated it, in the window after this
+     defer was scheduled), the arm does not run: the ledger would refuse its `post` or `void`.
+     In the same transaction the row ends `done` with `refused`, and a `defer_refused` journal
+     entry names the row, the arm and each hold with its open escalation. It is never leased
+     again.
 5. **Crash safety.** A crash before step 4 commits leaves the row `scheduled`. Its lease expires,
    and another worker repeats steps 2 to 4, so the arm's effects happen once. A `running` row
    resumes its arm from its last checkpoint, never from the start (ADR-0024, ADR-0025), with
@@ -374,12 +391,13 @@ generated code, a `Clock`, and a journal.
 ```ts
 const db = pgDb(pool);
 const ledger = new PostgresLedger(db, clock);
+const journal = new PostgresJournal(db, clock);
 const rt = createRuntime<Rails>({
   ledger,
-  journal: new PostgresJournal(db, clock),
+  journal,
   // `connect` from the generated `rails/mojaloop_fspiop_v1_1.ts` (ADR-0037).
   rails: { "p2p::Switch": mojaloop.connect("p2p::Switch", { baseUrl, headers: { authorization } }) },
-  defers: new DeferScheduler({ db, ledger, status, arms: defers(rt), workerId: "w1" }),
+  defers: new DeferScheduler({ db, ledger, status, arms: defers(rt), journal, workerId: "w1" }),
   clock,
   // Required until M4 makes segments atomic: generated code is not crash-safe yet (ADR-0036).
   allowNonDurable: true,

@@ -52,7 +52,7 @@ export interface Leased {
 }
 
 /** What processing a leased row did. */
-export type Processed = "done" | "running" | "rescheduled" | "lost";
+export type Processed = "done" | "running" | "rescheduled" | "lost" | "refused";
 
 class LostLease extends Error {}
 
@@ -120,7 +120,8 @@ export interface SchedulerOptions {
   readonly status: StatusSource;
   readonly arms: Readonly<Record<string, DeferArms>>;
   readonly clock?: Clock;
-  readonly journal?: PostgresJournal;
+  /** Required: a refused arm is journaled (ADR-0040). */
+  readonly journal: PostgresJournal;
   /** Who this worker is; leases name it. */
   readonly workerId: string;
   /** How long a lease lasts, 30 s by default. */
@@ -160,7 +161,7 @@ export class DeferScheduler implements Defers {
       let until = req.until;
       if (req.sentAt !== undefined && req.retentionMs !== undefined && req.sentAt + req.retentionMs < until) {
         until = req.sentAt + req.retentionMs;
-        await this.o.journal?.emitIn(sql, "until_clamped", {
+        await this.o.journal.emitIn(sql, "until_clamped", {
           defer: req.deferId,
           until: req.until,
           clampedTo: until,
@@ -234,6 +235,25 @@ export class DeferScheduler implements Defers {
           throw new LostLease();
         }
         const captured = await decode(sql, row.captured);
+        // ADR-0040: a hold escalated before its arm ran (an interrupted invocation's, in the
+        // window after this defer was scheduled) cannot be posted or voided. The arm does not
+        // run; the row ends, once, with the refusal journaled against the escalation.
+        const escalated = await this.escalatedCaptures(tx, sql, captured);
+        if (escalated.length > 0) {
+          await this.o.journal.emitIn(sql, "defer_refused", {
+            defer: row.id,
+            deferId: row.deferId,
+            arm: name,
+            reason: "hold_already_escalated",
+            holds: escalated,
+          });
+          await sql.query(
+            `UPDATE defers SET state = 'done', arm = $2, refused = true, lease_owner = NULL,
+             lease_until = NULL, version = version + 1 WHERE id = $1`,
+            [row.id, name],
+          );
+          return "refused";
+        }
         const result = await arm(tx, captured, payload);
         const state = result === "continues" ? "running" : "done";
         await sql.query(
@@ -251,6 +271,28 @@ export class DeferScheduler implements Defers {
     }
   }
 
+  /** The captured holds and collections already `Escalated`, each with its open escalation. */
+  private async escalatedCaptures(
+    tx: PostgresLedger,
+    sql: Sql,
+    captured: readonly Captured[],
+  ): Promise<{ holdId: string; escalation: string | null }[]> {
+    const out: { holdId: string; escalation: string | null }[] = [];
+    for (const c of captured) {
+      const held = typeof c === "object" && c !== null && ((c as Hold).kind === "hold" || (c as Collection).kind === "collection");
+      if (!held || (await tx.state(c as Hold | Collection)) !== "Escalated") {
+        continue;
+      }
+      const id = (c as Hold | Collection).id;
+      const [e] = await sql.query<{ id: string }>(
+        "SELECT id FROM escalations WHERE ref_id = $1 AND status = 'open' ORDER BY created_at DESC, id DESC LIMIT 1",
+        [id],
+      );
+      out.push({ holdId: id, escalation: e?.id ?? null });
+    }
+    return out;
+  }
+
   private async reschedule(row: Leased): Promise<Processed> {
     const now = this.clock.now();
     const updated = await this.o.db.transaction((sql) =>
@@ -265,7 +307,7 @@ export class DeferScheduler implements Defers {
 
   /** Leases and processes due rows, one at a time. */
   async runDue(limit = 10): Promise<Record<Processed, number>> {
-    const counts: Record<Processed, number> = { done: 0, running: 0, rescheduled: 0, lost: 0 };
+    const counts: Record<Processed, number> = { done: 0, running: 0, rescheduled: 0, lost: 0, refused: 0 };
     for (const row of await this.lease(limit)) {
       counts[await this.process(row)] += 1;
     }
@@ -273,14 +315,24 @@ export class DeferScheduler implements Defers {
   }
 
   /** The state of a defer row, for tests and operators. */
-  async row(id: string): Promise<{ state: string; arm: string | null; segmentIndex: number; nextRunAt: number; untilAt: number }> {
+  async row(
+    id: string,
+  ): Promise<{ state: string; arm: string | null; segmentIndex: number; nextRunAt: number; untilAt: number; refused: boolean }> {
     const [r] = await this.o.db.transaction((sql) =>
-      sql.query<{ state: string; arm: string | null; segment_index: number; next_run_at: string; until_at: string }>(
-        "SELECT state, arm, segment_index, next_run_at::text AS next_run_at, until_at::text AS until_at FROM defers WHERE id = $1",
+      sql.query<{ state: string; arm: string | null; segment_index: number; next_run_at: string; until_at: string; refused: boolean }>(
+        `SELECT state, arm, segment_index, next_run_at::text AS next_run_at, until_at::text AS until_at, refused
+         FROM defers WHERE id = $1`,
         [id],
       ),
     );
     invariant(r !== undefined, `no defer ${id}`);
-    return { state: r.state, arm: r.arm, segmentIndex: r.segment_index, nextRunAt: Number(r.next_run_at), untilAt: Number(r.until_at) };
+    return {
+      state: r.state,
+      arm: r.arm,
+      segmentIndex: r.segment_index,
+      nextRunAt: Number(r.next_run_at),
+      untilAt: Number(r.until_at),
+      refused: r.refused,
+    };
   }
 }

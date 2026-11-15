@@ -80,6 +80,42 @@ export function schedulerSuite(name: string, makeDb: (clock: ManualClock) => Pro
       expect(runs).toEqual(["committed"]);
     });
 
+    // ADR-0040: in the window after a defer is scheduled, an interrupted invocation's retry may
+    // escalate the hold. Its arm cannot post or void it: the row ends once, without the arm,
+    // and the refusal is journaled against the escalation. It is never retried.
+    for (const answer of ["committed", "timeout"] as const) {
+      it(`ends the row once when the ${answer} arm finds its hold already escalated`, async () => {
+        const { clock, ledger, journal, status, runs, a, id, hold } = await setup();
+        const e = await ledger.escalate(hold, undefined, { reason: "interrupted_invocation", invocationId: "inv-1" });
+        if (answer === "committed") {
+          clock.advance(30_000);
+          status.answers.push({ tag: "Committed", value: issueReceipt(hold.id, "ref", xaf(300n)) });
+        } else {
+          clock.advance(600_000);
+        }
+        expect(await a.runDue()).toMatchObject({ refused: 1, done: 0, rescheduled: 0 });
+        expect(runs).toEqual([]);
+        expect(await a.row(id)).toMatchObject({ state: "done", arm: answer, segmentIndex: 0, refused: true });
+        expect(await ledger.state(hold)).toBe("Escalated");
+        const refused = (await journal.entries()).filter((j) => j.kind === "defer_refused");
+        expect(refused).toHaveLength(1);
+        expect(refused[0]?.payload).toMatchObject({
+          defer: id,
+          arm: answer,
+          reason: "hold_already_escalated",
+          holds: [{ holdId: hold.id, escalation: e.id }],
+        });
+        // Never again: no lease, no status question, no second journal entry.
+        const asked = status.asked;
+        for (let i = 0; i < 3; i += 1) {
+          clock.advance(60_000);
+          expect(await a.runDue()).toMatchObject({ done: 0, rescheduled: 0, refused: 0, lost: 0 });
+        }
+        expect(status.asked).toBe(asked);
+        expect((await journal.entries()).filter((j) => j.kind === "defer_refused")).toHaveLength(1);
+      });
+    }
+
     it("runs the timeout arm at until, without asking", async () => {
       const { clock, ledger, status, runs, a, id, hold } = await setup();
       clock.advance(600_000);

@@ -12,6 +12,6 @@ vi.setConfig({ testTimeout: 20_000 });
 invocationSuite("Invocations on PGlite", async (clock) => {
   const db = pgliteDb(new PGlite());
   await migrate(db, clock);
-  const process = () => ({ ledger: new PostgresLedger(db, clock), invocations: new PostgresInvocations(db) });
+  const process = () => ({ ledger: new PostgresLedger(db, clock), invocations: new PostgresInvocations(db), db });
   return { a: process(), b: process() };
 });

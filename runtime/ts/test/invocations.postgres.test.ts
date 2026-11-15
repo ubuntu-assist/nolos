@@ -8,7 +8,7 @@ import { freshDb, REQUIRED, URL } from "./postgres.js";
 if (URL !== undefined) {
   invocationSuite("Invocations on Postgres", async (clock) => {
     const db = await freshDb(clock);
-    const process = () => ({ ledger: new PostgresLedger(db, clock), invocations: new PostgresInvocations(db) });
+    const process = () => ({ ledger: new PostgresLedger(db, clock), invocations: new PostgresInvocations(db), db });
     return { a: process(), b: process() };
   });
 } else {

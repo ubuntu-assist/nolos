@@ -2092,6 +2092,14 @@ run's money is always in front of a person until M4 resumes it.
 invocation in the first segment's transaction, and its Durable segmented flows item replaces
 `Interrupted` with resume.
 
+*Added 2026-11-15, at the review of the defer window:* the scheduler must close a row whose hold
+was escalated in that window, not retry it. Before running an arm, the `DeferScheduler` checks
+the captured holds in the row's transaction; if one is `Escalated`, the arm does not run, the
+row ends `done` with `refused` (migration `0004_defer_refused`), and a `defer_refused` journal
+entry links it to the hold's open escalation. Until this, the ledger's refusal rolled the row
+back and it was leased again after every lease, for ever. The scheduler's `journal` is now
+required.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

@@ -3,7 +3,7 @@
 // balances, and the escalations.
 import { describe, expect, it } from "vitest";
 
-import { flows, p2p } from "../../../tests/codegen/ts/out/examples/p2p.js";
+import { defers as p2pArms, flows, p2p } from "../../../tests/codegen/ts/out/examples/p2p.js";
 import type { Rails } from "../../../tests/codegen/ts/out/examples/p2p.js";
 import {
   Amount,
@@ -17,7 +17,9 @@ import {
   ManualClock,
   msisdn,
 } from "../src/index.js";
-import type { Checkpoints, Defers, Hold, InvocationResult, Invocations, Ledger, Runtime, WalletRef } from "../src/index.js";
+import type { Checkpoints, DeferArms, Defers, Hold, InvocationResult, Invocations, Ledger, Runtime, WalletRef } from "../src/index.js";
+import { DeferScheduler, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
+import type { Db, StatusSource } from "../src/postgres/index.js";
 import { issueAbort, issueHoldProbe, issueReceipt } from "../src/internal.js";
 import type { TestLedger } from "./conformance.js";
 
@@ -25,6 +27,8 @@ import type { TestLedger } from "./conformance.js";
 export interface Process {
   readonly ledger: TestLedger;
   readonly invocations: Invocations;
+  /** The database, for storages that can run the real `DeferScheduler`. */
+  readonly db?: Db;
 }
 
 /** Two processes over one storage, e.g. two `PostgresLedger`s on one database. */
@@ -108,7 +112,7 @@ function runtime(
   p: Process,
   clock: ManualClock,
   sw: Switch,
-  opts: { crashAt?: CrashAt; owner: string } = { owner: "a" },
+  opts: { crashAt?: CrashAt; owner: string; base?: Defers } = { owner: "a" },
 ): Runtime<Rails> {
   const checkpoints: Checkpoints = {
     record() {
@@ -117,7 +121,7 @@ function runtime(
       }
     },
   };
-  const memory = new InMemoryDefers(clock);
+  const memory = opts.base ?? new InMemoryDefers(clock);
   const defers: Defers = {
     async schedule(ledger, req) {
       const id = await memory.schedule(ledger, req);
@@ -171,6 +175,32 @@ function gated(sw: Switch): () => void {
   let release = (): void => undefined;
   sw.gate = new Promise<void>((r) => (release = r));
   return release;
+}
+
+/**
+ * The real `DeferScheduler` on `p`'s database, with the generated `p2p` arms and a switch that
+ * answers Committed when asked.
+ */
+function realScheduler(p: Process, clock: ManualClock) {
+  const db = p.db as Db;
+  const arms: Record<string, DeferArms> = {};
+  let asked = 0;
+  const status: StatusSource = {
+    async status(probe) {
+      asked += 1;
+      const a = probe.amount as { currency: string; minor: string; scale: number };
+      return { tag: "Committed", value: issueReceipt(probe.holdId ?? "", "late", Amount.of(BigInt(a.minor), a.currency, a.scale)) };
+    },
+  };
+  const journal = new PostgresJournal(db, clock);
+  const worker = new DeferScheduler({ db, ledger: p.ledger as PostgresLedger, status, arms, clock, journal, workerId: "w" });
+  return {
+    worker,
+    journal,
+    statusAsked: () => asked,
+    /** The arms run on this runtime's handles. */
+    arm: (rt: Runtime<Rails>) => Object.assign(arms, p2pArms(rt)),
+  };
 }
 
 export function invocationSuite(name: string, make: MakeStorage): void {
@@ -275,9 +305,15 @@ export function invocationSuite(name: string, make: MakeStorage): void {
         const deferred = at === "after_the_defer" || at === "before_the_result_is_recorded";
         const { clock, a, b, alice, sw, args } = await setup(deferred ? "unknown" : "commit");
         sw.crashAfterSend = at === "after_the_request";
-        await expect(
-          runtime(a, clock, sw, { crashAt: at, owner: "a" }).invoke("p2p::p2p", args(3_000n), { invocationId: "inv-6" }),
-        ).rejects.toThrow(Crash);
+        // On a database, the defer goes to the real scheduler, whose arms are the generated ones.
+        const scheduler = at === "after_the_defer" && a.db !== undefined ? realScheduler(a, clock) : undefined;
+        const first = runtime(a, clock, sw, {
+          crashAt: at,
+          owner: "a",
+          ...(scheduler === undefined ? {} : { base: scheduler.worker }),
+        });
+        scheduler?.arm(first);
+        await expect(first.invoke("p2p::p2p", args(3_000n), { invocationId: "inv-6" })).rejects.toThrow(Crash);
         expect(sw.posts).toEqual(posts);
         // Within the lease, a retry waits; once it has lapsed, the retry interrupts.
         sw.crashAfterSend = false;
@@ -301,6 +337,24 @@ export function invocationSuite(name: string, make: MakeStorage): void {
         expect(later).toEqual(retry);
         expect(await a.ledger.escalations()).toHaveLength(escalations.length);
         expect(sw.posts).toEqual(posts);
+        if (scheduler !== undefined && retry.tag === "Interrupted") {
+          // The window (ADR-0040): the defer's arm finds its hold escalated. The row ends exactly
+          // once, without the arm, journaled against the retry's escalation; never retried.
+          clock.advance(30_000);
+          expect(await scheduler.worker.runDue()).toMatchObject({ refused: 1, done: 0, rescheduled: 0 });
+          for (let i = 0; i < 3; i += 1) {
+            clock.advance(60_000);
+            expect(await scheduler.worker.runDue()).toMatchObject({ refused: 0, done: 0, rescheduled: 0, lost: 0 });
+          }
+          const refused = (await scheduler.journal.entries()).filter((j) => j.kind === "defer_refused");
+          expect(refused).toHaveLength(1);
+          expect(refused[0]?.payload).toMatchObject({
+            reason: "hold_already_escalated",
+            holds: [{ holdId: retry.escalated[0]?.holdId, escalation: retry.escalated[0]?.escalation }],
+          });
+          expect(scheduler.statusAsked()).toBe(1);
+          expect(sw.posts).toEqual(posts);
+        }
         await balanced(a.ledger);
       });
     }
