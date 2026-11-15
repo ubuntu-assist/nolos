@@ -119,7 +119,7 @@ sensible diagnostics and a full module.
 - [x] **Idempotency (G5)**: N0401–N0403; retry/lookup protocols in codegen (ADR-0039): never
       resend, one lookup under the key after a transport failure, N0402 by provenance with
       rules (a)–(e), verifier rule 10
-- [ ] **Aggregator_Generic** (ADR-0045): a built-in adapter, `payout` (outbound) and `charge`
+- [x] **Aggregator_Generic** (ADR-0045): a built-in adapter, `payout` (outbound) and `charge`
       (internal), with N0917 rejecting `aborts_final = false` until `HttpRail` enforces it;
       tests against mocked HTTP and a crash-and-resume under `crash_after(n)`
 - [ ] Adapters: callbacks in the generated clients (G5, ADR-0037); adapter files named in
