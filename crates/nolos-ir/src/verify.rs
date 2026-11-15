@@ -489,7 +489,12 @@ impl V<'_> {
                     let durable = callee(inst)
                         .and_then(|n| self.m.signature(n))
                         .is_some_and(|(_, _, d)| d);
-                    if durable {
+                    // Rule 13: a test is the host, and invokes a durable function: no frame.
+                    if durable && self.f.kind == FnKind::Test {
+                        if inst.get("frame").is_some() {
+                            self.err(13, format!("a test's call in bb{b} names a frame"));
+                        }
+                    } else if durable {
                         let want = value_list(live.after[b][i].iter().copied());
                         if !matches!(inst.get("frame"), Some(Item::Id(_)))
                             || !self.same_list(inst, "live", &want)
@@ -570,6 +575,25 @@ impl V<'_> {
         }
     }
 
+    /// Rule 13 (ADR-0047): the test prelude's externs, `test::…`, are called only from a `test`
+    /// function, and a `test` function is never durable.
+    fn tests(&mut self, order: &[usize]) {
+        let test = self.f.kind == FnKind::Test;
+        if test && self.f.durable {
+            self.err(13, "a test function marked durable".to_owned());
+        }
+        for &b in order {
+            for inst in &self.f.blocks[b].insts {
+                if inst.op == Op::Call
+                    && !test
+                    && callee(inst).is_some_and(|c| c.starts_with("test::"))
+                {
+                    self.err(13, format!("a test-prelude call in bb{b} outside a test"));
+                }
+            }
+        }
+    }
+
     /// Rule 12: an audited function journals every audited operation next to it, and no entry
     /// contains a `Pin`.
     fn audit(&mut self, order: &[usize]) {
@@ -640,6 +664,7 @@ pub fn verify(m: &Module) -> Result<(), Vec<String>> {
             v.effects(&order);
             v.durability(&order);
             v.audit(&order);
+            v.tests(&order);
         }
         errors.append(&mut v.errors);
     }

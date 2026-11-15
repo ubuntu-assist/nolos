@@ -2451,6 +2451,105 @@ runs now.
   are deterministic in the simulator, but not yet byte-identical with the runtime's, which is
   differential testing's to check (prompt 37).
 
+## ADR-0047 — The fault vocabulary, a typed test prelude, and `nolos test`
+**Status:** Accepted
+**Context:** Prompt 35 asked for every fault of `08` §3 in `nolos-sim` and for `nolos test <file>
+--simulate <faults>`, with `@test` functions using `simulate()`, `run_until_idle()`,
+`balance()` and `assert` run on the simulator, and `examples/tests.nolos` passing. The test prelude
+had names but no types (the N0006 note, ADR-0027 (d)), `@test` bodies had no IR, callbacks are
+not built (they are in the later Adapters item), and the runtime did not open the exception
+ADR-0023 requires for a committed amount other than the hold's.
+
+**Decision:**
+1. **The roadmap item is split:** the soundness property suite (10k cases) is its own item.
+2. **A typed test prelude, with no new opcode.**
+   - `simulate(R, [Fault]) -> Sim`, `sim.balance(x) -> Amount<XAF, 0>`, `sim.run_until_idle()`,
+     `ledger.balanced() -> Bool`, `assert(Bool)`, the fixtures (`test_customer: Customer`,
+     `test_agent: Agent`, `test_merchant: Merchant`, `test_wallet: Wallet`), and `Fault`, a
+     prelude enum whose values are `08` §3's constructors.
+   - `@test` bodies go through the full checker: types, linearity, typestate and idempotency.
+   - In IR, a `@test` function is its own kind (`test`), never durable. The test prelude is
+     built-in externs (`test::simulate`, `test::balance`, `test::run_until_idle`,
+     `test::assert`, `test::balanced`, one `test::<fault>` per fault constructor with
+     arguments, and the fixtures); a fault without arguments and `ledger` are words. A call
+     from a test to a flow or durable fn is the host invoking it, with no frame.
+   - **Verifier rule 13:** a `test::` extern, and a durable call without a frame, appear only
+     in a `test` function.
+   - `nolos build` leaves `@test` functions out; `05` describes all of this.
+3. **N0006 is retired**, never to be reused: `09` and its doc say "retired (ADR-0047)", and its
+   tripwire and the `mir.rs` note filter are updated.
+4. **`late_success_after_abort(after = D)`:** the rail reports a failure, then commits after `D`.
+   With `aborts_final = true` (every loadable adapter, N0917), that breaks A1, and the simulator
+   reports it as the rail contradicting itself, not as a program bug. A test fails if the late
+   commit is not reported. The runtime's journal entry and escalation for it wait for the
+   callbacks item, which is where a late report can arrive.
+5. **`commit_amount(n)`:** the `Unknown` answer is marked as an amount mismatch
+   (`amountMismatch`, beside `notFound`), and the deposit check opens a
+   `commit_amount_mismatch` exception and journals it, in the TypeScript runtime and the
+   simulator alike (ADR-0023).
+6. **Callbacks, modelled without them** until the callbacks item revisits them:
+   `lost_callback` is an answer that says "pending" and no event after it, so only the program's
+   polling (`defer reconcile`) learns the outcome; `duplicate_callback` is the rail's event
+   delivered twice: a collection's deposit twice, recorded once (ADR-0025), and an outbound
+   hold's late answer twice, which runs no arm twice.
+7. **Faults compose by facet,** and two faults on one facet are an error:
+   - **answer:** `timeout`, `http_5xx_but_done`, `duplicate_rejected`, `commit_amount`;
+   - **fate:** `ok`, `fail`, `late_success`, `late_failure`, `stuck_pending`, `not_found`,
+     `late_success_after_abort`, `lost_callback`;
+   - **deposit:** `excess_deposit`, `deposit_mismatch`, `duplicate_callback`;
+   - **process:** `crash_after`, `host_retry`;
+   - **program:** `reuse_key`.
+8. **What the faults mean** where `08` §3 leaves it open: `timeout` loses the answer while the
+   rail has the request, whose fate facet decides it, and one lookup follows (ADR-0039);
+   `not_found(after = D)` is a request the rail never received, lookups saying "pending" before
+   `D` and "not found" after, with A4 evidence once final and the program reaching `Timeout`;
+   `reuse_key` is a second invocation with the same key (`Aborted(DuplicateKey)`);
+   `host_retry(n)` is n more invocations with the same id (the flow runs once);
+   `crash_after(n)` keeps ADR-0044's meaning, and the simulator restarts the process and the host
+   retries, so the test goes on.
+9. **Rail-side balances.** The scripted rails keep a balance per MSISDN: a `charge` or `debit`
+   takes from the payer when the rail executes it, a `payout` or `credit` pays the payee.
+   `balance` of a `Customer` reads its rail balance, of a `Wallet` its ledger balance, of an
+   `Agent` or `Merchant` its wallet. It returns `Amount<XAF, 0>`; multi-currency test balances
+   are a later roadmap item.
+10. **Fixtures:** `test_customer` is `+237670000100` with 100,000 XAF at every rail;
+    `test_agent` has its own MSISDN and a float wallet with 0 XAF; `test_merchant` its own
+    MSISDN, a shop wallet and a name; `test_wallet` holds 100,000 XAF.
+11. **`nolos test <file> --simulate F1,F2`** runs each `@test` once per listed fault, added to
+    every binding beside the test's own `simulate`. For a file without `@test` functions, it
+    runs each flow with fixture arguments chosen by parameter type (an amount defaults to 1,000
+    units of its currency).
+12. **Every scenario checks every invariant of ADR-0046;** a scenario with `crash_after` is
+    compared with the same one without it; each fault has a test showing its run differs from
+    `ok`. `nolos test` prints one line per test and fault, with any violation, and exits 1 on
+    any failure.
+
+**Guarantees affected:** none weakened. The test prelude is now type-checked, so the
+`nolos test --simulate` item's blocker (ADR-0027 (d), amended) is gone.
+
+**Consequences:** `01` §4 (the test prelude's types), `05` (§7, tests in IR, rule 13), `08` §3
+(facets and meanings), `09` (N0006 retired), `10`, `11`.
+
+**Implementation notes** (added with the implementation; the decisions above are unchanged):
+
+- **Crash equivalence under time-based faults.** The run a crash is compared with pauses, at the
+  same effect, for as long as the restart takes, instead of crashing, so `late_success(after =
+  D)` and the defers see the same clock in both runs; a pause right after a write-ahead loses
+  that request, which a crashed process never sent (ADR-0025 H1). Comparing with a run that
+  never paused would compare different times, not a crash.
+- **`run_until_idle` waits for the rails too:** it returns once no defer row is open and no rail
+  has an event still due (a late fate, or the late commit of `late_success_after_abort`).
+- **Tariffs have no IR until M5,** and `cash_out`'s fee is one. `nolos test` reads each tariff's
+  rows from the checked package and gives the simulator a function over them; the simulator's
+  own tests give it a fixed fee.
+- **Durations in test calls** (`late_success(after = 75s)`) are `const.dur` values, and
+  `simulate`'s rail binding a `const.item` of type `Rail`, so the calls verify under rule 2.
+- **Fixtures by type** cover records of the program and lists too (`[Employee]`: two elements,
+  each string distinct, so keys derived from them differ).
+- `examples/tests.nolos` passes, and fails its own `assert` under `crash_after(1)`, as it should: a
+  crash right after the write-ahead means the request is never sent, the customer is never
+  charged, and the hold is escalated.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

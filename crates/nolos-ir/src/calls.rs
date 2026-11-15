@@ -17,6 +17,26 @@ use crate::*;
 /// An instruction's named operands.
 type Named = Vec<(String, Item)>;
 
+/// The test prelude's members, called as `test::<name>(receiver, …)` (ADR-0047).
+const TEST_METHODS: &[&str] = &["balance", "run_until_idle", "balanced"];
+
+/// The test prelude's functions: `simulate`, `assert` and the fault constructors with an
+/// argument of `08` §3 (ADR-0047).
+const TEST_FUNCTIONS: &[&str] = &[
+    "simulate",
+    "assert",
+    "fail",
+    "late_success",
+    "late_failure",
+    "not_found",
+    "late_success_after_abort",
+    "crash_after",
+    "host_retry",
+    "excess_deposit",
+    "commit_amount",
+    "deposit_mismatch",
+];
+
 impl<'a> Lower<'_, 'a> {
     pub(crate) fn lit(&mut self, lit: &nolos_hir::ScalarLit, span: Span) -> R<Item> {
         let text = self.cx.p.text(lit.text).to_owned();
@@ -98,6 +118,29 @@ impl<'a> Lower<'_, 'a> {
                     text.push_str(t);
                 }
                 Ok(Item::Word(text))
+            }
+            // The test prelude's fixtures, `ledger` and faults are values (ADR-0047).
+            Operand::Item(Res::PreludeValue(v), tail)
+                if tail.is_empty() && v.availability() == nolos_hir::Availability::Test =>
+            {
+                use nolos_hir::PreludeValue as V;
+                let ty = match v {
+                    V::TestCustomer => "Customer",
+                    V::TestAgent => "Agent",
+                    V::TestMerchant => "Merchant",
+                    V::TestWallet => "Wallet",
+                    V::Ledger => "TestLedger",
+                    _ => "Fault",
+                };
+                let name = v.as_str();
+                let value = self.emit_value(
+                    name,
+                    Ty::name(ty),
+                    Op::ConstItem,
+                    vec![Item::Word(name.to_owned())],
+                    span,
+                )?;
+                Ok(Item::Val(value))
             }
             Operand::Item(res, tail) => Ok(Item::Word(word(self.cx.p, *res, tail))),
         }
@@ -289,6 +332,65 @@ impl<'a> Lower<'_, 'a> {
         self.put(dest, slot)
     }
 
+    /// A test-prelude call: `call @test::<name>(…)`, an extern only a `test` function may call
+    /// (ADR-0047 decision 2, verifier rule 13). Named arguments follow the positional ones.
+    fn test_call(
+        &mut self,
+        name: &str,
+        mut items: Vec<Item>,
+        named: Vec<(String, Item)>,
+        dest: &Place,
+        span: Span,
+    ) -> R<()> {
+        items.extend(named.into_iter().map(|(_, i)| i));
+        // `simulate`'s rail binding, and a duration literal, are values too.
+        for (i, item) in items.iter_mut().enumerate() {
+            if let Item::Word(w) = item {
+                let duration = w.starts_with(|c: char| c.is_ascii_digit());
+                let value = if duration {
+                    self.emit_value(
+                        "lit",
+                        Ty::name("Duration"),
+                        Op::ConstDur,
+                        vec![Item::Word(w.clone())],
+                        span,
+                    )?
+                } else if name == "simulate" && i == 0 {
+                    self.emit_value(
+                        "rail",
+                        Ty::name("Rail"),
+                        Op::ConstItem,
+                        vec![Item::Word(w.clone())],
+                        span,
+                    )?
+                } else {
+                    continue;
+                };
+                *item = Item::Val(value);
+            }
+        }
+        let mut params = Vec::new();
+        for item in &items {
+            if let Item::Val(v) = item {
+                params.push(self.value_ty(*v)?);
+            }
+        }
+        let ret = self.local_ty(dest.local)?;
+        // One extern per signature: `balance` of a `Customer` and of a `Wallet` are
+        // `test::balance` and `test::balance_2` (rule 2 checks a call against one signature).
+        let mut full = format!("test::{name}");
+        let mut n = 1;
+        while let Some(e) = self.cx.module.externs.iter().find(|e| e.name == full) {
+            if e.params == params && e.ret == ret {
+                break;
+            }
+            n += 1;
+            full = format!("test::{name}_{n}");
+        }
+        self.cx.declare_test_extern(&full, params, ret);
+        self.call_def(full, items, dest, span)
+    }
+
     pub(crate) fn method_op(name: &str) -> Option<Op> {
         Some(match name {
             "reserve" => Op::LedgerReserve,
@@ -347,6 +449,9 @@ impl<'a> Lower<'_, 'a> {
                 items.extend(named.into_iter().map(|(_, i)| i));
                 self.rail_call(name, items, dest, span)
             }
+            Callee::Method(m) if TEST_METHODS.contains(&m.as_str()) => {
+                self.test_call(m, items, named, dest, span)
+            }
             Callee::Method(m) => {
                 let op = Self::method_op(m).ok_or_else(|| format!("no IR for method `{m}`"))?;
                 self.op(op, items, named, dest, span)
@@ -358,6 +463,9 @@ impl<'a> Lower<'_, 'a> {
                     _ => return Err(format!("no IR for `{ty}::{f}`")),
                 };
                 self.op(op, items, named, dest, span)
+            }
+            Callee::Prelude(f) if TEST_FUNCTIONS.contains(&f.as_str()) => {
+                self.test_call(f, items, named, dest, span)
             }
             Callee::Prelude(f) => {
                 let op = match f.as_str() {

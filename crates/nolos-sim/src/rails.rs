@@ -1,18 +1,20 @@
-//! Scripted rails (ADR-0046 decision 5). A rail decides what happens to each request (a
-//! [`Fate`]), renders its answer through the adapter's `response` paths and `map_state`, and the
-//! simulator reads that answer back with the rules of the runtime's `HttpRail`: an exact amount,
-//! the key echo, a missing field or an unmapped state as `Unknown`, and one lookup after an
-//! answer that may never have been read. Transport faults are prompt 35's.
+//! Scripted rails (ADR-0046 decision 5, ADR-0047). A rail decides what happens to each request
+//! from the faults of its binding (or the per-request script of the simulator's own tests),
+//! renders its answer through the adapter's `response` paths and `map_state`, and the simulator
+//! reads it back with `HttpRail`'s rules: an exact amount, the key echo, a missing field or an
+//! unmapped state as `Unknown`, and one lookup after an answer that may never have been read.
+//! The rail also keeps a balance per MSISDN, so a test can see what a customer was charged.
 
 use std::collections::BTreeMap;
 
 use nolos_rails::{parse_major, Adapter, Custody, OpDef, Variant};
 
+use crate::faults::{Answer, Deposit, FateFault, FaultSet};
 use crate::ledger::Ledger;
 use crate::value::{Amount, HoldRef, Value};
 use crate::SimError;
 
-/// What the rail does with one request.
+/// What the rail does with one request, in the simulator's own tests (ADR-0046).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fate {
     /// Executes it and answers `Committed`.
@@ -21,7 +23,7 @@ pub enum Fate {
     Abort(String),
     /// Never receives it: the answer is lost, and a lookup finds nothing.
     Lose,
-    /// Answers "not yet" (a state mapped to `Unknown`); a later lookup gives this fate.
+    /// Answers "not yet"; a later lookup gives this fate.
     Later(Box<Fate>),
 }
 
@@ -36,6 +38,17 @@ pub enum Final {
     Pending(Box<Final>),
 }
 
+/// When a pending request is decided.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Due {
+    /// When anyone next asks.
+    NextLookup,
+    /// At this time.
+    At(i128),
+    /// Never: `stuck_pending`.
+    Never,
+}
+
 /// A request the rail has.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
@@ -45,6 +58,16 @@ pub struct Request {
     pub hold: String,
     /// What it decided.
     pub fate: Final,
+    due: Due,
+    /// `late_success_after_abort`: when the rail commits what it reported aborted.
+    flip_at: Option<i128>,
+    /// The rail contradicted its own final abort (A1 broken): the rail's fault, not the program's.
+    pub flipped: bool,
+    party: Option<String>,
+    internal: bool,
+    currency: String,
+    scale: u8,
+    deposit: Option<Deposit>,
 }
 
 /// A JSON answer, as a tree; the simulator never needs its text.
@@ -88,21 +111,42 @@ fn text(j: Option<&J>) -> Option<&str> {
     }
 }
 
-/// The scripted rails of one simulation: what each binding has received.
+/// What an answer was, beside its outcome: for A4 and for ADR-0047 decision 5.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Marks {
+    /// The lookup found nothing under the key.
+    pub not_found: bool,
+    /// The rail committed an amount other than the hold's.
+    pub amount_mismatch: bool,
+}
+
+/// The scripted rails of one simulation.
 #[derive(Clone, Debug, Default)]
 pub struct Rails {
     adapters: BTreeMap<String, &'static Adapter>,
-    /// The fate of the n-th request (1-based) across bindings; `Commit` when unscripted.
+    /// The fate of the n-th request (1-based), for the simulator's own tests.
     pub script: BTreeMap<usize, Fate>,
+    /// The faults of each binding (ADR-0047).
+    pub faults: BTreeMap<String, FaultSet>,
     /// Every request sent, in order: `(binding, key)`.
     pub posts: Vec<(String, String)>,
     /// Every lookup asked, in order.
     pub lookups: Vec<(String, String)>,
     /// What each binding has under each key.
     pub requests: BTreeMap<(String, String), Request>,
-    /// Sabotage: an `Aborted` answer is read as `Committed` (a broken reader, for the
-    /// agreement check's own test).
+    /// Requests lost before the rail (`not_found(after = D)`): "pending" until this time.
+    lost: BTreeMap<(String, String), i128>,
+    /// Balances at the rails, per MSISDN, in XAF minor units (ADR-0047 decision 9).
+    pub balances: BTreeMap<String, i128>,
+    /// Each time a rail contradicted a final answer it gave (A1 broken): a rail's fault.
+    pub broken_a1: Vec<String>,
+    /// Sabotage: an `Aborted` answer is read as `Committed`.
     pub misread_aborts: bool,
+    /// The next request is lost on the way, whatever the faults say (the pause of
+    /// `run::Faults::pause`).
+    pub lose_next: bool,
+    /// Every deposit event the rails delivered, duplicates included.
+    pub deliveries: usize,
 }
 
 impl Rails {
@@ -121,15 +165,13 @@ impl Rails {
         })
     }
 
-    fn op(&self, binding: &str, op: &str) -> Result<(&'static Adapter, &'static OpDef), SimError> {
+    fn op(&self, binding: &str, op: &str) -> Result<&'static OpDef, SimError> {
         let a = *self
             .adapters
             .get(binding)
             .ok_or_else(|| SimError::Ir(format!("no rail binding `{binding}`")))?;
-        let o = a
-            .op(op)
-            .ok_or_else(|| SimError::Ir(format!("`{binding}` has no operation `{op}`")))?;
-        Ok((a, o))
+        a.op(op)
+            .ok_or_else(|| SimError::Ir(format!("`{binding}` has no operation `{op}`")))
     }
 
     /// The adapter's `not_found_final_after`, in milliseconds.
@@ -156,23 +198,21 @@ impl Rails {
     }
 
     /// The answer a rail gives about `r` under `key`, rendered through the adapter's paths.
-    fn render(o: &OpDef, key: &str, r: &Request, amount: &Amount, scale: u8) -> J {
+    fn render(o: &OpDef, key: &str, r: &Request, hold_minor: i128) -> J {
         let mut j = J::Obj(Vec::new());
         let resp = &o.response;
-        let reference = format!("ref-{key}");
-        put(&mut j, &resp.reference, J::Str(reference));
+        put(&mut j, &resp.reference, J::Str(format!("ref-{key}")));
         if let Some(k) = &resp.key {
             put(&mut j, k, J::Str(key.to_owned()));
         }
         let (variant, reason, minor) = match &r.fate {
             Final::Committed(m) => (Variant::Committed, None, *m),
-            Final::Aborted(why) => (Variant::Aborted, Some(why.clone()), amount.minor),
-            Final::Pending(_) => (Variant::Unknown, None, amount.minor),
+            Final::Aborted(why) => (Variant::Aborted, Some(why.clone()), hold_minor),
+            Final::Pending(_) => (Variant::Unknown, None, hold_minor),
         };
         put(&mut j, &resp.status, J::Str(Self::state_for(o, variant)));
         if let Some(p) = &resp.amount {
-            let minor = minor * 10i128.pow(u32::from(scale.saturating_sub(amount.scale)));
-            if let Some(t) = nolos_rails::format_major(minor, scale) {
+            if let Some(t) = nolos_rails::format_major(minor, r.scale) {
                 put(&mut j, p, J::Str(t));
             }
         }
@@ -191,7 +231,7 @@ impl Rails {
         key: &str,
         answer: &J,
         scale: u8,
-    ) -> Value {
+    ) -> (Value, Marks) {
         let resp = &o.response;
         let unknown = |reference: Option<String>| {
             Value::Enum(
@@ -206,14 +246,15 @@ impl Rails {
                 }],
             )
         };
+        let plain = Marks::default();
         if let Some(k) = &resp.key {
             if text(at(answer, k)) != Some(key) {
-                return unknown(None);
+                return (unknown(None), plain);
             }
         }
         let reference = text(at(answer, &resp.reference)).map(str::to_owned);
         let Some(state) = text(at(answer, &resp.status)) else {
-            return unknown(reference);
+            return (unknown(reference), plain);
         };
         let variant = o
             .map_state
@@ -231,45 +272,184 @@ impl Rails {
             )
         };
         match variant {
-            None | Some(Variant::Unknown) => unknown(reference),
+            None | Some(Variant::Unknown) => (unknown(reference), plain),
             Some(Variant::Aborted) => {
                 if self.misread_aborts {
-                    return committed(reference.unwrap_or_default());
+                    return (committed(reference.unwrap_or_default()), plain);
                 }
                 let reason = match &resp.reason {
                     Some(p) => match text(at(answer, p)) {
                         Some(r) => r.to_owned(),
-                        None => return unknown(reference),
+                        None => return (unknown(reference), plain),
                     },
                     None => state.to_owned(),
                 };
-                Value::Enum(
-                    "Aborted".into(),
-                    vec![Value::Abort {
-                        hold: hold.id.clone(),
-                        reason,
-                    }],
-                )
+                let abort = Value::Abort {
+                    hold: hold.id.clone(),
+                    reason,
+                };
+                (Value::Enum("Aborted".into(), vec![abort]), plain)
             }
             Some(Variant::Committed) => {
                 let Some(reference) = reference else {
-                    return unknown(None);
+                    return (unknown(None), plain);
                 };
                 if let Some(p) = &resp.amount {
                     let want = hold.amount.minor
                         * 10i128.pow(u32::from(scale.saturating_sub(hold.amount.scale)));
                     match text(at(answer, p)).and_then(|t| parse_major(t, scale)) {
                         Some(m) if m == want => {}
-                        _ => return unknown(Some(reference)),
+                        Some(_) => {
+                            let marks = Marks {
+                                amount_mismatch: true,
+                                ..plain
+                            };
+                            return (unknown(Some(reference)), marks);
+                        }
+                        None => return (unknown(Some(reference)), plain),
                     }
                 }
-                committed(reference)
+                (committed(reference), plain)
             }
         }
     }
 
+    /// What the rail does with the n-th request on `binding`: its faults, or the script.
+    fn plan(&mut self, binding: &str, n: usize) -> FaultSet {
+        if std::mem::take(&mut self.lose_next) {
+            let mut f = self.faults.get(binding).cloned().unwrap_or_default();
+            f.answer = None;
+            f.fate = Some(FateFault::NotFound(0));
+            return f;
+        }
+        if let Some(f) = self.faults.get(binding) {
+            return f.clone();
+        }
+        let fate = match self.script.get(&n) {
+            None | Some(Fate::Commit) => FateFault::Ok,
+            Some(Fate::Abort(why)) => FateFault::Fail(why.clone()),
+            Some(Fate::Lose) => FateFault::NotFound(0),
+            Some(Fate::Later(then)) => match &**then {
+                Fate::Abort(why) => return late_abort(why),
+                Fate::Lose => FateFault::NotFound(0),
+                _ => FateFault::LostCallback,
+            },
+        };
+        FaultSet {
+            fate: Some(fate),
+            ..FaultSet::default()
+        }
+    }
+
+    /// A request is executed: a commit moves the money at the rail, and a collection's deposit
+    /// arrives in our account (ADR-0025 H4), as the deposit facet says.
+    fn execute(&mut self, ledger: &mut Ledger, binding: &str, key: &str) -> Result<(), SimError> {
+        let Some(r) = self
+            .requests
+            .get(&(binding.to_owned(), key.to_owned()))
+            .cloned()
+        else {
+            return Ok(());
+        };
+        let Final::Committed(m) = r.fate else {
+            return Ok(());
+        };
+        if let Some(p) = &r.party {
+            let b = self.balances.entry(p.clone()).or_insert(0);
+            if r.internal {
+                *b -= m;
+            } else {
+                *b += m;
+            }
+        }
+        if r.internal {
+            let deposited = match &r.deposit {
+                Some(Deposit::Excess(n)) => m + n.minor,
+                Some(Deposit::Mismatch(n)) => n.minor,
+                _ => m,
+            };
+            if deposited > 0 {
+                let a = Amount::of(deposited, &r.currency, r.scale)?;
+                let reference = format!("ref-{key}");
+                ledger.record_deposit(binding, &reference, &a)?;
+                self.deliveries += 1;
+                if r.deposit == Some(Deposit::DuplicateCallback) {
+                    // The rail's event, delivered again: recorded once (ADR-0025).
+                    ledger.record_deposit(binding, &reference, &a)?;
+                    self.deliveries += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// When the rails next decide something by themselves: a late fate, or a rail committing
+    /// what it reported aborted.
+    pub fn next_event(&self) -> Option<i128> {
+        self.requests
+            .values()
+            .filter_map(|r| match (&r.fate, &r.due, r.flip_at) {
+                (Final::Pending(_), Due::At(t), _) => Some(*t),
+                (Final::Aborted(_), _, Some(t)) => Some(t),
+                _ => None,
+            })
+            .min()
+    }
+
+    /// Decides what is due by `now`: late fates, and a rail breaking A1.
+    pub fn advance(&mut self, ledger: &mut Ledger, now: i128) -> Result<(), SimError> {
+        let keys: Vec<(String, String)> = self.requests.keys().cloned().collect();
+        for k in keys {
+            self.decide(ledger, &k, now, false)?;
+        }
+        Ok(())
+    }
+
+    fn decide(
+        &mut self,
+        ledger: &mut Ledger,
+        k: &(String, String),
+        now: i128,
+        asked: bool,
+    ) -> Result<(), SimError> {
+        let Some(r) = self.requests.get_mut(k) else {
+            return Ok(());
+        };
+        let mut executed = false;
+        if let Final::Pending(then) = &r.fate {
+            let due = match r.due {
+                Due::NextLookup => asked,
+                Due::At(t) => now >= t,
+                Due::Never => false,
+            };
+            if due {
+                r.fate = (**then).clone();
+                executed = matches!(r.fate, Final::Committed(_));
+            }
+        }
+        if let (Some(t), Final::Aborted(_)) = (r.flip_at, &r.fate) {
+            if now >= t {
+                // `late_success_after_abort`: the rail commits what it reported as a final abort.
+                let m = ledger.holds.get(&r.hold).map_or(0, |h| h.amount.minor);
+                r.fate = Final::Committed(m);
+                r.flip_at = None;
+                r.flipped = true;
+                self.broken_a1.push(format!(
+                    "`{}` reported key `{}` aborted, then committed it",
+                    k.0, k.1
+                ));
+                executed = true;
+            }
+        }
+        if executed {
+            self.execute(ledger, &k.0, &k.1)?;
+        }
+        Ok(())
+    }
+
     /// Sends a request, once (ADR-0039): the rail decides its fate, and its answer is read back.
-    /// A lost answer is followed by exactly one lookup. A collection's commit records its deposit.
+    /// A lost answer is followed by exactly one lookup; a 409 by none.
+    #[allow(clippy::too_many_arguments)]
     pub fn request(
         &mut self,
         ledger: &mut Ledger,
@@ -277,88 +457,137 @@ impl Rails {
         op: &str,
         hold: &HoldRef,
         key: &str,
-    ) -> Result<(Value, bool), SimError> {
-        let (_, o) = self.op(binding, op)?;
+        party: Option<&str>,
+        now: i128,
+    ) -> Result<(Value, Marks), SimError> {
+        let o = self.op(binding, op)?;
         self.posts.push((binding.to_owned(), key.to_owned()));
-        let fate = self
-            .script
-            .get(&self.posts.len())
-            .cloned()
-            .unwrap_or(Fate::Commit);
+        // The script counts requests across bindings, from 1.
+        let plan = self.plan(binding, self.posts.len());
         let scale = ledger.scale(&hold.amount.currency)?;
+        let unit = 10i128.pow(u32::from(scale.saturating_sub(hold.amount.scale)));
         let k = (binding.to_owned(), key.to_owned());
-        let decided = |f: &Fate| match f {
-            Fate::Abort(why) => Final::Aborted(why.clone()),
-            _ => Final::Committed(hold.amount.minor),
+        let mut committed = hold.amount.minor * unit;
+        if let Some(Answer::CommitAmount(a)) = &plan.answer {
+            committed = a.minor;
+        }
+        let (fate, due, flip_at) = match plan.fate.clone().unwrap_or(FateFault::Ok) {
+            FateFault::Ok => (Final::Committed(committed), Due::Never, None),
+            FateFault::Fail(why) => (Final::Aborted(why), Due::Never, None),
+            FateFault::LateSuccess(d) => (
+                Final::Pending(Box::new(Final::Committed(committed))),
+                Due::At(now + d),
+                None,
+            ),
+            // A scripted late abort (`Fate::Later(Abort)`) is decided at the next lookup.
+            FateFault::LateFailure(d) if d < 0 => (
+                Final::Pending(Box::new(Final::Aborted("declined".into()))),
+                Due::NextLookup,
+                None,
+            ),
+            FateFault::LateFailure(d) => (
+                Final::Pending(Box::new(Final::Aborted("failed".into()))),
+                Due::At(now + d),
+                None,
+            ),
+            FateFault::StuckPending => (
+                Final::Pending(Box::new(Final::Committed(committed))),
+                Due::Never,
+                None,
+            ),
+            FateFault::LostCallback => (
+                Final::Pending(Box::new(Final::Committed(committed))),
+                Due::NextLookup,
+                None,
+            ),
+            FateFault::LateSuccessAfterAbort(d) => {
+                (Final::Aborted("failed".into()), Due::Never, Some(now + d))
+            }
+            FateFault::NotFound(d) => {
+                // Lost before the rail: the client times out and asks once.
+                self.lost.insert(k, now + d);
+                return self.lookup(ledger, binding, hold, key, op, now);
+            }
         };
-        let fin = match &fate {
-            Fate::Lose => None,
-            Fate::Later(then) if matches!(**then, Fate::Lose) => None,
-            Fate::Later(then) => Some(Final::Pending(Box::new(decided(then)))),
-            f => Some(decided(f)),
-        };
-        let Some(fin) = fin else {
-            // Lost on the way: the client asks `lookup` once, which finds nothing.
-            return self.lookup(binding, hold, key, op);
-        };
-        // The rail has the key: a commit deposits a collection's money now.
-        if o.custody == Custody::Internal {
-            let m = match &fin {
-                Final::Committed(m) => *m,
-                Final::Pending(inner) => match **inner {
-                    Final::Committed(m) => m,
-                    _ => 0,
-                },
-                Final::Aborted(_) => 0,
-            };
-            if m > 0 {
-                let a = Amount::of(m, &hold.amount.currency, hold.amount.scale)?;
-                ledger.record_deposit(binding, &format!("ref-{key}"), &a)?;
+        self.requests.insert(
+            k.clone(),
+            Request {
+                op: op.to_owned(),
+                hold: hold.id.clone(),
+                fate,
+                due,
+                flip_at,
+                flipped: false,
+                party: party.map(str::to_owned),
+                internal: o.custody == Custody::Internal,
+                currency: hold.amount.currency.clone(),
+                scale,
+                deposit: plan.deposit.clone(),
+            },
+        );
+        self.execute(ledger, binding, key)?;
+        match plan.answer {
+            Some(Answer::Timeout | Answer::Http5xxButDone) => {
+                self.lookup(ledger, binding, hold, key, op, now)
+            }
+            Some(Answer::DuplicateRejected) => {
+                let probe = Value::HoldProbe {
+                    hold: hold.id.clone(),
+                    binding: binding.to_owned(),
+                    key: key.to_owned(),
+                    op: o.name.clone(),
+                    amount: hold.amount.clone(),
+                    reference: None,
+                };
+                Ok((Value::Enum("Unknown".into(), vec![probe]), Marks::default()))
+            }
+            _ => {
+                let r = self
+                    .requests
+                    .get(&k)
+                    .cloned()
+                    .ok_or_else(|| SimError::Runtime("a request vanished".into()))?;
+                let answer = Self::render(o, key, &r, hold.amount.minor * unit);
+                Ok(self.read(o, hold, binding, key, &answer, scale))
             }
         }
-        let r = Request {
-            op: op.to_owned(),
-            hold: hold.id.clone(),
-            fate: fin,
-        };
-        let answer = Self::render(o, key, &r, &hold.amount, scale);
-        self.requests.insert(k, r);
-        Ok((self.read(o, hold, binding, key, &answer, scale), false))
     }
 
-    /// The adapter's `lookup` under `key`: the request's fate, or "not found" (`Unknown`, and
-    /// `true` as the second value, for the A4 evidence).
+    /// The adapter's `lookup` under `key`: the request's fate, "pending", or "not found".
     pub fn lookup(
         &mut self,
+        ledger: &mut Ledger,
         binding: &str,
         hold: &HoldRef,
         key: &str,
         op: &str,
-    ) -> Result<(Value, bool), SimError> {
-        let (_, o) = self.op(binding, op)?;
+        now: i128,
+    ) -> Result<(Value, Marks), SimError> {
+        let o = self.op(binding, op)?;
         self.lookups.push((binding.to_owned(), key.to_owned()));
         let k = (binding.to_owned(), key.to_owned());
-        let scale = nolos_currency::CurrencyTable::iso()
-            .scale(&hold.amount.currency)
-            .unwrap_or(hold.amount.scale);
-        let Some(r) = self.requests.get_mut(&k) else {
-            let probe = Value::HoldProbe {
-                hold: hold.id.clone(),
-                binding: binding.to_owned(),
-                key: key.to_owned(),
-                op: o.name.clone(),
-                amount: hold.amount.clone(),
-                reference: None,
-            };
-            return Ok((Value::Enum("Unknown".into(), vec![probe]), true));
+        let scale = ledger.scale(&hold.amount.currency)?;
+        let unit = 10i128.pow(u32::from(scale.saturating_sub(hold.amount.scale)));
+        self.decide(ledger, &k, now, true)?;
+        let probe = Value::HoldProbe {
+            hold: hold.id.clone(),
+            binding: binding.to_owned(),
+            key: key.to_owned(),
+            op: o.name.clone(),
+            amount: hold.amount.clone(),
+            reference: None,
         };
-        // A pending request is decided by the time anyone asks again.
-        if let Final::Pending(inner) = &r.fate {
-            r.fate = (**inner).clone();
-        }
-        let r = r.clone();
-        let answer = Self::render(o, key, &r, &hold.amount, scale);
-        Ok((self.read(o, hold, binding, key, &answer, scale), false))
+        let Some(r) = self.requests.get(&k).cloned() else {
+            // Lost before the rail: "pending" while it may still be in flight, then "not found".
+            let pending = self.lost.get(&k).is_some_and(|until| now < *until);
+            let marks = Marks {
+                not_found: !pending,
+                ..Marks::default()
+            };
+            return Ok((Value::Enum("Unknown".into(), vec![probe]), marks));
+        };
+        let answer = Self::render(o, key, &r, hold.amount.minor * unit);
+        Ok(self.read(o, hold, binding, key, &answer, scale))
     }
 
     /// How many times `(binding, key)` was sent.
@@ -367,5 +596,13 @@ impl Rails {
             .iter()
             .filter(|(b, k)| b == binding && k == key)
             .count()
+    }
+}
+
+/// A scripted late abort: "not yet", then aborted at the next lookup (a negative delay).
+fn late_abort(_why: &str) -> FaultSet {
+    FaultSet {
+        fate: Some(FateFault::LateFailure(-1)),
+        ..FaultSet::default()
     }
 }

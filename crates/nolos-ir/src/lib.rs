@@ -118,6 +118,9 @@ pub enum FnKind {
     Arm,
     /// A lambda; its captures come first in its parameters.
     Closure,
+    /// A `@test` function: never durable, run on the simulator, left out of `nolos build`
+    /// (ADR-0047 decision 2).
+    Test,
 }
 
 impl FnKind {
@@ -128,6 +131,7 @@ impl FnKind {
             FnKind::Fn => "fn",
             FnKind::Arm => "arm",
             FnKind::Closure => "closure",
+            FnKind::Test => "test",
         }
     }
 }

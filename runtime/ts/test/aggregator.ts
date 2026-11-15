@@ -197,6 +197,24 @@ export function aggregatorSuite(name: string, make: MakeStorage): void {
   }
 
   describe(name, () => {
+    it("reads a commit for another amount as Unknown, with one commit_amount_mismatch exception (ADR-0047)", async () => {
+      const clock = new ManualClock(1_000);
+      const { a } = await make(clock);
+      const fake = new FakeAggregator(a.ledger);
+      fake.onPost = (r) => ({ status: 200, body: { id: r.id, status: "COMPLETED", providerReference: `pr-${r.id}`, amount: "2999", currency: r.currency } });
+      fake.onLookup = (key) => ({ status: 200, body: { id: key, status: "COMPLETED", providerReference: `pr-${key}`, amount: "2999", currency: "XAF" } });
+      const w: WalletRef = await a.ledger.openWallet("w", [xaf(10_000n)]);
+      const sent: string[] = [];
+      const result = await proc(a, clock, fake, sent, "a").invoke(flows.send.flow, [w, msisdn("+237670000020"), xaf(3_000n), idemKey("k-amt")], { invocationId: "amt" });
+      expect(result).toEqual({ tag: "Done", value: { tag: "Ok", value: undefined } });
+      const exceptions = (await a.ledger.escalations()).filter((e) => e.kind === "exception");
+      expect(exceptions.map((e) => (e.context as { cause: string }).cause)).toEqual(["commit_amount_mismatch"]);
+      expect((await a.kinds()).filter((k) => k === "commit_amount_mismatch")).toHaveLength(1);
+      expect(fake.posts).toEqual(["k-agg".replace("agg", "amt")]);
+      fake.onePostPerKey();
+      await balanced(a.ledger);
+    });
+
     for (const which of ["send", "collect"] as const) {
       describe(which, () => {
         it("runs once without a crash, one POST per key", async () => {

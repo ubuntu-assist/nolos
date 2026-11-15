@@ -329,6 +329,9 @@ impl<'p> Checker<'p> {
             }
             _ => {}
         }
+        if let Some(ty) = self.test_member(bx, id, &t, &name, args, span) {
+            return ty;
+        }
         if let Some((block, mut env)) = self.receiver_block(&t) {
             if let Some(m) = block.methods.get(&name) {
                 if m.receiver != SigReceiver::Static {

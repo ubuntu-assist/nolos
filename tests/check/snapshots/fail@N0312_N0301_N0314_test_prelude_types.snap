@@ -1,0 +1,64 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0312]: mismatched types: expected `a rail binding`, found `Wallet`
+  --> fail/N0312_N0301_N0314_test_prelude_types.nolos:9:20
+  |
+9 |   let a = simulate(test_wallet, [timeout])
+  |                    ^^^^^^^^^^^ this has the wrong type
+  |
+  = help: this needs a value of type `a rail binding`
+
+
+error[N0312]: mismatched types: expected `Fault`, found `Amount<XAF, 0>`
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:10:29
+   |
+10 |   let b = simulate(Switch, [5000 XAF])
+   |                             ^^^^^^^^ this has the wrong type
+   |
+   = help: this needs a value of type `Fault`
+
+
+error[N0312]: mismatched types: expected `Duration`, found `Int`
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:11:50
+   |
+11 |   let c = simulate(Switch, [late_success(after = 3)])
+   |                                                  ^ this has the wrong type
+   |
+   = help: this needs a value of type `Duration`
+
+
+error[N0312]: mismatched types: expected `Fault`, found `crash_after without its argument`
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:12:29
+   |
+12 |   let d = simulate(Switch, [crash_after])
+   |                             ^^^^^^^^^^^ this has the wrong type
+   |
+   = help: this needs a value of type `Fault`
+
+
+error[N0312]: mismatched types: expected `Customer, Agent, Merchant or Wallet`, found `Amount<XAF, 0>`
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:13:21
+   |
+13 |   let e = b.balance(5000 XAF)
+   |                     ^^^^^^^^ this has the wrong type
+   |
+   = help: this needs a value of type `Customer, Agent, Merchant or Wallet`
+
+
+error[N0301]: currency mismatch: USD vs XAF
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:14:27
+   |
+14 |   let f: Amount<USD, 2> = b.balance(test_customer)
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^ different currency here
+   |
+   = help: expected `Amount<USD, 2>`, found `Amount<XAF, 0>`; amounts of different currencies never mix: convert with `convert(m, quote, round = …)`
+
+
+error[N0314]: too many arguments to `balanced`
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:15:26
+   |
+15 |   assert(ledger.balanced(1))
+   |                          ^ unexpected argument
+   |
+   = help: `balanced` takes ()

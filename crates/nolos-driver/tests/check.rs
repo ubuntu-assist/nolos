@@ -319,37 +319,25 @@ fn phase_of(code: &str) -> &'static str {
     }
 }
 
-/// ADR-0027 settled point (d), as amended on 2026-11-09: while the test prelude is unchecked
-/// (N0006), the `nolos test --simulate` item may not be ticked. Other M4 items may be.
+/// ADR-0027 settled point (d), as amended, and ADR-0047 decision 3: the test prelude is
+/// type-checked, and N0006 is retired. No program, the examples' `@test` functions included,
+/// ever gets it again, and the code is never reused.
 #[test]
-fn test_prelude_is_checked_before_the_simulator_item() {
+fn test_prelude_is_checked_and_n0006_is_retired() {
     let base = root().join("examples");
     let run = run(&base, &base, &["offline.nolos"]);
-    let unchecked = run
-        .diagnostics
-        .iter()
-        .any(|d| d.code.to_string() == "N0006");
-    let roadmap = fs::read_to_string(root().join("docs/11-roadmap.md")).unwrap();
-    // The item itself, a checkbox line, not a line that only mentions it.
-    let item = roadmap
+    assert!(
+        !run.diagnostics
+            .iter()
+            .any(|d| d.code.to_string() == "N0006"),
+        "N0006 is retired (ADR-0047): the test prelude is type-checked"
+    );
+    let registry = fs::read_to_string(root().join("docs/09-diagnostics.md")).unwrap();
+    let row = registry
         .lines()
-        .map(str::trim_start)
-        .find(|l| {
-            (l.starts_with("- [ ]") || l.starts_with("- [x]"))
-                && l.contains("`nolos test --simulate`")
-        })
-        .expect("the roadmap has the `nolos test --simulate` item");
-    let simulator_ticked = item.starts_with("- [x]");
-    assert!(
-        !(simulator_ticked && unchecked),
-        "the `nolos test --simulate` item is ticked, but the test prelude is still not \
-         type-checked (N0006): give `simulate`, `ledger` and the fixtures their types, then \
-         remove N0006 (ADR-0027 (d), amended)"
-    );
-    assert!(
-        simulator_ticked || unchecked,
-        "N0006 is missing for tests.nolos"
-    );
+        .find(|l| l.starts_with("| N0006 |"))
+        .expect("09 keeps N0006's row, so the code is never reused");
+    assert!(row.contains("retired (ADR-0047)"), "{row}");
 }
 
 /// ADR-0026 decision 9 and settled point (g): the pending negative tests become real as soon

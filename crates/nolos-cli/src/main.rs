@@ -16,13 +16,15 @@ use nolos_currency::CurrencyTable;
 use nolos_driver::{discover, signature_file_error, Config, Ice, PackageFiles, SourceModule};
 use nolos_span::SourceMap;
 
+mod test;
+
 mod explanations {
     include!(concat!(env!("OUT_DIR"), "/explanations.rs"));
 }
 
-const EXIT_OK: u8 = 0;
-const EXIT_ERRORS: u8 = 1;
-const EXIT_ICE: u8 = 2;
+pub(crate) const EXIT_OK: u8 = 0;
+pub(crate) const EXIT_ERRORS: u8 = 1;
+pub(crate) const EXIT_ICE: u8 = 2;
 
 /// Nolos — the programming language where a lost transaction won't compile.
 #[derive(Parser)]
@@ -108,7 +110,7 @@ fn main() -> ExitCode {
     let code = match cli.command {
         Command::Check { paths } => check(&paths),
         Command::Build { paths, target, out } => build(&paths, target, &out),
-        Command::Test { .. } => not_implemented("test"),
+        Command::Test { paths, simulate } => test::test(&paths, simulate.as_deref()),
         Command::Fmt { .. } => not_implemented("fmt"),
         Command::Explain { code } => explain(&code),
         Command::Ir { file } => ir(&file),
@@ -545,7 +547,7 @@ fn check_package(
 
 /// Expands directories into the `.nolos` files they contain (recursively, sorted). Plain paths
 /// are kept as given, so a missing file is reported when it is read.
-fn collect_sources(paths: &[PathBuf]) -> Vec<PathBuf> {
+pub(crate) fn collect_sources(paths: &[PathBuf]) -> Vec<PathBuf> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         let Ok(entries) = fs::read_dir(dir) else {
             out.push(dir.to_path_buf());

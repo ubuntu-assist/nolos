@@ -1,0 +1,9 @@
+; expect: rule 13
+module t
+extern @test::assert(Bool) -> ()
+
+fn @t::f(%b: Bool) -> () effects{} {
+bb0:
+  %u: () = call @test::assert(%b)
+  return ()
+}

@@ -92,6 +92,12 @@ pub enum Handle {
     Sender,
     /// `CollectionAccount`: never unifies with `Wallet` or `Account` (N0307).
     CollectionAccount,
+    /// `Sim`: what `simulate(R, faults)` gives a test (ADR-0047).
+    Sim,
+    /// `TestLedger`: the test prelude's `ledger` (ADR-0047).
+    TestLedger,
+    /// `Fault`: a fault of `08` §3, the test prelude's enum (ADR-0047).
+    Fault,
 }
 
 /// An effect of a function (§7.1).

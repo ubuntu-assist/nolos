@@ -22,6 +22,7 @@ mod ops;
 mod prelude_fns;
 mod print;
 mod signatures;
+mod test_prelude;
 
 use std::collections::HashMap;
 
@@ -70,7 +71,7 @@ pub struct Typeck {
     pub bodies: ArenaMap<BodyId, BodyTypes>,
     /// The type of each item that has one (flows, fns, tariffs, accounts).
     pub items: HashMap<DefId, TyId>,
-    /// Errors and notes (N0006), in the order found.
+    /// Errors and notes, in the order found.
     pub diagnostics: Vec<Diagnostic>,
 }
 

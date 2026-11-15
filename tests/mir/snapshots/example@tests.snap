@@ -3,18 +3,18 @@ source: crates/nolos-driver/tests/mir.rs
 ---
 fn cash_out_survives_late_success() -> () {
   let _0: ()
-  let _1: {unchecked}  // sim
-  let _2: [{unchecked}]
-  let _3: {unchecked}
-  let _4: {unchecked}  // before
+  let _1: Sim  // sim
+  let _2: [Fault]
+  let _3: Fault
+  let _4: Amount<XAF, 0>  // before
   let _5: ()
   let _6: IdemKey
-  let _7: {unchecked}
+  let _7: ()
   let _8: ()
-  let _9: {unchecked}
-  let _10: {unchecked}
-  let _11: {unchecked}
-  let _12: {unchecked}
+  let _9: Bool
+  let _10: Amount<XAF, 0>
+  let _11: Amount<XAF, 0>
+  let _12: Bool
   bb0:
     call prelude late_success(after = 75s) -> _3, bb1
   bb1:

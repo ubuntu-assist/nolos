@@ -21,6 +21,11 @@ export interface Unknown<P> {
    * (ADR-0025 H1); the runtime records it as "never received" evidence once it is final (A4).
    */
   readonly notFound?: true;
+  /**
+   * The rail committed an amount other than the hold's (ADR-0023): `Unknown` to the program, and
+   * a reconciliation exception, `commit_amount_mismatch` (ADR-0047 decision 5).
+   */
+  readonly amountMismatch?: true;
 }
 
 /**

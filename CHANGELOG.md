@@ -3,6 +3,17 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M4, `nolos test --simulate` (ADR-0047): every fault of `08` §3 in `nolos-sim`, composed by facet
+  (two on one facet are an error), with rail-side balances per MSISDN, time-based fates, the
+  deposit facet, and a rail that contradicts a final abort reported as breaking A1. The test
+  prelude is typed (`simulate`, `Fault`, `Sim`, `balance`, `run_until_idle`, `ledger.balanced`,
+  the fixtures) and `@test` bodies go through the whole checker; in IR they are `test` functions
+  calling built-in `test::` externs (verifier rule 13), left out of `nolos build`. N0006 is
+  retired. `nolos test <file> --simulate <faults>` runs `@test` functions, or a file's flows with
+  fixture arguments, one line per test and fault, exit 1 on a failure. `examples/tests.nolos`
+  passes unchanged. A committed amount other than the hold's opens a `commit_amount_mismatch`
+  exception, in the runtime and the simulator alike. The soundness property suite and
+  multi-currency test balances are their own roadmap items.
 - M4, nolos-sim core (ADR-0046): an interpreter for verified IR with the TypeScript runtime's
   contracts (one transaction per segment, resume by lookup, the outbox, the defer scheduler with
   refusal and the arm fallback, `DuplicateKey`, deposits, A4 evidence, the `until` clamp), a Rust

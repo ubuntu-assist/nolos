@@ -110,7 +110,7 @@ fn durability(m: &mut Module) {
         f.durable = match f.kind {
             FnKind::Flow | FnKind::Arm => true,
             FnKind::Fn => checkpoints,
-            FnKind::Closure => false,
+            FnKind::Closure | FnKind::Test => false,
         };
     }
     // The call graph has no cycles (N0701), so this settles in at most its depth.
@@ -150,6 +150,10 @@ fn frames(m: &mut Module) {
         .collect();
     let mut functions = std::mem::take(&mut m.functions);
     for f in &mut functions {
+        // A test calls a flow as the host does, by invocation: no frame (ADR-0047).
+        if f.kind == FnKind::Test {
+            continue;
+        }
         let live = liveness(f);
         let mut seg = 0;
         for b in 0..f.blocks.len() {

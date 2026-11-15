@@ -439,8 +439,11 @@ dependencies = [
  "nolos-currency",
  "nolos-diagnostics",
  "nolos-driver",
+ "nolos-hir",
  "nolos-ir",
+ "nolos-sim",
  "nolos-span",
+ "nolos-types",
 ]
 
 [[package]]

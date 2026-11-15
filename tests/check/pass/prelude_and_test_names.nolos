@@ -1,5 +1,7 @@
 // Prelude values, currencies as values, rounding modes, and the test prelude in `@test` fns.
 import fx
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
 
 fn fees(amt: Amount<XAF, 0>) -> Amount<XAF, 0> {
   match fx::quote(USD, XAF, valid = 60s, max = 10.00 USD) {
@@ -11,6 +13,9 @@ fn fees(amt: Amount<XAF, 0>) -> Amount<XAF, 0> {
 
 @test
 fn simulated() {
-  let sim = simulate(test_wallet, [timeout, late_success(after = 75s)])
+  let sim = simulate(Switch, [timeout, late_success(after = 75s), crash_after(3), excess_deposit(5 XAF)])
+  let before = sim.balance(test_customer) + sim.balance(test_wallet)
+  sim.run_until_idle()
+  assert(sim.balance(test_agent) == sim.balance(test_merchant))
   assert(ledger.balanced())
 }

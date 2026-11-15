@@ -19,10 +19,14 @@ import { journalValue } from "./journal-value.js";
 import { Ledger } from "./ledger.js";
 import { Aborted, Committed } from "./outcome.js";
 import type { Defers, JournalSink, Runtime, StoredProbe } from "./runtime.js";
+import { mismatch } from "./segments.js";
 import type { ArmEnd, SegmentTable } from "./segments.js";
 
 /** What a status request found. */
-export type Status = Committed<Receipt | JsonValue> | Aborted<Abort | Reason> | { readonly tag: "Unknown" };
+export type Status =
+  | Committed<Receipt | JsonValue>
+  | Aborted<Abort | Reason>
+  | { readonly tag: "Unknown"; readonly amountMismatch?: true };
 
 /** Asks a rail binding about a probe: a network wait, outside any transaction (`07` §3). */
 export interface StatusSource {
@@ -196,7 +200,10 @@ export class DeferScheduler<Rails = never> implements Defers {
         ? issueHoldProbe(p.holdId, p.binding, p.key, p.op ?? "", Amount.of(BigInt(a.minor), a.currency, a.scale), p.reference)
         : issueProbe(p.binding, p.key);
     const out = await this.rt.status(probe);
-    return out.tag === "Unknown" ? { tag: "Unknown" } : (out as Status);
+    if (out.tag === "Unknown") {
+      return out.amountMismatch === true ? { tag: "Unknown", amountMismatch: true } : { tag: "Unknown" };
+    }
+    return out as Status;
   }
 
   /** Steps 3 and 4 for one leased row. */
@@ -226,6 +233,17 @@ export class DeferScheduler<Rails = never> implements Defers {
     } else {
       const status = await (this.o.status === undefined ? this.ask(row.probe) : this.o.status.status(row.probe));
       if (status.tag === "Unknown") {
+        const holdId = row.probe.holdId;
+        if (status.amountMismatch === true && holdId !== undefined) {
+          // ADR-0047 decision 5, as for a segment's outcome.
+          const ok = await this.o.store.locked(row, this.o.workerId, async (tx, journal) => {
+            await mismatch(tx, journal, holdId);
+            return true;
+          });
+          if (ok === undefined) {
+            return "lost";
+          }
+        }
         return this.reschedule(row);
       }
       arm = status.tag === "Committed" ? "committed" : "aborted";

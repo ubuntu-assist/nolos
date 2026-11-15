@@ -44,7 +44,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0003 | `{name}` is private to module `{m}` | resolve |
 | N0004 | the body of session step `{s}` is not checked until M5 (note, ADR-0026) | resolve (note) |
 | N0005 | `{name}` is a currency code and cannot be used as a name (ADR-0026) | resolve |
-| N0006 | the test prelude in `{f}` is not type-checked until M4 (note, ADR-0027) | typeck (note) |
+| N0006 | retired (ADR-0047): was "the test prelude in `{f}` is not type-checked until M4"; the test prelude is type-checked, and the code is never reused | — |
 | N0010 | unexpected character | lexer |
 | N0011 | money literal has more decimals than {cur} scale {s} | lexer |
 | N0012 | unknown currency code `{code}` | lexer |

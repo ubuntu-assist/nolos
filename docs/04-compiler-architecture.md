@@ -75,7 +75,8 @@ crates/
 ```
 nolos check  <files|dir>                          diagnostics only
 nolos build  <files|dir> --target ts|kotlin|go --out DIR
-nolos test   <files|dir> [--simulate faults]      run @test fns on nolos-sim
+nolos test   <files|dir> [--simulate faults]      run @test fns on nolos-sim (ADR-0047); a file
+                                                 without them runs its flows with fixtures
 nolos fmt    <files|dir> [--check]
 nolos explain N0102                               long-form docs for a code
 nolos ir     <file>                               dump Nolos IR (debug)

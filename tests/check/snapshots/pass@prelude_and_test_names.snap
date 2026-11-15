@@ -3,6 +3,8 @@ source: crates/nolos-driver/tests/check.rs
 ---
 (module prelude_and_test_names
   (import fx mod:fx)
+  (import mojaloop mod:rails::mojaloop)
+  (rail Switch rails::mojaloop::Mojaloop_FSPIOP_v1_1)
   (fn fees
     (params (param amt#0 (prelude:Amount cur:XAF int:0)))
     (ret (prelude:Amount cur:XAF int:0))
@@ -16,8 +18,16 @@ source: crates/nolos-driver/tests/check.rs
     (params)
     (block
       (let sim#0
-        (call prelude:simulate prelude:test_wallet
-          (list prelude:timeout (call prelude:late_success (= after duration:75s)))))
+        (call prelude:simulate prelude_and_test_names::Switch
+          (list prelude:timeout
+            (call prelude:late_success (= after duration:75s))
+            (call prelude:crash_after int:3)
+            (call prelude:excess_deposit money:"5 XAF"))))
+      (let before#1
+        (+ (method sim#0 balance prelude:test_customer) (method sim#0 balance prelude:test_wallet)))
+      (method sim#0 run_until_idle)
+      (call prelude:assert
+        (== (method sim#0 balance prelude:test_agent) (method sim#0 balance prelude:test_merchant)))
       (tail (call prelude:assert (method prelude:ledger balanced))))))
 
 (module prelude_and_test_names
@@ -26,12 +36,4 @@ source: crates/nolos-driver/tests/check.rs
     (amt#0 Amount<XAF, 0>)
     (quote#1 Quote<USD, XAF>)
     (why#2 Reason))
-  (fn simulated (fn() -> ()) (sim#0 {unchecked})))
-
-note[N0006]: the test prelude in `simulated` is not type-checked until M4
-   --> pass/prelude_and_test_names.nolos:13:4
-   |
-13 | fn simulated() {
-   |    ^^^^^^^^^ uses `simulate`, `ledger` or fixtures
-   |
-   = help: expressions typed through the test prelude are not checked until the simulator milestone M4 (ADR-0027); until then, type errors in them are not reported
+  (fn simulated (fn() -> ()) (sim#0 Sim) (before#1 Amount<XAF, 0>)))

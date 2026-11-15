@@ -258,7 +258,7 @@ impl<'p> Checker<'p> {
                     .copied()
                     .unwrap_or_else(|| self.error_ty()),
                 DefKind::Variant { .. } => self.variant_value(d, expected),
-                // A rail binding alone is only an argument of the test prelude (unchecked).
+                // A rail binding alone is only an argument of `simulate`, which checks it.
                 _ => self.error_ty(),
             },
             (Res::Def(d), [field]) if matches!(self.p.defs[d].kind, DefKind::Rail { .. }) => {
@@ -276,9 +276,8 @@ impl<'p> Checker<'p> {
                 };
                 self.intern(Ty::Option(a))
             }
-            (Res::PreludeValue(v), _) if v.availability() == Availability::Test => {
-                bx.used_test_prelude = true;
-                self.error_ty()
+            (Res::PreludeValue(v), []) if v.availability() == Availability::Test => {
+                self.test_value(v, span).unwrap_or_else(|| self.error_ty())
             }
             (Res::PreludeValue(V::Timeout), []) => {
                 self.mismatch(span, "a value", "the `Timeout` arm of a reconcile block");
@@ -503,13 +502,7 @@ impl<'p> Checker<'p> {
                 let m = prelude.fns.get(v.as_str())?;
                 self.call_signature(bx, v.as_str(), m, &mut Env::default(), args, span)
             }
-            _ if v.availability() == Availability::Test => {
-                bx.used_test_prelude = true;
-                for a in args {
-                    self.infer(bx, a.value, None);
-                }
-                self.error_ty()
-            }
+            _ if v.availability() == Availability::Test => self.test_call(bx, v, args, span)?,
             _ => return None,
         })
     }

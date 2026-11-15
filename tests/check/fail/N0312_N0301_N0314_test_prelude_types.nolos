@@ -1,0 +1,16 @@
+// N0312, N0314: the test prelude is type-checked (ADR-0047). `simulate` takes a rail binding
+// and a list of faults; `balance` reads a `Customer`, `Agent`, `Merchant` or `Wallet` and gives
+// `Amount<XAF, 0>`; a fault takes the argument its constructor has.
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+@test
+fn wrong() {
+  let a = simulate(test_wallet, [timeout])
+  let b = simulate(Switch, [5000 XAF])
+  let c = simulate(Switch, [late_success(after = 3)])
+  let d = simulate(Switch, [crash_after])
+  let e = b.balance(5000 XAF)
+  let f: Amount<USD, 2> = b.balance(test_customer)
+  assert(ledger.balanced(1))
+}

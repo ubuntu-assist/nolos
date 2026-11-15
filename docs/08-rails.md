@@ -320,17 +320,25 @@ scheduler, `DuplicateKey`, deposits, A4 evidence, the `until` clamp), reads each
 back through the adapter's mapping, and runs `crash_after(n)` as the TypeScript harness counts
 it. The rest of the fault vocabulary below is prompt 35's.
 
-Fault vocabulary (CLI `--simulate` and `simulate()` in tests):
+Fault vocabulary (CLI `--simulate` and `simulate()` in tests). Faults **compose by facet**, and
+two faults on one facet are an error (ADR-0047 decision 7): the *answer* (`timeout`,
+`http_5xx_but_done`, `duplicate_rejected`, `commit_amount`), the *fate* (`ok`, `fail`,
+`late_success`, `late_failure`, `stuck_pending`, `not_found`, `late_success_after_abort`,
+`lost_callback`), the *deposit* (`excess_deposit`, `deposit_mismatch`, `duplicate_callback`), the
+*process* (`crash_after`, `host_retry`) and the *program* (`reuse_key`). `simulate(R, faults)`
+sets them on binding `R`; `--simulate F1,F2` runs each test once per fault, added to every
+binding. A request with no fault on its fate commits. The scripted rails keep a balance per
+MSISDN, which `sim.balance(customer)` reads.
 
 | Fault | Behaviour |
 |---|---|
 | `ok` | immediate Committed |
 | `fail(reason)` | immediate Aborted |
-| `timeout` | no response within adapter timeout → Unknown |
+| `timeout` | no response within adapter timeout → Unknown. The rail has the request, whose fate facet decides it; one lookup follows (ADR-0039) |
 | `late_success(after=D)` | Unknown now, status reports Committed after D |
 | `late_failure(after=D)` | Unknown now, Aborted after D |
-| `duplicate_callback` | callback delivered twice |
-| `lost_callback` | callback never arrives; only polling works |
+| `duplicate_callback` | callback delivered twice. Modelled without callbacks until they are built (ADR-0047): a collection's deposit event is delivered twice and recorded once (ADR-0025), and an outbound hold's late answer comes twice and runs no arm twice |
+| `lost_callback` | callback never arrives; only polling works. Modelled without callbacks (ADR-0047): the answer says "pending" and nothing follows, so only the program's `defer reconcile` learns the outcome |
 | `stuck_pending` | status stays pending forever (exercises Timeout arm) |
 | `http_5xx_but_done` | 5xx returned but rail committed (GSMA lookup case) |
 | `crash_after(n)` | process crashes after n effects (committed segments and network steps; a fault of the TypeScript test harness until the simulator exists, ADR-0044); restart and resume flows and defers from their checkpoints. The run must end in the same ledger state, up to a renaming of hold names (generated ids), with the same rail effects, as without the crash, and no request is ever sent twice (ADR-0024, ADR-0025) |
@@ -340,7 +348,7 @@ Fault vocabulary (CLI `--simulate` and `simulate()` in tests):
 | `not_found(after=D)` | the request is lost before the rail: lookup answers "not found"; past `not_found_final_after` it is final as never received; the program escalates and the hold can only be refunded (ADR-0025) |
 | `duplicate_rejected` | the rail rejects a request as a duplicate key: delivered as `Unknown`, resolved by lookup (ADR-0025) |
 | `deposit_mismatch(n)` | the rail reports a commit but deposits `n` (short, long or none), or deposits for an aborted collection: never `Committed`, reconciliation exception, excess to `U(K)` (ADR-0025) |
-| `late_success_after_abort(after=D)` | the rail reports a failure, then commits after D. With `aborts_final = false` and D within `abort_final_after`, the program reconciles and settles correctly. Otherwise (`aborts_final = true`, or D past `abort_final_after`), A1 or A1′ is broken: the runtime must journal and escalate the contradiction (ADR-0022, ADR-0023) |
+| `late_success_after_abort(after=D)` | the rail reports a failure, then commits after D. With `aborts_final = false` and D within `abort_final_after`, the program reconciles and settles correctly. Otherwise (`aborts_final = true`, or D past `abort_final_after`), A1 or A1′ is broken: the runtime must journal and escalate the contradiction (ADR-0022, ADR-0023). With N0917 every loadable adapter has `aborts_final = true`; the simulator reports the late commit as the rail breaking A1, not as the program's disagreement, and the runtime's journal entry and escalation come with callbacks (ADR-0047) |
 | `commit_amount(n)` | the rail commits, but for amount n instead of the hold's: delivered as `Unknown`, journaled, reconciliation exception (ADR-0023) |
 
 The simulator checks the **soundness invariants** of `03-type-system.md` §9 after every

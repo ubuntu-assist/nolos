@@ -40,6 +40,8 @@ pub enum Step {
         key: String,
         /// The key belongs to another hold: never sent, `Aborted(DuplicateKey)`.
         duplicate: bool,
+        /// Who pays or is paid at the rail: the request's first `Msisdn` (ADR-0047 decision 9).
+        party: Option<String>,
     },
     /// A probe's status.
     Status(Value),
@@ -61,6 +63,14 @@ pub enum Step {
         /// Its arguments.
         args: Vec<Value>,
     },
+    /// In a `test` function: a call the simulator makes as the host, to the test prelude or to
+    /// a flow it invokes (ADR-0047). Never stored, never counted as an effect.
+    Host {
+        /// The callee.
+        callee: String,
+        /// Its arguments.
+        args: Vec<Value>,
+    },
 }
 
 impl Step {
@@ -72,6 +82,7 @@ impl Step {
             Step::Status(_) => "status",
             Step::Quote { .. } => "quote",
             Step::Call { .. } => "call",
+            Step::Host { .. } => "host",
         }
     }
 }
@@ -225,6 +236,12 @@ pub struct World {
     pub applied: Vec<(Owner, u32)>,
     /// Sabotage: the next journal entry is lost (crash equivalence's own test).
     pub drop_next_emit: bool,
+    /// The test prelude's fixtures, by name (ADR-0047 decision 10).
+    pub fixtures: BTreeMap<String, Value>,
+    /// How many times a host invoked a flow, retries included.
+    pub invoked: usize,
+    /// How many times a process crashed and another took over.
+    pub restarts: usize,
 }
 
 impl World {

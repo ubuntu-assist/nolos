@@ -50,7 +50,7 @@ fn check(modules: &[(String, PathBuf)]) -> Checked {
     for (_, file) in modules {
         want.extend(expected(&fs::read_to_string(file).unwrap()));
     }
-    let notes = |code: &str| code == "N0004" || code == "N0006";
+    let notes = |code: &str| code == "N0004";
     let mut found: Vec<(String, u32)> = checked
         .diagnostics
         .iter()

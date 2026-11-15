@@ -257,8 +257,13 @@ currency's default scale, so `reserve`, `hold_funds` and `R::expect` take an
 - **Records.** `@copy` is allowed only on a field of a Copy type (**N0318**). Reading a field of a
   Copy record, or an `@copy` field, is a read. Any other
   field of a non-Copy record moves the whole record: there are no partial moves.
-- **The test prelude** (`simulate`, `ledger`, fixtures) is not type-checked until M4. Each
-  `@test` fn that uses it gets the note N0006.
+- **The test prelude** is typed (ADR-0047): `simulate(R, [Fault]) -> Sim` (`R` a rail
+  binding), the fault constructors of `08` §3 as values of the prelude enum `Fault`
+  (`late_success(after = D)`, `crash_after(n)`, `excess_deposit(amount)`, `fail(reason)`, …),
+  `sim.balance(x) -> Amount<XAF, 0>` for a `Customer`, `Agent`, `Merchant` or `Wallet`,
+  `sim.run_until_idle()`, `ledger.balanced() -> Bool`, and the fixtures `test_customer:
+  Customer`, `test_agent: Agent`, `test_merchant: Merchant`, `test_wallet: Wallet`. `@test`
+  bodies go through the whole checker. (N0006, the note for the unchecked prelude, is retired.)
 - **Strings.** An interpolated value must be Copy (N0312), and a `Pin` is N0311 first.
 - **Lambdas** cannot capture a linear or affine value (**N0317**), which is why a function type
   can be Copy (ADR-0026 (h), ADR-0029).

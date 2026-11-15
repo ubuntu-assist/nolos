@@ -1,0 +1,454 @@
+//! `@test` functions on the simulator (ADR-0047): the fixtures, the test prelude's host calls,
+//! and one run of a test that checks every invariant of ADR-0046.
+
+use std::collections::BTreeMap;
+
+use crate::check::{after, equivalent, Violation};
+use crate::faults::FaultSet;
+use crate::interp::{Exit, Interp, Seg};
+use crate::run::Sim;
+use crate::value::{Amount, Value};
+use crate::world::{Owner, Step, World};
+use crate::{Program, SimError};
+
+/// The fixtures' MSISDNs and opening balances (ADR-0047 decision 10).
+pub const CUSTOMER: &str = "+237670000100";
+const AGENT: &str = "+237670000101";
+const MERCHANT: &str = "+237670000102";
+const OPENING: i128 = 100_000;
+
+/// What one test did.
+#[derive(Clone, Debug)]
+pub struct TestRun {
+    /// The test function.
+    pub name: String,
+    /// The fault `--simulate` added, if any.
+    pub fault: Option<String>,
+    /// How it ended: `Ok`, or why it stopped (an `assert`, a fault the simulator cannot run…).
+    pub result: Result<(), SimError>,
+    /// The invariants it broke.
+    pub violations: Vec<Violation>,
+    /// The world it left, for a closer look.
+    pub world: Option<Box<World>>,
+}
+
+impl TestRun {
+    /// Passed: it ended and broke nothing.
+    pub fn passed(&self) -> bool {
+        self.result.is_ok() && self.violations.is_empty()
+    }
+}
+
+/// The process and program facets a test's `simulate` calls asked for.
+#[derive(Clone, Debug, Default)]
+struct Host {
+    crash_after: Option<usize>,
+    host_retry: Option<usize>,
+    reuse_key: bool,
+    /// Whether `crash_after` has fired.
+    crashed: bool,
+    invocations: usize,
+    /// The run to compare with: `crash_after` pauses instead of crashing.
+    calm: bool,
+    /// Whether `crash_after` was set for an invocation.
+    armed: bool,
+}
+
+impl<'p> Sim<'p> {
+    /// A simulation with the test prelude's fixtures.
+    pub fn with_fixtures(p: &'p Program) -> Result<Self, SimError> {
+        let mut sim = Sim::new(p)?;
+        let xaf = |n: i128| Amount::of(n, "XAF", 0);
+        let w = &mut sim.w;
+        let wallet = w.ledger.open_wallet("test_wallet", &[xaf(OPENING)?])?;
+        let float = w.ledger.open_wallet("test_agent_float", &[])?;
+        let shop = w.ledger.open_wallet("test_merchant_wallet", &[])?;
+        let s = |t: &str| Value::Str(t.to_owned());
+        let fixtures = [
+            ("test_wallet", wallet),
+            (
+                "test_customer",
+                Value::Record("Customer".into(), vec![("msisdn".into(), s(CUSTOMER))]),
+            ),
+            (
+                "test_agent",
+                Value::Record(
+                    "Agent".into(),
+                    vec![("msisdn".into(), s(AGENT)), ("float".into(), float)],
+                ),
+            ),
+            (
+                "test_merchant",
+                Value::Record(
+                    "Merchant".into(),
+                    vec![
+                        ("msisdn".into(), s(MERCHANT)),
+                        ("wallet".into(), shop),
+                        ("name".into(), s("Test Merchant")),
+                    ],
+                ),
+            ),
+            ("ledger", Value::Word("ledger".into())),
+        ];
+        w.fixtures = fixtures
+            .into_iter()
+            .map(|(n, v)| (n.to_owned(), v))
+            .collect();
+        w.rails.balances.insert(CUSTOMER.to_owned(), OPENING);
+        Ok(sim)
+    }
+
+    /// `sim.balance(x)`, in XAF (ADR-0047 decision 9).
+    fn balance_of(&self, x: &Value) -> Result<Value, SimError> {
+        let minor = match x {
+            Value::Wallet(_) => self.w.ledger.balance(x, "XAF")?,
+            Value::Record(kind, _) if kind == "Customer" => match x.field("msisdn")? {
+                Value::Str(m) => self.w.rails.balances.get(&m).copied().unwrap_or(0),
+                _ => 0,
+            },
+            Value::Record(kind, _) if kind == "Agent" => {
+                self.w.ledger.balance(&x.field("float")?, "XAF")?
+            }
+            Value::Record(kind, _) if kind == "Merchant" => {
+                self.w.ledger.balance(&x.field("wallet")?, "XAF")?
+            }
+            other => return Err(SimError::Runtime(format!("no balance of {other:?}"))),
+        };
+        Ok(Value::Amount(Amount::of(minor, "XAF", 0)?))
+    }
+
+    /// `ledger.balanced()`: every transaction balances, per currency.
+    fn balanced(&self) -> bool {
+        let mut sums: BTreeMap<(u64, &str), i128> = BTreeMap::new();
+        for e in &self.w.ledger.entries {
+            *sums.entry((e.tx, e.currency.as_str())).or_default() += e.delta;
+        }
+        sums.values().all(|s| *s == 0)
+    }
+
+    /// Runs `f` as a host would, restarting the process and retrying after `crash_after`.
+    fn hosted<T>(
+        &mut self,
+        host: &mut Host,
+        f: &mut dyn FnMut(&mut Sim<'p>) -> Result<T, SimError>,
+    ) -> Result<T, SimError> {
+        match f(self) {
+            Err(SimError::Crash(_)) => {
+                host.crashed = true;
+                self.restart();
+                f(self)
+            }
+            other => other,
+        }
+    }
+
+    /// A host call of a test: the test prelude, or a flow the test invokes.
+    fn host(
+        &mut self,
+        host: &mut Host,
+        extra: &FaultSet,
+        callee: &str,
+        args: Vec<Value>,
+        name: &str,
+    ) -> Result<Value, SimError> {
+        // `test::balance_2` is `test::balance` for another signature (ADR-0047's note).
+        let callee = match callee.rsplit_once('_') {
+            Some((base, n))
+                if callee.starts_with("test::")
+                    && !n.is_empty()
+                    && n.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                base
+            }
+            _ => callee,
+        };
+        let fault = |n: &str, args: Vec<Value>| Value::Enum(n.to_owned(), args);
+        Ok(match callee {
+            "test::simulate" => {
+                let (Some(Value::Word(binding)), Some(Value::List(faults))) =
+                    (args.first(), args.get(1))
+                else {
+                    return Err(SimError::Ir(
+                        "`simulate` takes a rail binding and faults".into(),
+                    ));
+                };
+                let mut set = FaultSet::parse(faults)?;
+                set.merge(extra)?;
+
+                host.crash_after = host.crash_after.or(set.crash_after);
+                host.host_retry = host.host_retry.or(set.host_retry);
+                host.reuse_key |= set.reuse_key;
+                self.w.rails.faults.insert(binding.clone(), set);
+                Value::Word(binding.clone())
+            }
+            "test::balance" => self.balance_of(
+                args.get(1)
+                    .ok_or_else(|| SimError::Ir("`balance` of nothing".into()))?,
+            )?,
+            "test::run_until_idle" => {
+                self.hosted(host, &mut |s| s.settle())?;
+                Value::Unit
+            }
+            "test::balanced" => Value::Bool(self.balanced()),
+            "test::assert" => {
+                if args.first() != Some(&Value::Bool(true)) {
+                    return Err(SimError::Assert(format!("`{name}`")));
+                }
+                Value::Unit
+            }
+            other if other.starts_with("test::") => fault(other.trim_start_matches("test::"), args),
+            flow => {
+                host.invocations += 1;
+                let id = format!("test-{}", host.invocations);
+                // `crash_after(n)` counts from the first invocation, and fires once.
+                if let (Some(n), false) = (host.crash_after, host.armed) {
+                    self.faults.n = Some(self.faults.trace.len() + n);
+                    self.faults.pause = host.calm;
+                    host.armed = true;
+                }
+                let result = self.hosted(host, &mut |s| s.invoke(flow, &args, &id))?;
+                // `host_retry(n)`: the host asks again; the flow runs once.
+                for _ in 0..host.host_retry.unwrap_or(0) {
+                    let again = self.invoke(flow, &args, &id)?;
+                    if again.journal() != result.journal() {
+                        return Err(SimError::Runtime(format!(
+                            "a host retry of `{flow}` got another result"
+                        )));
+                    }
+                }
+                // `reuse_key`: another invocation with the same key, never sent.
+                if host.reuse_key {
+                    self.invoke(flow, &args, &format!("{id}-reused"))?;
+                }
+                result
+            }
+        })
+    }
+
+    /// Runs test function `name` to its end; whether a crash happened.
+    fn run_test_body(
+        &mut self,
+        name: &str,
+        extra: &FaultSet,
+        calm: bool,
+    ) -> Result<bool, SimError> {
+        let mut host = Host {
+            calm,
+            ..Host::default()
+        };
+        let interp = Interp { p: self.p };
+        let mut frame = interp.frame(name, &[])?;
+        loop {
+            let mut seg = Seg {
+                owner: Owner::Inv(format!("@{name}")),
+                n: 0,
+                outbox: Vec::new(),
+                dups: Default::default(),
+            };
+            match interp.exec(&mut self.w, &mut seg, &mut frame)? {
+                Exit::Return(_) => break,
+                Exit::Suspend(Step::Host { callee, args }) => {
+                    let v = self.host(&mut host, extra, &callee, args, name)?;
+                    if let Some(b) = frame.bind.take() {
+                        frame.env.insert(b, v);
+                    }
+                }
+                Exit::Suspend(other) => {
+                    return Err(SimError::Ir(format!("a test suspended on {}", other.tag())))
+                }
+            }
+        }
+        // What is still due when the test ends: its defers settle (A2), then the checks.
+        self.hosted(&mut host, &mut |s| s.settle())?;
+        Ok(host.crashed)
+    }
+}
+
+/// Runs test `name` of `p`, with `extra` faults on every binding (from `--simulate`), and
+/// checks every invariant. A test with `crash_after` is also compared with the same test
+/// without it (ADR-0047 decision 12).
+pub fn run_test(p: &Program, name: &str, extra: &FaultSet, label: Option<&str>) -> TestRun {
+    let mut out = TestRun {
+        name: name.to_owned(),
+        fault: label.map(str::to_owned),
+        result: Ok(()),
+        violations: Vec::new(),
+        world: None,
+    };
+    let mut sim = match Sim::with_fixtures(p) {
+        Ok(s) => s,
+        Err(e) => {
+            out.result = Err(e);
+            return out;
+        }
+    };
+    let ended = sim.run_test_body(name, extra, false);
+    out.violations = after(&sim.w);
+    for (n, d) in &sim.found {
+        out.violations.push(Violation {
+            invariant: "conservation",
+            detail: format!("after effect {n}: {d}"),
+        });
+    }
+    match ended {
+        Ok(true) => {
+            // Crash equivalence: the same test, the crash left out.
+            let calm = Sim::with_fixtures(p)
+                .and_then(|mut s| s.run_test_body(name, extra, true).map(|_| s));
+            match calm {
+                Ok(want) => out.violations.extend(equivalent(&sim.w, &want.w)),
+                Err(e) => out.result = Err(e),
+            }
+        }
+        Ok(false) => {}
+        Err(e) => out.result = Err(e),
+    }
+    out.world = Some(Box::new(sim.w));
+    out
+}
+
+impl Sim<'_> {
+    /// A fixture argument for a parameter of type `t` (ADR-0047 decision 11): the fixtures by
+    /// type, the customer's MSISDN, 1,000 units of an amount's currency, a key named for `flow`.
+    fn fixture_for(&self, t: &nolos_ir::Ty, flow: &str, n: &mut u32) -> Result<Value, SimError> {
+        use nolos_ir::{Ty, TyArg};
+        *n += 1;
+        // A list: two elements. A record of the program: each field a fixture of its type, so
+        // strings differ (`e1`, `e2`) and so do the keys derived from them.
+        if let Ty::List(elem) = t {
+            return Ok(Value::List(vec![
+                self.fixture_for(elem, flow, n)?,
+                self.fixture_for(elem, flow, n)?,
+            ]));
+        }
+        if let Ty::Con(name, _) = t {
+            if let Some(fields) = self
+                .p
+                .module
+                .types
+                .iter()
+                .any(|d| &d.name == name)
+                .then(|| self.p.module.fields(t))
+                .flatten()
+            {
+                let mut out = Vec::new();
+                for (f, ft) in fields {
+                    out.push((f, self.fixture_for(&ft, flow, n)?));
+                }
+                return Ok(Value::Record(name.clone(), out));
+            }
+        }
+        let fixture = |n: &str| {
+            self.w
+                .fixtures
+                .get(n)
+                .cloned()
+                .ok_or_else(|| SimError::Runtime(format!("no fixture `{n}`")))
+        };
+        Ok(match t {
+            Ty::Con(name, args) => match name.as_str() {
+                "Wallet" => fixture("test_wallet")?,
+                "Customer" => fixture("test_customer")?,
+                "Agent" => fixture("test_agent")?,
+                "Merchant" => fixture("test_merchant")?,
+                "Sender" => Value::Record(
+                    "Sender".into(),
+                    vec![
+                        ("msisdn".into(), Value::Str(CUSTOMER.to_owned())),
+                        ("wallet".into(), fixture("test_wallet")?),
+                    ],
+                ),
+                "Msisdn" => Value::Str(CUSTOMER.to_owned()),
+                "IdemKey" => Value::Str(format!("k-{flow}")),
+                "String" => Value::Str(format!("s{n}")),
+                "Amount" => {
+                    let (Some(TyArg::Ty(Ty::Con(c, _))), Some(TyArg::Int(s))) =
+                        (args.first(), args.get(1))
+                    else {
+                        return Err(SimError::Fault(format!("no fixture for `{t}`")));
+                    };
+                    let scale = u8::try_from(*s)
+                        .map_err(|_| SimError::Fault(format!("no fixture for `{t}`")))?;
+                    Value::Amount(Amount::of(1_000 * 10i128.pow(u32::from(scale)), c, scale)?)
+                }
+                _ => {
+                    return Err(SimError::Fault(format!(
+                        "no fixture for a parameter of type `{t}`"
+                    )))
+                }
+            },
+            _ => {
+                return Err(SimError::Fault(format!(
+                    "no fixture for a parameter of type `{t}`"
+                )))
+            }
+        })
+    }
+
+    /// Runs flow `flow` once with fixture arguments and `extra` on every binding.
+    fn run_flow_body(
+        &mut self,
+        flow: &str,
+        extra: &FaultSet,
+        calm: bool,
+    ) -> Result<bool, SimError> {
+        let f = Interp { p: self.p }.func(flow)?;
+        let mut args = Vec::new();
+        let mut n = 0;
+        for &v in &f.params {
+            let t = f
+                .value_ty(v)
+                .ok_or_else(|| SimError::Ir(format!("@{flow}: an untyped parameter")))?;
+            args.push(self.fixture_for(t, flow, &mut n)?);
+        }
+        let bindings: Vec<String> = self.p.module.rails.iter().map(|r| r.name.clone()).collect();
+        for b in bindings {
+            self.w.rails.faults.insert(b, extra.clone());
+        }
+        let mut host = Host {
+            crash_after: extra.crash_after,
+            host_retry: extra.host_retry,
+            reuse_key: extra.reuse_key,
+            calm,
+            ..Host::default()
+        };
+        self.host(&mut host, &FaultSet::default(), flow, args, flow)?;
+        self.hosted(&mut host, &mut |s| s.settle())?;
+        Ok(host.crashed)
+    }
+}
+
+/// Runs flow `flow` of `p` with fixture arguments, `extra` on every binding (`nolos test` on a
+/// file without `@test` functions, ADR-0047 decision 11), and checks every invariant.
+pub fn run_flow(p: &Program, flow: &str, extra: &FaultSet, label: Option<&str>) -> TestRun {
+    let mut out = TestRun {
+        name: flow.to_owned(),
+        fault: label.map(str::to_owned),
+        result: Ok(()),
+        violations: Vec::new(),
+        world: None,
+    };
+    let mut sim = match Sim::with_fixtures(p) {
+        Ok(s) => s,
+        Err(e) => {
+            out.result = Err(e);
+            return out;
+        }
+    };
+    let ended = sim.run_flow_body(flow, extra, false);
+    out.violations = after(&sim.w);
+    match ended {
+        Ok(true) => {
+            let calm = Sim::with_fixtures(p)
+                .and_then(|mut s| s.run_flow_body(flow, extra, true).map(|_| s));
+            match calm {
+                Ok(want) => out.violations.extend(equivalent(&sim.w, &want.w)),
+                Err(e) => out.result = Err(e),
+            }
+        }
+        Ok(false) => {}
+        Err(e) => out.result = Err(e),
+    }
+    out.world = Some(Box::new(sim.w));
+    out
+}

@@ -1,0 +1,9 @@
+; expect: rule 13
+module t
+extern @t::durable() -> () durable
+
+test @t::check() -> () effects{} {
+bb0:
+  call @t::durable(), frame=#seg_1, live=[]
+  return ()
+}

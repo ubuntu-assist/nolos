@@ -4,123 +4,16 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::path::Path;
 
-use nolos_currency::CurrencyTable;
-use nolos_driver::{discover, SourceModule};
 use nolos_ir::Module;
 use nolos_sim::check::{after, equivalent, Violation};
 use nolos_sim::rails::Fate;
-use nolos_sim::value::Decimal;
 use nolos_sim::world::World;
-use nolos_sim::{Amount, Program, Sabotage, Sim, SimError, Value};
-use nolos_span::SourceMap;
+use nolos_sim::{Program, Sabotage, Sim, SimError, Value};
 
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-/// Verified IR of `modules` as one package.
-fn compile(modules: &[(String, PathBuf)]) -> Module {
-    let mut sources = SourceMap::new();
-    let mut inputs = Vec::new();
-    for (path, file) in modules {
-        let id = sources
-            .add(
-                file.display().to_string(),
-                fs::read_to_string(file).unwrap(),
-            )
-            .unwrap();
-        inputs.push(SourceModule {
-            path: path.clone(),
-            file: id,
-        });
-    }
-    let currencies = CurrencyTable::iso();
-    let checked = nolos_driver::check(&sources, &inputs, None, &currencies).unwrap();
-    let errors: Vec<_> = checked
-        .diagnostics
-        .iter()
-        .filter(|d| d.is_error())
-        .collect();
-    assert!(errors.is_empty(), "{modules:?}: {errors:?}");
-    let ir = nolos_driver::lower_ir(&checked, &currencies).unwrap_or_else(|e| panic!("{e}"));
-    nolos_driver::verify_ir(&ir).unwrap_or_else(|e| panic!("{e}"));
-    ir
-}
-
-/// The examples package (`offline.nolos` waits for M8), compiled once.
-fn examples() -> Module {
-    static M: OnceLock<Module> = OnceLock::new();
-    M.get_or_init(|| {
-        let package = discover(&root().join("examples")).unwrap();
-        let modules: Vec<_> = package
-            .modules
-            .into_iter()
-            .filter(|(p, _)| p != "offline")
-            .collect();
-        compile(&modules)
-    })
-    .clone()
-}
-
-/// A codegen test program, compiled once.
-fn codegen(stem: &'static str) -> Module {
-    static M: OnceLock<std::sync::Mutex<BTreeMap<&'static str, Module>>> = OnceLock::new();
-    let cache = M.get_or_init(Default::default);
-    let mut cache = cache.lock().unwrap();
-    cache
-        .entry(stem)
-        .or_insert_with(|| {
-            let file = root().join(format!("tests/codegen/ts/{stem}.nolos"));
-            compile(&[(stem.to_owned(), file.canonicalize().unwrap())])
-        })
-        .clone()
-}
-
-fn xaf(n: i128) -> Value {
-    Value::Amount(Amount::of(n, "XAF", 0).unwrap())
-}
-
-fn amt(n: i128, c: &str, s: u8) -> Amount {
-    Amount::of(n, c, s).unwrap()
-}
-
-fn s(t: &str) -> Value {
-    Value::Str(t.to_owned())
-}
-
-fn rec(name: &str, fields: &[(&str, Value)]) -> Value {
-    Value::Record(
-        name.into(),
-        fields
-            .iter()
-            .map(|(n, v)| ((*n).to_owned(), v.clone()))
-            .collect(),
-    )
-}
-
-/// The program `module` runs as: the examples' accounts, tariff and FX rate.
-fn program(module: Module, sabotage: Sabotage) -> Program {
-    let mut p = Program::new(module);
-    for (name, id, c) in [
-        ("cash_out::revenue", "revenue", "XAF"),
-        ("merchant_pay::fees", "fees", "XAF"),
-        ("remittance::fx_dust", "fx_dust", "USD"),
-        ("remittance::payout_pool", "payout_pool", "XAF"),
-    ] {
-        p.accounts.insert(name.into(), (id.into(), c.into()));
-    }
-    p.tariffs
-        .insert("cash_out::cash_out_fee".into(), Box::new(|_| Ok(xaf(100))));
-    p.rates
-        .insert(("USD".into(), "XAF".into()), Decimal::parse("600").unwrap());
-    p.sabotage = sabotage;
-    p
-}
+mod common;
+use common::*;
 
 type Setup = fn(&mut World) -> Vec<Value>;
 

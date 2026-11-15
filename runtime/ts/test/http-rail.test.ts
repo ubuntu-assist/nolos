@@ -238,6 +238,12 @@ describe("HttpRail status", () => {
     expect(out).toMatchObject({ tag: "Unknown", notFound: true });
   });
 
+  it("marks a commit for another amount, for the reconciliation exception (ADR-0047)", async () => {
+    const { r } = rail(ok({ ...committedAnswer, amount: "1.00" }));
+    const out = (await credit(r)) as HoldOutcome;
+    expect(out).toMatchObject({ tag: "Unknown", amountMismatch: true });
+  });
+
   it("checks the amount on lookup too", async () => {
     const { r } = rail(ok({ status: "pending" }));
     const p = (await credit(r)).value as HoldProbe;

@@ -12,10 +12,14 @@
 #![deny(unsafe_code)]
 
 pub mod check;
+pub mod faults;
+mod insts;
 mod interp;
 pub mod ledger;
 pub mod rails;
 pub mod run;
+mod scheduler;
+pub mod testing;
 pub mod value;
 pub mod world;
 
@@ -38,6 +42,12 @@ pub enum SimError {
     Runtime(String),
     /// IR the simulator cannot run.
     Ir(String),
+    /// A fault list the simulator cannot run (two faults on one facet, ADR-0047 decision 7).
+    Fault(String),
+    /// A test's `assert` was false.
+    Assert(String),
+    /// A stale event: the row it is about was taken by another run.
+    Lost(String),
 }
 
 impl fmt::Display for SimError {
@@ -48,6 +58,9 @@ impl fmt::Display for SimError {
             SimError::SplitFailed(s) => write!(f, "split failed: {s}"),
             SimError::Runtime(s) => write!(f, "runtime: {s}"),
             SimError::Ir(s) => write!(f, "IR: {s}"),
+            SimError::Fault(s) => write!(f, "fault: {s}"),
+            SimError::Assert(s) => write!(f, "assertion failed: {s}"),
+            SimError::Lost(s) => write!(f, "lost: {s}"),
         }
     }
 }

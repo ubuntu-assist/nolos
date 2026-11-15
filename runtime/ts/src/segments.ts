@@ -199,7 +199,12 @@ function delivered(step: { tag: string; hold?: Hold | Collection; probe?: HoldPr
  * delivered to.
  */
 async function reconcile(tx: Ledger, journal: JournalSink, d: Delivered, outcome: unknown): Promise<unknown> {
-  const o = outcome as { tag?: string; value?: unknown };
+  const o = outcome as { tag?: string; value?: unknown; amountMismatch?: true };
+  if (o.tag === "Unknown" && o.amountMismatch === true) {
+    // ADR-0023, ADR-0047 decision 5: a commit for another amount is a reconciliation exception.
+    await mismatch(tx, journal, d.holdId);
+    return outcome;
+  }
   if (o.tag !== "Committed" && o.tag !== "Aborted") {
     return outcome;
   }
@@ -230,6 +235,13 @@ async function reconcile(tx: Ledger, journal: JournalSink, d: Delivered, outcome
   }
   const reference = (o.value as { reference?: unknown } | undefined)?.reference;
   return { tag: "Unknown", value: issueHoldProbe(d.holdId, d.binding, d.key, d.op, dep.expected, typeof reference === "string" ? reference : undefined) };
+}
+
+/** Opens the `commit_amount_mismatch` exception of `holdId`, once, and journals it. */
+export async function mismatch(tx: Ledger, journal: JournalSink, holdId: string): Promise<void> {
+  if ((await tx.exception(holdId, "commit_amount_mismatch")) !== undefined) {
+    await journal.emit("commit_amount_mismatch", journalValue({ holdId }) as JsonValue);
+  }
 }
 
 /** The pending step as stored: what a resume needs, encoded. */

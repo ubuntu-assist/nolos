@@ -1,0 +1,197 @@
+//! The defer scheduler (`07` §3, ADR-0046 decision 6): one pass over the rows due, each row
+//! processed as `DeferScheduler.process` does, and `settle`, which moves the clock to the next
+//! thing due until nothing is.
+
+use crate::ledger::HoldState;
+use crate::run::{mismatch, Begin, Sim};
+use crate::value::Value;
+use crate::world::{Owner, RowState};
+use crate::SimError;
+
+impl Sim<'_> {
+    /// One pass of the scheduler (`07` §3) over the rows due now.
+    pub fn run_due(&mut self) -> Result<(), SimError> {
+        if self.p.sabotage.ignore_defers {
+            return Ok(());
+        }
+        let now = self.w.now;
+        // What the rails decided by now: late fates, and a rail breaking A1.
+        self.w.rails.advance(&mut self.w.ledger, now)?;
+        let ids: Vec<String> = self.w.defers.iter().map(|d| d.id.clone()).collect();
+        for id in ids {
+            let Some(row) = self.w.defers.iter().find(|d| d.id == id).cloned() else {
+                continue;
+            };
+            let owner = Owner::Defer(id.clone());
+            match row.state {
+                RowState::Done => {
+                    // A crash after the arm's last commit: its outbox goes now.
+                    self.flush(&owner);
+                }
+                RowState::Running if row.run.lease_until < now => {
+                    let name = format!("{}${}", row.defer_id, row.arm.clone().unwrap_or_default());
+                    self.resume(&owner, &name)?;
+                }
+                // Due at its next run, or at `until`, whichever comes first.
+                RowState::Scheduled
+                    if (row.next_run_at <= now || now >= row.until)
+                        && row.run.lease_until < now =>
+                {
+                    self.process(&row)?;
+                    // `duplicate_callback`: the rail's event comes again. The row is taken, so
+                    // no arm runs twice (ADR-0047 decision 6).
+                    if self.duplicate_events(&row) {
+                        self.process(&row)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `row`'s binding delivers its events twice (`duplicate_callback`).
+    fn duplicate_events(&self, row: &crate::world::DeferRow) -> bool {
+        let Value::HoldProbe { binding, .. } = &row.probe else {
+            return false;
+        };
+        self.w
+            .rails
+            .faults
+            .get(binding)
+            .is_some_and(|f| f.deposit == Some(crate::faults::Deposit::DuplicateCallback))
+    }
+
+    fn process(&mut self, row: &crate::world::DeferRow) -> Result<(), SimError> {
+        let owner = Owner::Defer(row.id.clone());
+        let (arm, payload) = if self.w.now >= row.until {
+            ("timeout", None)
+        } else {
+            self.last_mismatch = false;
+            let out = self.status(&row.probe)?;
+            self.effect("status".into())?;
+            match out {
+                Value::Enum(tag, p) if tag == "Committed" => ("committed", p.into_iter().next()),
+                Value::Enum(tag, p) if tag == "Aborted" => ("aborted", p.into_iter().next()),
+                _ => {
+                    if let (true, Value::HoldProbe { hold, .. }) = (self.last_mismatch, &row.probe)
+                    {
+                        // ADR-0047 decision 5, as for a segment's outcome.
+                        mismatch(&mut self.w, hold);
+                    }
+                    self.reschedule(&row.id);
+                    return Ok(());
+                }
+            }
+        };
+        // ADR-0040: a hold escalated before its arm ran is refused, once.
+        let escalated: Vec<String> = row
+            .captured
+            .iter()
+            .filter_map(|v| match v {
+                Value::Hold(h) if self.w.ledger.state(&h.id) == Some(HoldState::Escalated) => {
+                    Some(h.id.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        if !escalated.is_empty() {
+            self.w.emit(
+                "defer_refused",
+                format!(
+                    "{{\"arm\":{arm:?},\"defer\":{:?},\"holds\":{escalated:?}}}",
+                    row.id
+                ),
+            );
+            if let Some(r) = self.w.defers.iter_mut().find(|d| d.id == row.id) {
+                r.state = RowState::Done;
+                r.arm = Some(arm.to_owned());
+                r.refused = true;
+            }
+            return Ok(());
+        }
+        // ADR-0044 decision 6: a collection's report against its deposit.
+        if let Value::HoldProbe { hold, .. } = &row.probe {
+            if let Some((expected, deposited)) = self.w.ledger.collection_deposit(hold) {
+                let cause = match arm {
+                    "committed" if deposited != expected => Some(if deposited == 0 {
+                        "committed_without_deposit"
+                    } else {
+                        "short_deposit"
+                    }),
+                    "aborted" if deposited > 0 => Some("deposit_with_abort"),
+                    "timeout" if deposited != expected => Some("no_deposit_by_until"),
+                    _ => None,
+                };
+                if let Some(cause) = cause {
+                    if self.w.ledger.exception(hold, cause, arm).is_some() {
+                        self.w.emit(
+                            "deposit_mismatch",
+                            format!("{{\"cause\":{cause:?},\"holdId\":{hold:?}}}"),
+                        );
+                    }
+                    if arm == "committed" {
+                        self.reschedule(&row.id);
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        let name = format!("{}${arm}", row.defer_id);
+        let mut inputs = row.captured.clone();
+        if let Some(p) = payload {
+            inputs.push(p);
+        }
+        let stack = vec![self.interp().frame(&name, &inputs)?];
+        match self.drive(&owner, Begin::Arm(arm.to_owned()), stack, None, None) {
+            Ok(_) | Err(SimError::Lost(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn reschedule(&mut self, id: &str) {
+        let now = self.w.now;
+        if let Some(r) = self.w.defers.iter_mut().find(|d| d.id == id) {
+            r.next_run_at = now + r.every;
+        }
+    }
+
+    /// Runs the scheduler until every row is done, moving the clock on (A2: `until` is finite).
+    pub fn settle(&mut self) -> Result<(), SimError> {
+        for _ in 0..10_000 {
+            self.run_due()?;
+            let now = self.w.now;
+            self.w.rails.advance(&mut self.w.ledger, now)?;
+            let open = !self.p.sabotage.ignore_defers
+                && self
+                    .w
+                    .defers
+                    .iter()
+                    .any(|d| d.state != RowState::Done || d.run.outbox.iter().any(|e| !e.sent));
+            // Idle: no row open, and nothing the rails will still decide by themselves.
+            let event = self.w.rails.next_event();
+            if !open && event.is_none() {
+                return Ok(());
+            }
+            // To the next time something is due: a row's next run, its `until` or its lease's
+            // end, or a rail's own event.
+            let rows = self
+                .w
+                .defers
+                .iter()
+                .filter(|d| open && d.state != RowState::Done)
+                .map(|d| match d.state {
+                    RowState::Scheduled => d.next_run_at.min(d.until).max(d.run.lease_until + 1),
+                    _ => d.run.lease_until + 1,
+                })
+                .min();
+            let next = match (rows, event) {
+                (Some(a), Some(b)) => a.min(b),
+                (Some(a), None) | (None, Some(a)) => a,
+                (None, None) => now + 1,
+            };
+            self.w.now = next.max(now + 1);
+        }
+        Err(SimError::Runtime("the scheduler did not settle".into()))
+    }
+}

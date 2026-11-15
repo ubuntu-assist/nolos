@@ -177,12 +177,6 @@ fn other_commands_are_not_implemented_with_exit_2() {
             "--out",
             "out",
         ],
-        &[
-            "test",
-            "examples/p2p.nolos",
-            "--simulate",
-            "timeout,late_success",
-        ],
         &["fmt", "examples", "--check"],
         &["lsp"],
     ];
@@ -191,6 +185,66 @@ fn other_commands_are_not_implemented_with_exit_2() {
         assert_eq!(out.status.code(), Some(2), "nolos {args:?}");
         assert!(stderr(&out).contains("not implemented"), "nolos {args:?}");
     }
+}
+
+fn stdout(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// `nolos test` runs `@test` functions on the simulator (ADR-0047): `examples/tests.nolos`
+/// passes unchanged, with one line per test.
+#[test]
+fn test_runs_tests_nolos() {
+    let out = nolos(&["test", "examples/tests.nolos"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}{}", stderr(&out));
+    assert!(
+        text.contains("PASS tests::cash_out_survives_late_success"),
+        "{text}"
+    );
+    assert!(text.contains("1 passed, 0 failed"), "{text}");
+}
+
+/// A file without `@test` functions: each flow runs with fixture arguments, once per
+/// `--simulate` fault (ADR-0047 decision 11).
+#[test]
+fn test_simulates_the_flows_of_a_file_without_tests() {
+    let out = nolos(&[
+        "test",
+        "examples/p2p.nolos",
+        "--simulate",
+        "timeout,late_success,crash_after(2)",
+    ]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}{}", stderr(&out));
+    for fault in ["timeout", "late_success", "crash_after(2)"] {
+        assert!(text.contains(&format!("PASS p2p::p2p [{fault}]")), "{text}");
+    }
+}
+
+/// A failure exits 1: here two faults on one facet (ADR-0047 decision 7), and an unknown fault.
+#[test]
+fn test_exits_1_on_a_failure() {
+    let out = nolos(&[
+        "test",
+        "examples/tests.nolos",
+        "--simulate",
+        "http_5xx_but_done",
+    ]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(
+        stdout(&out)
+            .contains("FAIL tests::cash_out_survives_late_success [http_5xx_but_done]: fault:"),
+        "{}",
+        stdout(&out)
+    );
+    let out = nolos(&["test", "examples/p2p.nolos", "--simulate", "no_such_fault"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("no fault `no_such_fault`"),
+        "{}",
+        stderr(&out)
+    );
 }
 
 /// `nolos build --target ts` writes the module, the barrel and the manifest (ADR-0036).

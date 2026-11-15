@@ -1,7 +1,7 @@
 //! Bodies: statements, expressions and patterns, checked against an expected type where one
 //! is known and synthesised otherwise (`03` §2.2).
 
-use nolos_diagnostics::{codes, Diagnostic, Label};
+use nolos_diagnostics::codes;
 use nolos_hir::{
     Arm, Block, BlockId, Body, BodyId, DefId, DefKind, ExprId, ExprKind, LocalId, PatId, PatKind,
     PreludeValue as V, Res, StmtKind, StrPart,
@@ -17,8 +17,6 @@ pub(crate) struct Bx<'p> {
     pub(crate) b: &'p Body,
     /// The declared result type.
     pub(crate) ret: TyId,
-    /// Whether a test-prelude value was used, for the N0006 note.
-    pub(crate) used_test_prelude: bool,
     /// The pattern of the reconcile arm being checked: the only place for `Timeout`.
     pub(crate) reconcile_arm: Option<PatId>,
     /// How many `defer` arms enclose this point (N0316).
@@ -48,7 +46,6 @@ impl<'p> Checker<'p> {
         let mut bx = Bx {
             b,
             ret,
-            used_test_prelude: false,
             reconcile_arm: None,
             defer_depth: 0,
             lambda_param: None,
@@ -62,19 +59,6 @@ impl<'p> Checker<'p> {
         let span = b.blocks[b.root].span;
         self.expect_at_tail(&bx, b.root, span, ret, found);
         self.check_captures(&bx);
-        if bx.used_test_prelude {
-            let name = p.text(p.defs[owner].name.symbol).to_owned();
-            self.out.diagnostics.push(Diagnostic::note(
-                codes::N0006,
-                format!("the test prelude in `{name}` is not type-checked until M4"),
-                Label::new(
-                    p.defs[owner].name.span,
-                    "uses `simulate`, `ledger` or fixtures",
-                ),
-                "expressions typed through the test prelude are not checked until the simulator \
-                 milestone M4 (ADR-0027); until then, type errors in them are not reported",
-            ));
-        }
         // Store fully resolved types.
         let mut types = std::mem::take(&mut bx.types);
         for (_, t) in types.exprs.iter_mut() {

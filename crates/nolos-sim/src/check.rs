@@ -14,7 +14,8 @@ use crate::world::World;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Violation {
     /// Which: `conservation`, `no orphan`, `agreement`, `crash equivalence`, `totality`,
-    /// `request twice`, `segment twice` or `sms twice`.
+    /// `request twice`, `segment twice`, `sms twice`, or `rail honesty (A1)` for a rail that
+    /// contradicted a final answer it gave (ADR-0047 decision 4).
     pub invariant: &'static str,
     /// What was wrong.
     pub detail: String,
@@ -94,6 +95,10 @@ pub fn after(w: &World) -> Vec<Violation> {
             .keys
             .get(&(binding.clone(), key.clone()))
             .is_some_and(|k| &k.hold == id);
+        // A rail that broke A1 is reported as such, below, not as the program's disagreement.
+        if req.is_some_and(|q| q.flipped) {
+            continue;
+        }
         match r.state {
             HoldState::Posted => match req {
                 Some(q) if q.hold == *id && q.fate == Final::Committed(r.amount.minor) => {}
@@ -113,6 +118,9 @@ pub fn after(w: &World) -> Vec<Violation> {
             },
             _ => {}
         }
+    }
+    for m in &w.rails.broken_a1 {
+        v("rail honesty (A1)", m.clone());
     }
     let mut posts: BTreeMap<&(String, String), usize> = BTreeMap::new();
     for p in &w.rails.posts {

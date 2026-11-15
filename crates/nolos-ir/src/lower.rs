@@ -74,6 +74,19 @@ impl Cx<'_> {
         format!("{module}::{}", self.p.text(d.name.symbol))
     }
 
+    /// A built-in extern of the test prelude, `test::<name>` (ADR-0047 decision 2).
+    pub fn declare_test_extern(&mut self, name: &str, params: Vec<Ty>, ret: Ty) {
+        if !self.module.externs.iter().any(|e| e.name == name) {
+            self.module.externs.push(Extern {
+                name: name.to_owned(),
+                params,
+                ret,
+                durable: false,
+                tariff: false,
+            });
+        }
+    }
+
     /// Records the signature of an extern, the first time it is called.
     pub fn declare_extern(&mut self, name: &str, params: Vec<Ty>, ret: Ty) {
         if !self.module.externs.iter().any(|e| e.name == name) {
@@ -172,8 +185,8 @@ pub(crate) fn word(p: &Package, res: Res, tail: &[String]) -> String {
     text
 }
 
-/// Lowers every flow and fn of a checked package. `@test` bodies have no IR until M4, and
-/// session bodies none until M5 (ADR-0033 decision 17). An `Err` is a compiler bug.
+/// Lowers every flow and fn of a checked package, `@test` functions as `test` (ADR-0047).
+/// Session bodies have no IR until M5 (ADR-0033 decision 17). An `Err` is a compiler bug.
 pub fn lower(
     package: &Package,
     mir: &Mir,
@@ -199,12 +212,10 @@ pub fn lower(
         let test = def.annotations.iter().any(|a| package.text(*a) == "test");
         let (kind, sig) = match &def.kind {
             DefKind::Flow(sig) => (FnKind::Flow, sig),
+            DefKind::Fn(sig) if test => (FnKind::Test, sig),
             DefKind::Fn(sig) => (FnKind::Fn, sig),
             _ => continue,
         };
-        if test {
-            continue;
-        }
         let ret = cx.ty(body.locals[body.ret].ty)?;
         cx.queue.push_back(Job {
             body,

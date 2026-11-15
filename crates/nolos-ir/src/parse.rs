@@ -732,6 +732,7 @@ impl Parser {
                 "fn" => m.functions.push(self.function(FnKind::Fn)?),
                 "arm" => m.functions.push(self.function(FnKind::Arm)?),
                 "closure" => m.functions.push(self.function(FnKind::Closure)?),
+                "test" => m.functions.push(self.function(FnKind::Test)?),
                 other => return Err(format!("unknown item `{other}`")),
             }
         }

@@ -228,7 +228,12 @@ pub fn module(package: &Module, path: &str, source: &str, version: &str) -> Resu
     let mut modules = BTreeSet::new();
     let mut functions = String::new();
     let mut durable: Vec<(String, Vec<u32>)> = Vec::new();
-    for f in &m.functions {
+    // `@test` functions run on the simulator, never in generated code (ADR-0047).
+    for f in m
+        .functions
+        .iter()
+        .filter(|f| f.kind != nolos_ir::FnKind::Test)
+    {
         let at = |e: String| format!("@{}: {e}", f.name);
         if !segment::segmented(f) {
             let gen = FnGen::new(&m, f, &mut im, &mut modules).map_err(at)?;

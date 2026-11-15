@@ -46,7 +46,7 @@ pub(crate) fn quote(
 }
 
 /// How a segment starts its run.
-enum Begin {
+pub(crate) enum Begin {
     /// Not the first segment: the lease is renewed.
     No,
     /// An invocation's first segment records it (ADR-0040).
@@ -56,11 +56,13 @@ enum Begin {
 }
 
 /// The request an outcome is about, for the deposit check (ADR-0044 decision 6).
-struct Delivered {
+pub(crate) struct Delivered {
     hold: String,
     binding: String,
     key: String,
     op: String,
+    /// The rail committed another amount (ADR-0047 decision 5).
+    mismatch: bool,
 }
 
 fn delivered(step: &Step) -> Option<Delivered> {
@@ -76,6 +78,7 @@ fn delivered(step: &Step) -> Option<Delivered> {
             binding: binding.clone(),
             key: key.clone(),
             op: op.clone(),
+            mismatch: false,
         }),
         Step::Status(Value::HoldProbe {
             hold,
@@ -88,6 +91,7 @@ fn delivered(step: &Step) -> Option<Delivered> {
             binding: binding.clone(),
             key: key.clone(),
             op: op.clone(),
+            mismatch: false,
         }),
         _ => None,
     }
@@ -100,6 +104,11 @@ pub struct Faults {
     pub n: Option<usize>,
     /// Every effect so far: `commit:<step>`, `rail`, `status`, `quote`.
     pub trace: Vec<String>,
+    /// The run to compare a crash with (ADR-0047 decision 12): at effect `n` the process
+    /// pauses for as long as a restart takes instead of crashing, so time-based faults see the
+    /// same clock; a pause right after a write-ahead loses that request, which a crashed process
+    /// never sent (ADR-0025 H1).
+    pub pause: bool,
 }
 
 /// One simulated process over a world.
@@ -111,6 +120,8 @@ pub struct Sim<'p> {
     pub faults: Faults,
     /// Conservation violations found after a commit: the effect number and what failed.
     pub found: Vec<(usize, String)>,
+    /// Whether the last rail answer was a commit for another amount.
+    pub(crate) last_mismatch: bool,
 }
 
 impl<'p> Sim<'p> {
@@ -132,21 +143,31 @@ impl<'p> Sim<'p> {
             w,
             faults: Faults::default(),
             found: Vec::new(),
+            last_mismatch: false,
         })
     }
 
-    fn interp(&self) -> Interp<'p> {
+    pub(crate) fn interp(&self) -> Interp<'p> {
         Interp { p: self.p }
     }
 
     /// A new process: no faults, and every lease of the dead one lapsed.
     pub fn restart(&mut self) {
         self.faults = Faults::default();
+        self.w.restarts += 1;
         self.w.now += DEFER_LEASE + 1;
     }
 
-    fn effect(&mut self, what: String) -> Result<(), SimError> {
+    pub(crate) fn effect(&mut self, what: String) -> Result<(), SimError> {
         self.faults.trace.push(what.clone());
+        if Some(self.faults.trace.len()) == self.faults.n && self.faults.pause {
+            self.faults.n = None;
+            self.w.now += DEFER_LEASE + 1;
+            if what == "commit:rail" {
+                self.w.rails.lose_next = true;
+            }
+            return Ok(());
+        }
         if Some(self.faults.trace.len()) == self.faults.n {
             return Err(SimError::Crash(format!(
                 "crash_after({}): {what}",
@@ -204,6 +225,10 @@ impl<'p> Sim<'p> {
                     .iter_mut()
                     .find(|d| &d.id == row)
                     .ok_or_else(|| SimError::Ir(format!("no defer row {row}")))?;
+                // A stale event (a duplicate callback) finds the row taken: no arm runs.
+                if r.state != RowState::Scheduled {
+                    return Err(SimError::Lost(format!("defer row {row} is {:?}", r.state)));
+                }
                 r.state = RowState::Running;
                 r.arm = Some(arm);
                 r.run.ir_hash = hash;
@@ -285,7 +310,7 @@ impl<'p> Sim<'p> {
     }
 
     /// Sends what the run's outbox has not sent, once each (ADR-0043 decision 4).
-    fn flush(&mut self, owner: &Owner) {
+    pub(crate) fn flush(&mut self, owner: &Owner) {
         let twice = self.p.sabotage.flush_twice;
         let prefix = owner.prefix();
         let Some(run) = self.w.run_mut(owner) else {
@@ -305,7 +330,7 @@ impl<'p> Sim<'p> {
     }
 
     /// `rt.status`: a lookup under the key, with A4 recorded as evidence (ADR-0044 decision 8).
-    fn status(&mut self, probe: &Value) -> Result<Value, SimError> {
+    pub(crate) fn status(&mut self, probe: &Value) -> Result<Value, SimError> {
         let Value::HoldProbe {
             hold,
             binding,
@@ -324,8 +349,13 @@ impl<'p> Sim<'p> {
             amount: amount.clone(),
             expiry: 0,
         };
-        let (out, not_found) = self.w.rails.lookup(binding, &h, key, op)?;
-        if not_found {
+        let now = self.w.now;
+        let (out, marks) = self
+            .w
+            .rails
+            .lookup(&mut self.w.ledger, binding, &h, key, op, now)?;
+        self.last_mismatch = marks.amount_mismatch;
+        if marks.not_found {
             if let Some(after) = self.w.rails.final_after(binding) {
                 if let Some((hid, at)) = self
                     .w
@@ -352,12 +382,20 @@ impl<'p> Sim<'p> {
                 op,
                 hold,
                 key,
+                party,
                 ..
             } => {
-                let (v, _) = self
-                    .w
-                    .rails
-                    .request(&mut self.w.ledger, binding, op, hold, key)?;
+                let now = self.w.now;
+                let (v, marks) = self.w.rails.request(
+                    &mut self.w.ledger,
+                    binding,
+                    op,
+                    hold,
+                    key,
+                    party.as_deref(),
+                    now,
+                )?;
+                self.last_mismatch = marks.amount_mismatch;
                 self.effect("rail".into())?;
                 v
             }
@@ -376,14 +414,14 @@ impl<'p> Sim<'p> {
                 self.effect("quote".into())?;
                 v
             }
-            Step::Done(_) | Step::Call { .. } => {
+            Step::Done(_) | Step::Call { .. } | Step::Host { .. } => {
                 return Err(SimError::Ir("not a network step".into()))
             }
         })
     }
 
     /// Runs frames until the bottom one returns.
-    fn drive(
+    pub(crate) fn drive(
         &mut self,
         owner: &Owner,
         mut begin: Begin,
@@ -412,9 +450,15 @@ impl<'p> Sim<'p> {
                     input = Some(v);
                 }
                 Step::Call { callee, args } => stack.push(self.interp().frame(&callee, &args)?),
+                Step::Host { .. } => return Err(SimError::Ir("a host step outside a test".into())),
                 other => {
-                    check = delivered(&other);
-                    input = Some(self.perform(&other)?);
+                    self.last_mismatch = false;
+                    let v = self.perform(&other)?;
+                    check = delivered(&other).map(|d| Delivered {
+                        mismatch: self.last_mismatch,
+                        ..d
+                    });
+                    input = Some(v);
                 }
             }
         }
@@ -430,6 +474,7 @@ impl<'p> Sim<'p> {
     /// retry, or resumes it from its last checkpoint once the lease lapsed.
     pub fn invoke(&mut self, flow: &str, args: &[Value], id: &str) -> Result<Value, SimError> {
         let owner = Owner::Inv(id.to_owned());
+        self.w.invoked += 1;
         let args_text = Value::List(args.to_vec()).journal();
         match self.w.invocations.get(id) {
             None => {
@@ -462,7 +507,7 @@ impl<'p> Sim<'p> {
     }
 
     /// Continues a run from its last checkpoint: a pending request by lookup only.
-    fn resume(&mut self, owner: &Owner, name: &str) -> Result<Value, SimError> {
+    pub(crate) fn resume(&mut self, owner: &Owner, name: &str) -> Result<Value, SimError> {
         let run = self
             .w
             .run_mut(owner)
@@ -501,13 +546,24 @@ impl<'p> Sim<'p> {
                 op,
                 hold,
                 key,
+                party,
                 ..
             } => {
+                self.last_mismatch = false;
                 let out = if self.p.sabotage.resend_on_resume {
                     // Sabotage: a resume that resends (no-request-twice's own test).
+                    let now = self.w.now;
                     self.w
                         .rails
-                        .request(&mut self.w.ledger, binding, op, hold, key)?
+                        .request(
+                            &mut self.w.ledger,
+                            binding,
+                            op,
+                            hold,
+                            key,
+                            party.as_deref(),
+                            now,
+                        )?
                         .0
                 } else {
                     let probe = Value::HoldProbe {
@@ -520,9 +576,22 @@ impl<'p> Sim<'p> {
                     };
                     self.status(&probe)?
                 };
-                (Some(out), delivered(&cp.step))
+                let d = delivered(&cp.step).map(|d| Delivered {
+                    mismatch: self.last_mismatch,
+                    ..d
+                });
+                (Some(out), d)
             }
-            Step::Status(p) => (Some(self.status(p)?), delivered(&cp.step)),
+            Step::Status(p) => {
+                self.last_mismatch = false;
+                let out = self.status(p)?;
+                let d = delivered(&cp.step).map(|d| Delivered {
+                    mismatch: self.last_mismatch,
+                    ..d
+                });
+                (Some(out), d)
+            }
+            Step::Host { .. } => return Err(SimError::Ir("a host step in a checkpoint".into())),
             Step::Quote {
                 from,
                 to,
@@ -542,7 +611,12 @@ impl<'p> Sim<'p> {
     }
 
     /// The fallback (ADR-0043 decision 5, ADR-0044 decision 2): escalate, journal, end.
-    fn interrupt(&mut self, owner: &Owner, name: &str, run: &RunRec) -> Result<Value, SimError> {
+    pub(crate) fn interrupt(
+        &mut self,
+        owner: &Owner,
+        name: &str,
+        run: &RunRec,
+    ) -> Result<Value, SimError> {
         let mut escalated = Vec::new();
         // An arm's captured holds as well as those it made (ADR-0044's note).
         let mut holds = run.holds.clone();
@@ -588,155 +662,6 @@ impl<'p> Sim<'p> {
         }
         Ok(result)
     }
-
-    /// One pass of the scheduler (`07` §3) over the rows due now.
-    pub fn run_due(&mut self) -> Result<(), SimError> {
-        if self.p.sabotage.ignore_defers {
-            return Ok(());
-        }
-        let now = self.w.now;
-        let ids: Vec<String> = self.w.defers.iter().map(|d| d.id.clone()).collect();
-        for id in ids {
-            let Some(row) = self.w.defers.iter().find(|d| d.id == id).cloned() else {
-                continue;
-            };
-            let owner = Owner::Defer(id.clone());
-            match row.state {
-                RowState::Done => {
-                    // A crash after the arm's last commit: its outbox goes now.
-                    self.flush(&owner);
-                }
-                RowState::Running if row.run.lease_until < now => {
-                    let name = format!("{}${}", row.defer_id, row.arm.clone().unwrap_or_default());
-                    self.resume(&owner, &name)?;
-                }
-                // Due at its next run, or at `until`, whichever comes first.
-                RowState::Scheduled
-                    if (row.next_run_at <= now || now >= row.until)
-                        && row.run.lease_until < now =>
-                {
-                    self.process(&row)?;
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    fn process(&mut self, row: &crate::world::DeferRow) -> Result<(), SimError> {
-        let owner = Owner::Defer(row.id.clone());
-        let (arm, payload) = if self.w.now >= row.until {
-            ("timeout", None)
-        } else {
-            let out = self.status(&row.probe)?;
-            self.effect("status".into())?;
-            match out {
-                Value::Enum(tag, p) if tag == "Committed" => ("committed", p.into_iter().next()),
-                Value::Enum(tag, p) if tag == "Aborted" => ("aborted", p.into_iter().next()),
-                _ => {
-                    self.reschedule(&row.id);
-                    return Ok(());
-                }
-            }
-        };
-        // ADR-0040: a hold escalated before its arm ran is refused, once.
-        let escalated: Vec<String> = row
-            .captured
-            .iter()
-            .filter_map(|v| match v {
-                Value::Hold(h) if self.w.ledger.state(&h.id) == Some(HoldState::Escalated) => {
-                    Some(h.id.clone())
-                }
-                _ => None,
-            })
-            .collect();
-        if !escalated.is_empty() {
-            self.w.emit(
-                "defer_refused",
-                format!(
-                    "{{\"arm\":{arm:?},\"defer\":{:?},\"holds\":{escalated:?}}}",
-                    row.id
-                ),
-            );
-            if let Some(r) = self.w.defers.iter_mut().find(|d| d.id == row.id) {
-                r.state = RowState::Done;
-                r.arm = Some(arm.to_owned());
-                r.refused = true;
-            }
-            return Ok(());
-        }
-        // ADR-0044 decision 6: a collection's report against its deposit.
-        if let Value::HoldProbe { hold, .. } = &row.probe {
-            if let Some((expected, deposited)) = self.w.ledger.collection_deposit(hold) {
-                let cause = match arm {
-                    "committed" if deposited != expected => Some(if deposited == 0 {
-                        "committed_without_deposit"
-                    } else {
-                        "short_deposit"
-                    }),
-                    "aborted" if deposited > 0 => Some("deposit_with_abort"),
-                    "timeout" if deposited != expected => Some("no_deposit_by_until"),
-                    _ => None,
-                };
-                if let Some(cause) = cause {
-                    if self.w.ledger.exception(hold, cause, arm).is_some() {
-                        self.w.emit(
-                            "deposit_mismatch",
-                            format!("{{\"cause\":{cause:?},\"holdId\":{hold:?}}}"),
-                        );
-                    }
-                    if arm == "committed" {
-                        self.reschedule(&row.id);
-                        return Ok(());
-                    }
-                }
-            }
-        }
-        let name = format!("{}${arm}", row.defer_id);
-        let mut inputs = row.captured.clone();
-        if let Some(p) = payload {
-            inputs.push(p);
-        }
-        let stack = vec![self.interp().frame(&name, &inputs)?];
-        self.drive(&owner, Begin::Arm(arm.to_owned()), stack, None, None)?;
-        Ok(())
-    }
-
-    fn reschedule(&mut self, id: &str) {
-        let now = self.w.now;
-        if let Some(r) = self.w.defers.iter_mut().find(|d| d.id == id) {
-            r.next_run_at = now + r.every;
-        }
-    }
-
-    /// Runs the scheduler until every row is done, moving the clock on (A2: `until` is finite).
-    pub fn settle(&mut self) -> Result<(), SimError> {
-        for _ in 0..10_000 {
-            self.run_due()?;
-            let open = self
-                .w
-                .defers
-                .iter()
-                .any(|d| d.state != RowState::Done || d.run.outbox.iter().any(|e| !e.sent));
-            if !open || self.p.sabotage.ignore_defers {
-                return Ok(());
-            }
-            // To the next time a row is due: its next run, its `until`, or its lease's end.
-            let next = self
-                .w
-                .defers
-                .iter()
-                .filter(|d| d.state != RowState::Done)
-                .map(|d| match d.state {
-                    RowState::Scheduled => d.next_run_at.min(d.until).max(d.run.lease_until + 1),
-                    _ => d.run.lease_until + 1,
-                })
-                .min()
-                .unwrap_or(self.w.now + 1);
-            self.w.now = next.max(self.w.now + 1);
-        }
-        Err(SimError::Runtime("the scheduler did not settle".into()))
-    }
 }
 
 /// The answer to a request never sent: its key belongs to another hold (ADR-0044 decision 5).
@@ -755,6 +680,11 @@ fn reconcile(w: &mut World, d: &Delivered, outcome: Value) -> Result<Value, SimE
     let Value::Enum(tag, payload) = &outcome else {
         return Ok(outcome);
     };
+    if d.mismatch {
+        // ADR-0023, ADR-0047 decision 5: a commit for another amount is an exception.
+        mismatch(w, &d.hold);
+        return Ok(outcome);
+    }
     let Some((expected, deposited)) = w.ledger.collection_deposit(&d.hold) else {
         return Ok(outcome);
     };
@@ -794,4 +724,14 @@ fn reconcile(w: &mut World, d: &Delivered, outcome: Value) -> Result<Value, SimE
             reference: None,
         }],
     ))
+}
+
+/// Opens the `commit_amount_mismatch` exception of `hold`, once, and journals it (ADR-0047).
+pub(crate) fn mismatch(w: &mut World, hold: &str) {
+    if w.ledger
+        .exception(hold, "commit_amount_mismatch", "")
+        .is_some()
+    {
+        w.emit("commit_amount_mismatch", format!("{{\"holdId\":{hold:?}}}"));
+    }
 }

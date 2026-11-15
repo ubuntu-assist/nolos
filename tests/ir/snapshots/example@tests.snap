@@ -2,3 +2,39 @@
 source: crates/nolos-driver/tests/ir.rs
 ---
 module tests
+rail cash_out::Orange_Money : rails::gsma::GsmaMM_v1_2
+extern @cash_out::cash_out(Customer, Agent, Amount<XAF, 0>, IdemKey) -> () durable
+extern @test::assert(Bool) -> ()
+extern @test::balance(Sim, Customer) -> Amount<XAF, 0>
+extern @test::balanced(TestLedger) -> Bool
+extern @test::late_success(Duration) -> Fault
+extern @test::run_until_idle(Sim) -> ()
+extern @test::simulate(Rail, [Fault]) -> Sim
+
+test @tests::cash_out_survives_late_success() -> () effects{journal,ledger,rail(cash_out::Orange_Money),reconcile} audit {
+bb0:
+  %lit: Duration = const.dur 75s
+  %t3: Fault = call @test::late_success(%lit)
+  %timeout: Fault = const.item timeout
+  %t2: [Fault] = list.make %timeout, %t3
+  %rail: Rail = const.item cash_out::Orange_Money
+  %sim: Sim = call @test::simulate(%rail, %t2)
+  %test_customer: Customer = const.item test_customer
+  %before: Amount<XAF, 0> = call @test::balance(%sim, %test_customer)
+  %t6: IdemKey = idem.new
+  %test_customer.1: Customer = const.item test_customer
+  %test_agent: Agent = const.item test_agent
+  %lit.1: Amount<XAF, 0> = const.amount 5000 XAF@0
+  call @cash_out::cash_out(%test_customer.1, %test_agent, %lit.1, %t6)
+  call @test::run_until_idle(%sim)
+  %test_customer.2: Customer = const.item test_customer
+  %t11: Amount<XAF, 0> = call @test::balance(%sim, %test_customer.2)
+  %lit.2: Amount<XAF, 0> = const.amount 5100 XAF@0
+  %t10: Amount<XAF, 0> = add.amount %t11, %lit.2
+  %t9: Bool = cmp.eq %t10, %before
+  call @test::assert(%t9)
+  %ledger: TestLedger = const.item ledger
+  %t12: Bool = call @test::balanced(%ledger)
+  call @test::assert(%t12)
+  return ()
+}

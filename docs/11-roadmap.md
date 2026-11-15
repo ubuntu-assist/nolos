@@ -126,7 +126,10 @@ sensible diagnostics and a full module.
       `nolos.toml` `[rails]` (user adapters); an FX adapter's `rate_source`, which lets lowering
       skip the quote checkpoint (ADR-0033); enforce `aborts_final = false` in `HttpRail` (a
       non-final failure is `Unknown` until `abort_final_after`, ADR-0022), then lift N0917
-      (ADR-0045). Never resending, and polling as the program's `defer reconcile`, are settled
+      (ADR-0045). With callbacks: the runtime journals and escalates a rail that
+      contradicts a final answer (`late_success_after_abort`, ADR-0047, which the simulator only
+      reports as a broken A1 until then), and `duplicate_callback` and `lost_callback` are
+      revisited with real callbacks (ADR-0047 models them without). Never resending, and polling as the program's `defer reconcile`, are settled
       by ADR-0039
 - [x] **nolos-sim core** (ADR-0046): an interpreter for verified IR with the runtime's contracts
       (segments, resume by lookup, the outbox, the scheduler, `DuplicateKey`, deposits, A4
@@ -151,7 +154,14 @@ sensible diagnostics and a full module.
       equivalence tests in the TS harness (ADR-0024); resume without resend, A4 as evidence only
       (`never_received`), arms never re-run, `until` clamped at retention, deposit/report
       mismatch (ADR-0025). Arm crash tests on memory, PGlite and Postgres
-- [ ] `nolos test --simulate`; soundness property suite (10k cases)
+- [ ] **`nolos test --simulate`** (ADR-0047): every fault of `08` §3 in `nolos-sim`, composed by
+      facet; `@test` functions typed and checked like any body, lowered to IR with the test
+      prelude as built-in externs, and run on the simulator; N0006 retired; `nolos test
+      <file> --simulate <faults>`, also for files without `@test` functions;
+      `examples/tests.nolos` passes unchanged
+- [ ] Soundness property suite (10k cases)
+- [ ] Multi-currency test balances: `sim.balance` in the currency the test asks for, not only
+      `Amount<XAF, 0>` (ADR-0047)
 - [ ] Differential testing sim vs generated TS
 - [ ] Speed up PGlite tests: migrate once into a snapshot and load it in each test, then remove
       the 20 s timeout of `ledger.pglite.test.ts` and `scheduler.pglite.test.ts` (2026-11-15)
