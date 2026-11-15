@@ -128,7 +128,7 @@ sensible diagnostics and a full module.
       non-final failure is `Unknown` until `abort_final_after`, ADR-0022), then lift N0917
       (ADR-0045). Never resending, and polling as the program's `defer reconcile`, are settled
       by ADR-0039
-- [ ] **nolos-sim core** (ADR-0046): an interpreter for verified IR with the runtime's contracts
+- [x] **nolos-sim core** (ADR-0046): an interpreter for verified IR with the runtime's contracts
       (segments, resume by lookup, the outbox, the scheduler, `DuplicateKey`, deposits, A4
       evidence, the `until` clamp), scripted rails read through each adapter's mapping, and the
       invariants of `03` §9 (conservation, no orphan, totality, agreement with the rail, crash
