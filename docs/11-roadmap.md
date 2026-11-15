@@ -92,7 +92,7 @@ sensible diagnostics and a full module.
       N0608 for a `Pin` live across a checkpoint, `Interrupted` only on an IR hash mismatch; then
       remove `createRuntime`'s `allowNonDurable` and the `NOT CRASH-SAFE` header (ADR-0036). A
       tripwire fails if this is ticked while the flag remains
-- [ ] **Typestate (G3)** for Hold and Collection: N0102 (orphan), N0103, N0108 (ADR-0042). It extends the
+- [x] **Typestate (G3)** for Hold and Collection: N0102 (orphan), N0103, N0108 (ADR-0042). It extends the
       lattice of `nolos-check`'s `typestate` module, whose `Reserved` and `Pending` elements
       the Pending stays local item built (ADR-0041); it is not a separate pass. Decided at the
       M3 review (prompt 30), to implement when M4 starts:

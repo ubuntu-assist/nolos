@@ -3,6 +3,10 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M4, Typestate (G3, ADR-0042): the `03` §5 automaton for holds and collections; N0103 for a
+  transition from the wrong state, a use after settling (never also N0101) and `capture` or
+  `split_by` on a collection; N0108; N0102 names the state; verifier rule 4. Ticked with 148cef9
+  fully green.
 - M4, Pending stays local (G1, ADR-0041): N0111 (a `Pending` hold or hold-bound evidence passed
   on, returned or stored, on the first element of the typestate lattice), N0112 (lists pairing a
   hold with a non-Copy value, or nesting lists of linear values) and verifier rule 8. Ticked with
