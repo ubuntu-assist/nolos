@@ -87,7 +87,8 @@ sensible diagnostics and a full module.
       (ADR-0033). First, before typestate: rule 8's tripwire is tied to this item
 - [ ] **Atomic segments**: each segment one ledger transaction across function frames, resume
       from checkpoints; then remove `createRuntime`'s `allowNonDurable` and the `NOT CRASH-SAFE`
-      header (ADR-0036). A tripwire fails if this is ticked while the flag remains
+      header (ADR-0036). A tripwire fails if this is ticked while the flag remains. The
+      invocation is then recorded in the first segment's transaction, not its own (ADR-0040)
 - [ ] **Typestate (G3)** for Hold and Collection: N0102 (orphan), N0103, N0108. Decided at the M3
       review (prompt 30), to implement when M4 starts:
       - (a) **Order:** "Pending stays local (G1)" (N0111, N0112, verifier rule 8) comes first,
@@ -123,7 +124,8 @@ sensible diagnostics and a full module.
       (ADR-0024); evidence naming `(key, hold)` under the finality rule, "never sent" and
       "internal origin" evidence, partial delivery, per-record release to policy
       destinations, one resolution per deposit or statement line (ADR-0025)
-- [ ] Durable segmented flows and defer arms: atomic segment transactions, checkpoints,
+- [ ] Durable segmented flows and defer arms (they replace M3's `Interrupted` with resume,
+      ADR-0040): atomic segment transactions, checkpoints,
       resume; key binding (`DuplicateKey`); `crash_after(n)` equivalence tests (ADR-0024);
       resume without resend (A4, `not_found`), arms never re-run, `until` clamped at
       retention, deposit events and deposit/report mismatch (ADR-0025)

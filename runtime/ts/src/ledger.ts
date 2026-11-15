@@ -1,6 +1,7 @@
 import { Amount } from "./amount.js";
 import { Abort, HoldProbe, Insufficient, Probe, Receipt, Reason } from "./evidence.js";
 import { AccountRef, Collection, Hold, HoldState, WalletRef } from "./hold.js";
+import { JsonValue } from "./jcs.js";
 import { Money, Remainder } from "./money.js";
 import { Result } from "./outcome.js";
 import { Quote } from "./quote.js";
@@ -24,6 +25,8 @@ export interface Escalation {
   readonly id: string;
   /** A hold, a collection, money in suspense, or a plain probe. */
   readonly kind: "hold" | "collection" | "suspense" | "probe";
+  /** Why the runtime escalated it, e.g. an interrupted invocation (ADR-0040). */
+  readonly context?: JsonValue;
 }
 
 /**
@@ -60,11 +63,13 @@ export interface Ledger {
   absorb(rest: Remainder, account: AccountRef): Promise<void>;
   /**
    * Puts a hold or collection (with any evidence), money, or a plain probe in front of a human
-   * (ADR-0024). A hold-bound probe is escalated with its hold.
+   * (ADR-0024). A hold-bound probe is escalated with its hold. `context` says why, when the
+   * runtime itself escalates, e.g. the holds of an interrupted invocation (ADR-0040).
    */
   escalate(
     target: Hold | Collection | Money | Remainder | Probe<unknown>,
     evidence?: Receipt | Abort | HoldProbe,
+    context?: JsonValue,
   ): Promise<Escalation>;
   /** A `Reserved` hold that was never sent, past its expiry, goes back to where it came from. */
   expire(hold: Hold | Collection): Promise<void>;

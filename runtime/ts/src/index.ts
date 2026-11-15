@@ -66,3 +66,6 @@ export type {
   Template,
   UnknownCause,
 } from "./http-rail.js";
+export { decodeValue, encodeValue, InMemoryInvocations, InvocationMismatch, LeaseLost } from "./invocations.js";
+export type { EscalatedHold, InvocationResult, InvocationRow, Invocations } from "./invocations.js";
+export type { FlowFn } from "./runtime.js";

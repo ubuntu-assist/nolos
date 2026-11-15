@@ -174,3 +174,8 @@ export function defers(rt: Runtime<Rails>): Readonly<Record<string, DeferArms>> 
     },
   };
 }
+
+/** The flows of this module by full name, for `createRuntime({ flows })` (ADR-0040). */
+export const flows = {
+  "remittance::remit": remit,
+};

@@ -155,3 +155,9 @@ export async function share(rt: Runtime<Rails>, m: Money, a: WalletRef, b: Walle
   await rt.ledger.credit(b, part_1);
   return;
 }
+
+
+/** The flows of this module by full name, for `createRuntime({ flows })` (ADR-0040). */
+export const flows = {
+  "durable::pay": pay,
+};

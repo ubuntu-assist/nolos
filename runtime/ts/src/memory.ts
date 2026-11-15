@@ -8,6 +8,7 @@ import { ISSUE, Money, Remainder, spend, unspend } from "./money.js";
 import { err, ok, Result } from "./outcome.js";
 import { Quote } from "./quote.js";
 import { divide, pow10, Rounding } from "./rounding.js";
+import { JsonValue } from "./jcs.js";
 
 /** One leg of a double-entry transaction. */
 export interface Entry {
@@ -462,6 +463,7 @@ export class InMemoryLedger implements Ledger {
   async escalate(
     target: Hold | Collection | Money | Remainder | Probe<unknown>,
     evidence?: Receipt | Abort | HoldProbe,
+    context?: JsonValue,
   ): Promise<Escalation> {
     await this.gate();
     return this.run(() => {
@@ -485,7 +487,7 @@ export class InMemoryLedger implements Ledger {
         r.state = "Escalated";
         kind = r.kind;
       }
-      const escalation = Object.freeze({ id, kind });
+      const escalation: Escalation = Object.freeze(context === undefined ? { id, kind } : { id, kind, context });
       this.st.s.escalations.push(escalation);
       return escalation;
     });

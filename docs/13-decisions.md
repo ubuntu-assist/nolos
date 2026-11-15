@@ -2041,6 +2041,57 @@ twice. None weakened.
 item is ticked once ADR-0027 (d) is amended (2026-11-09) so that N0006 blocks only the
 `nolos test --simulate` item. Host retries by invocation id remain M3's open runtime item.
 
+## ADR-0040 — Flow invocations in M3: record, lease, never re-run, `Interrupted` until resume
+**Status:** Accepted
+**Context:** M3's last item is flow invocations and the host retry by invocation id (ADR-0025
+C1, `03` §8). ADR-0025 records the invocation "in the transaction of the flow's first segment"
+and lets a retry "await it if the flow is still running". In M3 segments are not transactions
+and nothing resumes from a checkpoint (ADR-0036): resume is M4's **Atomic segments** and
+**Durable segmented flows**. Telling a slow run from a dead one also needs a lease, which
+`flows` did not have.
+
+**Decision:**
+1. **A retry after a crash never re-runs the flow and never resends** (ADR-0039). In M3 it
+   returns `Interrupted`, which is journaled (`invocation_interrupted`). M4's resume replaces
+   `Interrupted`.
+   - **`Interrupted` is never silent.** The retry escalates every hold or collection the
+     crashed run made and still owned, if it is `Reserved` or `Pending`, with its hold id, its
+     state and the invocation id in the escalation's context. A hold a scheduled `defer` took
+     over is the scheduler's, not the run's.
+   - The run releases a hold to its `defer` once `schedule` has returned. A crash in between
+     leaves the hold to both: the retry escalates it, and the ledger then refuses the arm's
+     `post` or `void` on an escalated hold, so nothing moves twice and a person sees it.
+     Releasing before scheduling would instead risk a hold nobody owns.
+   - Escalations happen before `Interrupted` is recorded, under the retry's lease: a crash
+     during them leaves the row running, and the next retry escalates what is still
+     `Reserved` or `Pending`.
+2. **The invocation is recorded in its own transaction**, just before the flow's first ledger
+   instruction. Recording it in the first segment's transaction comes with M4's Atomic
+   segments. A crash between the two leaves an invocation with nothing done, and a retry gets
+   `Interrupted` with nothing escalated.
+3. **Leases.** `flows` gains `lease_owner` and `lease_until` (migration `0003_invocations`, `07`
+   §2), and `flow_holds` records the holds a run made. The run renews its lease before each
+   ledger instruction once half of it has passed (5 minutes by default), and stops with
+   `LeaseLost` if another owner took it. A retry gets:
+   - **done:** the recorded result;
+   - **a live lease:** it waits, on a shared promise in the same process, by polling the row
+     otherwise;
+   - **an expired lease:** it takes the lease over, then `Interrupted` as in 1;
+   - **other arguments or another flow:** `InvocationMismatch`, and the flow does not run.
+4. **Generated code exports a `flows` table** per module, by full name, and
+   `createRuntime({ flows, invocations })` takes it; `rt.invoke(flow, args, { invocationId })`
+   runs one. Results are stored as JCS-canonical JSON with bigints, amounts, decimals and
+   percents tagged, and decoded back into runtime values (flow results are Copy, H4). The
+   argument hash is SHA-256 of the arguments' canonical JSON, like `requestHash`.
+5. `Ledger.escalate` takes an optional `context`, stored in the escalation's payload.
+
+**Guarantees affected:** none weakened. A host retry never re-runs a flow, and an interrupted
+run's money is always in front of a person until M4 resumes it.
+
+**Consequences:** M3's runtime item is complete. M4's Atomic segments item records the
+invocation in the first segment's transaction, and its Durable segmented flows item replaces
+`Interrupted` with resume.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

@@ -1,11 +1,13 @@
 // The runtime generated code calls (`07` §4, ADR-0036).
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { Amount, Locale } from "./amount.js";
 import { Clock, systemClock } from "./clock.js";
 import { invariant, NolosInternalError } from "./errors.js";
 import { Abort, HoldProbe, Probe, Reason, Receipt } from "./evidence.js";
 import { AccountRef, Collection, Hold } from "./hold.js";
+import { InvocationResult, Invocations } from "./invocations.js";
+import { makeInvoke } from "./invoke.js";
 import { canonicalize, JsonValue } from "./jcs.js";
 import { journalValue } from "./journal-value.js";
 import { Ledger } from "./ledger.js";
@@ -109,7 +111,20 @@ export interface Runtime<Rails = Record<string, RailClient>> {
   status(probe: HoldProbe | Probe<unknown>): Promise<Outcome<Receipt | unknown, Abort | Reason, HoldProbe | Probe<unknown>>>;
   /** The same runtime, with `ledger` in place of its ledger: a transaction's handle. */
   withLedger(ledger: Ledger): Runtime<Rails>;
+  /**
+   * Runs flow `flow` as invocation `invocationId`, once: a retry with the same id returns the
+   * recorded result, waits for the run in progress, or reports `Interrupted` after a crash
+   * (ADR-0025, ADR-0040). Other arguments under the same id throw `InvocationMismatch`.
+   */
+  invoke<T = unknown>(
+    flow: string,
+    args: readonly unknown[],
+    opts: { readonly invocationId: string },
+  ): Promise<InvocationResult<T>>;
 }
+
+/** A generated flow, as the `flows` table of a module exports it (ADR-0040). */
+export type FlowFn<Rails> = (rt: Runtime<Rails>, ...args: never[]) => Promise<unknown>;
 
 /** What `createRuntime` takes. */
 export interface RuntimeOptions<Rails> {
@@ -129,6 +144,16 @@ export interface RuntimeOptions<Rails> {
    * knows, or the runtime does not start. An M4 roadmap item removes this flag.
    */
   readonly allowNonDurable?: boolean;
+  /** The flows `invoke` can run, by full name: the generated modules' `flows` tables. */
+  readonly flows?: Readonly<Record<string, FlowFn<Rails>>>;
+  /** Where invocations are recorded: `InMemoryInvocations`, or `PostgresInvocations`. */
+  readonly invocations?: Invocations;
+  /** How long a run's lease lasts without renewal, in milliseconds (default 5 minutes). */
+  readonly leaseMs?: number;
+  /** How often a duplicate in another process checks a running invocation (default 200 ms). */
+  readonly pollMs?: number;
+  /** Who runs invocations here, for leases (default a random id per runtime). */
+  readonly owner?: string;
 }
 
 const missing = (what: string) => () => {
@@ -151,7 +176,10 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
         "to run it anyway (ADR-0036)",
     );
   }
-  const make = (ledger: Ledger): Runtime<Rails> => {
+  // Shared by every handle of this runtime, so an in-process duplicate joins the run.
+  const inflight = new Map<string, { argsHash: string; done: Promise<InvocationResult> }>();
+  const owner = o.owner ?? `rt-${randomUUID()}`;
+  const make = (ledger: Ledger, defers: Defers = o.defers): Runtime<Rails> => {
     const rt: Runtime<Rails> = {
       ledger,
       journal: o.journal,
@@ -159,7 +187,7 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
       rails: o.rails,
       fx: o.fx ?? { quote: missing("FX source") },
       notify: o.notify ?? { sms: missing("notifier") },
-      defers: o.defers,
+      defers,
       checkpoints: o.checkpoints ?? new CheckpointLog(),
       accounts: o.accounts ?? {},
       tariffs: o.tariffs ?? {},
@@ -169,7 +197,28 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
         invariant(client !== undefined, `no rail binding \`${probe.binding}\``);
         return client.status(probe) as Promise<Outcome<Receipt | unknown, Abort | Reason, HoldProbe | Probe<unknown>>>;
       },
-      withLedger: (other) => make(other),
+      withLedger: (other) => make(other, defers),
+      invoke(flow, args, opts) {
+        if (o.invocations === undefined || o.flows === undefined) {
+          throw new NolosInternalError("this runtime has no `flows` or `invocations` to invoke");
+        }
+        const run = makeInvoke(
+          {
+            flows: o.flows,
+            invocations: o.invocations,
+            owner,
+            leaseMs: o.leaseMs ?? 300_000,
+            pollMs: o.pollMs ?? 200,
+            runtime: (l, d) => make(l, d),
+            ledger,
+            defers,
+            now: () => rt.clock.now(),
+            journal: (kind, payload) => o.journal.emit(kind, payload),
+          },
+          inflight,
+        );
+        return run(flow, args, opts);
+      },
     };
     return rt;
   };

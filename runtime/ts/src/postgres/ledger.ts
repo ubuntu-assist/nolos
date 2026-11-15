@@ -3,7 +3,7 @@ import { Clock, systemClock } from "../clock.js";
 import { invariant, NolosInternalError, SplitFailed } from "../errors.js";
 import { Abort, HoldProbe, Insufficient, Probe, Receipt, Reason, unuseEvidence, useEvidence } from "../evidence.js";
 import { AccountRef, Collection, Hold, HoldState, WalletRef } from "../hold.js";
-import { canonicalize } from "../jcs.js";
+import { canonicalize, JsonValue } from "../jcs.js";
 import { DepositResult, Destination, Escalation, Ledger } from "../ledger.js";
 import { Entry } from "../memory.js";
 import { ISSUE, Money, Remainder, spend, unspend } from "../money.js";
@@ -220,13 +220,20 @@ export class PostgresLedger implements Ledger {
     invariant(a.scale === defaultScale(a.currency), `holds use ${a.currency}'s default scale`);
   }
 
-  private async escalation(sql: Sql, kind: Escalation["kind"], refId: string | null, payload: object): Promise<Escalation> {
+  private async escalation(
+    sql: Sql,
+    kind: Escalation["kind"],
+    refId: string | null,
+    payload: object,
+    context?: JsonValue,
+  ): Promise<Escalation> {
     const { id } = await this.nextId(sql, "e");
+    const full = context === undefined ? payload : { ...payload, context };
     await sql.query(
       "INSERT INTO escalations (id, kind, ref_id, payload_json, created_at) VALUES ($1, $2, $3, $4, $5)",
-      [id, kind, refId, canonicalize(payload as never), this.clock.now()],
+      [id, kind, refId, canonicalize(full as never), this.clock.now()],
     );
-    return Object.freeze({ id, kind });
+    return Object.freeze(context === undefined ? { id, kind } : { id, kind, context });
   }
 
   // --- setting up and inspecting, as InMemoryLedger -------------------------------------------
@@ -288,11 +295,14 @@ export class PostgresLedger implements Ledger {
   /** Every escalation, in order. */
   async escalations(): Promise<Escalation[]> {
     const rows = await this.run((_, sql) =>
-      sql.query<{ id: string; kind: Escalation["kind"] }>(
-        "SELECT id, kind FROM escalations ORDER BY created_at, length(id), id",
+      sql.query<{ id: string; kind: Escalation["kind"]; payload_json: string }>(
+        "SELECT id, kind, payload_json FROM escalations ORDER BY created_at, length(id), id",
       ),
     );
-    return rows.map((r) => Object.freeze({ id: r.id, kind: r.kind }));
+    return rows.map((r) => {
+      const context = (JSON.parse(r.payload_json) as { context?: JsonValue }).context;
+      return Object.freeze(context === undefined ? { id: r.id, kind: r.kind } : { id: r.id, kind: r.kind, context });
+    });
   }
 
   // --- the Ledger interface ------------------------------------------------------------------
@@ -490,13 +500,14 @@ export class PostgresLedger implements Ledger {
   async escalate(
     target: Hold | Collection | Money | Remainder | Probe<unknown>,
     evidence?: Receipt | Abort | HoldProbe,
+    context?: JsonValue,
   ): Promise<Escalation> {
     return this.run(async (h, sql) => {
       if (target instanceof Money || target instanceof Remainder) {
         invariant(evidence === undefined, "money is escalated without evidence");
         h.use(target, target instanceof Money ? "Money" : "Remainder");
         await h.move(sql, "custody", "suspense", target.amount.currency, target.amount.minor);
-        const e = await h.escalation(sql, "suspense", null, { amount: target.amount });
+        const e = await h.escalation(sql, "suspense", null, { amount: target.amount }, context);
         await sql.query(
           `INSERT INTO suspense (currency, amount_minor, origin_tx_id, escalation_id)
            VALUES ($1, $2::numeric, $3, $4)`,
@@ -506,7 +517,7 @@ export class PostgresLedger implements Ledger {
       }
       if (target instanceof Probe) {
         invariant(evidence === undefined, "a probe is its own evidence");
-        return h.escalation(sql, "probe", null, { binding: target.binding, key: target.key });
+        return h.escalation(sql, "probe", null, { binding: target.binding, key: target.key }, context);
       }
       const r = await h.record(sql, target);
       h.expectState(target, r, "Reserved", "Pending");
@@ -515,7 +526,7 @@ export class PostgresLedger implements Ledger {
       }
       await h.setState(sql, target.id, "Escalated");
       const kind = evidence instanceof Receipt ? "receipt" : evidence instanceof Abort ? "abort" : evidence === undefined ? "none" : "probe";
-      return h.escalation(sql, r.kind, target.id, { evidence: kind });
+      return h.escalation(sql, r.kind, target.id, { evidence: kind }, context);
     });
   }
 

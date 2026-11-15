@@ -12,7 +12,7 @@ compiler. The runtime must never contain business logic.
 | Evidence | `Receipt`, `Abort`, `HoldProbe` name their hold and are issued only by the runtime (`@nolos/runtime/internal`); the ledger accepts each once, for that hold. A plain `Probe<T>` carries no money (ADR-0031, ADR-0034) |
 | `Pin` | Renders as `<pin>`, refuses JSON, is read once by the operation that declares it; the journal rejects any payload that contains one (ADR-0026, ADR-0034) |
 | `Ledger` interface | Every ledger instruction of the IR (ADR-0034): `reserve`, `holdFunds`, `expect`, `markPending` (write-ahead), `post`, `void`, `capture`, `splitBy`, `credit`, `convert`, `absorb`, `escalate`, `expire`, `recordDeposit`, `settle`, `balance`, `state`, `transaction(fn)` (no `debit`, ADR-0024). Business failures are a `Result`; a misuse the compiler forbids throws `NolosInternalError`; a failed split throws `SplitFailed`. `InMemoryLedger` is the reference implementation: double-entry, atomic transactions that also undo used money and evidence. Collection accounts are flagged: every operation except an internal-custody `post` and `settle` refuses them, so a host cannot pass one as a `Wallet` (`01` §11). Each rail binding has its own collection account (`nolos.toml`, ADR-0023), with one sub-account per currency (ADR-0025). `settle(K, m)` requires `0 < m ≤ W(K) − owed(K) − U(K)`, per currency, where `owed(K)` is the expected amount of every `Collection` of that binding in `Pending` or `Escalated` and not yet resolved by a human, whatever the rail's outcome (ADR-0022, ADR-0025), and `U(K)` is the unattributed bucket. **Only deposit events credit `K`** (`recordDeposit(binding, railRef, amount)`, unique per `(binding, railRef)`); a report never moves money. A deposit counts up to its collection's expected amount; the excess, deposits matching no open collection, and deposits for closed collections become **unattributed records** in `U(K)` (ADR-0024, ADR-0025). `convert` runs against the **FX desk account** (per currency, not a wallet), consumes the quote, and returns `Err` with the input money when the desk lacks the target currency, the quote has expired, or the amount exceeds its `max`. Escalated money moves to the per-currency **suspense account** in the same transaction as the escalation, as one **suspense record** |
-| Invocations (ADR-0025) | `invoke(flow, args, { invocationId })`. The invocation (id, flow, argument hash) is recorded in the transaction of the flow's first segment, and its result when it ends. A retry with the same id returns the recorded result, or awaits it; it never re-runs the flow. The same id with different arguments fails with `InvocationMismatch` |
+| Invocations (ADR-0025, ADR-0040) | `rt.invoke(flow, args, { invocationId })`, over `createRuntime({ flows, invocations })` (`InMemoryInvocations` or `PostgresInvocations`). The invocation (id, flow, argument hash) is recorded with a lease, in M3 in its own transaction just before the first ledger instruction (M4: in the first segment's transaction), and its result, as JCS-canonical JSON, when it ends. A retry with the same id never re-runs the flow: it returns the recorded result, waits while the lease is live, or, once it has lapsed, takes it over and returns `Interrupted` after escalating every hold the run left `Reserved` or `Pending` (with the invocation id), journaled. M4 replaces `Interrupted` with resume. The same id with different arguments fails with `InvocationMismatch` |
 | Key binding (ADR-0024, ADR-0025) | `idem_keys` binds `(binding, key)` on first use to one hold id. A key reused for another hold is never sent: it returns `Aborted(DuplicateKey)`. A resume of the same hold returns the original result, or the rail's current status (lookup or status) if the original was `Unknown`. A rail's own duplicate-key rejection is delivered as `Unknown`, never `Aborted` |
 | Durable flows (ADR-0024, ADR-0025) | Flows and defer arms run as segmented state machines: one atomic ledger transaction per segment, a checkpoint (with its segment index) before each rail request, resume after a crash from the last checkpoint. **A checkpointed request is never resent**: it is resumed only by lookup or status. "Not found" is `Unknown` until the adapter's `not_found_final_after`, then final as never received (A4). A `Reserved` hold that was never sent may expire; expiry aborts the owning flow atomically: the hold returns to its wallet, everything else the flow owns is escalated, and the flow's checkpoints are deleted (as for a failed split) |
 | Rail-report checker | Under assumptions A1 and A1′ (`01` §4), a report that contradicts a final one (e.g. success after a final abort, or after `abort_final_after`) is journaled and sent to the `EscalationQueue` as a reconciliation exception. For adapters with `aborts_final = false`, non-final failures are delivered to programs as `Unknown`. A commit for an amount other than the hold's is journaled, opens a reconciliation exception, and is delivered as `Unknown`, never `Committed`; the hold itself is left to the program (ADR-0023). For a `Collection`, `Committed` is delivered only when the report says committed **and** the recorded deposit equals the expected amount; a deposit with an abort report, a commit with no deposit by `until`, or a short or long deposit is journaled and opens a reconciliation exception (ADR-0025). The same **finality rule** (`aborts_final`, `abort_final_after`, the amount match, `not_found_final_after`) decides whether evidence offered to the `EscalationQueue` is final |
@@ -315,6 +315,26 @@ CREATE TABLE checkpoints (
 );
 ```
 
+`0003_invocations.sql` (ADR-0040):
+
+```sql
+-- Invocation leases, and the holds an invocation made (ADR-0040).
+ALTER TABLE flows ADD COLUMN lease_owner text;
+ALTER TABLE flows ADD COLUMN lease_until bigint;
+ALTER TABLE flows ADD CONSTRAINT flows_running_has_lease
+  CHECK (state <> 'running' OR (lease_owner IS NOT NULL AND lease_until IS NOT NULL));
+
+-- Every hold or collection a flow made, until a scheduled `defer` takes it over. A retry that
+-- finds the flow interrupted escalates those still `Reserved` or `Pending`.
+CREATE TABLE flow_holds (
+  invocation_id  text NOT NULL REFERENCES flows (invocation_id) ON DELETE CASCADE,
+  hold_id        text NOT NULL,
+  hold_json      text NOT NULL,
+  released       boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (invocation_id, hold_id)
+);
+```
+
 ## 3. Defer execution contract
 
 The `DeferScheduler` (ADR-0035) runs this over the `defers` table of §2. Its collaborators are
@@ -363,10 +383,14 @@ const rt = createRuntime<Rails>({
   clock,
   // Required until M4 makes segments atomic: generated code is not crash-safe yet (ADR-0036).
   allowNonDurable: true,
+  // The generated `flows` tables, and where invocations are recorded (ADR-0040).
+  flows: { ...p2p.flows },
+  invocations: new PostgresInvocations(db),
 });
 
 // Host retries reuse the invocation id: the flow runs once (ADR-0025).
-const result = await rt.invoke("p2p", args, { invocationId: req.headers["idempotency-key"] });
+// `Done` with the flow's result, or `Interrupted` after a crash in M3, its holds escalated.
+const result = await rt.invoke("p2p::p2p", args, { invocationId: req.headers["idempotency-key"] });
 ```
 
 ## 5. Tests
