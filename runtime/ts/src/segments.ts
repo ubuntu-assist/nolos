@@ -28,7 +28,7 @@ import {
 } from "./invocations.js";
 import { canonicalize, JsonValue } from "./jcs.js";
 import { journalValue } from "./journal-value.js";
-import { issueHoldProbe } from "./internal.js";
+import { issueAbort, issueHoldProbe } from "./internal.js";
 import { Ledger } from "./ledger.js";
 import type { Defers, JournalSink, Notifier, RailClient, Runtime } from "./runtime.js";
 
@@ -44,6 +44,8 @@ export type Step =
       readonly args: readonly unknown[];
       readonly key: string;
       readonly hold: Hold | Collection;
+      /** The key was bound to another hold: never sent, `Aborted(DuplicateKey)` (ADR-0044). */
+      readonly duplicate?: boolean;
     }
   | { readonly tag: "status"; readonly next: number; readonly live: readonly unknown[]; readonly probe: HoldProbe | Probe<unknown> }
   | {
@@ -141,11 +143,44 @@ function tracking(ledger: Ledger, made: (h: Hold | Collection) => Promise<void>)
   });
 }
 
+/** `ledger`, adding to `dups` each hold whose write-ahead found its key bound to another. */
+function duplicates(ledger: Ledger, dups: Set<string>): Ledger {
+  return new Proxy(ledger, {
+    get(target, prop, receiver) {
+      const v: unknown = Reflect.get(target, prop, receiver);
+      if (typeof v !== "function") {
+        return v;
+      }
+      const method = (v as (...a: unknown[]) => unknown).bind(target);
+      if (prop !== "markPending") {
+        return method;
+      }
+      return async (hold: Hold | Collection, request: unknown) => {
+        const out = (await method(hold, request)) as "pending" | "duplicate";
+        if (out === "duplicate") {
+          dups.add(hold.id);
+        }
+        return out;
+      };
+    },
+  });
+}
+
+/** The program's answer to a request that was never sent: its key belongs to another hold. */
+const duplicateAbort = (hold: Hold | Collection) => ({ tag: "Aborted", value: issueAbort(hold.id, "DuplicateKey") }) as const;
+
 /** The pending step as stored: what a resume needs, encoded. */
 function storedStep(step: Exclude<Step, { tag: "done" }>): JsonValue {
   switch (step.tag) {
     case "rail":
-      return encodeLive({ tag: "rail", binding: step.binding, op: step.op, key: step.key, hold: step.hold });
+      return encodeLive({
+        tag: "rail",
+        binding: step.binding,
+        op: step.op,
+        key: step.key,
+        hold: step.hold,
+        ...(step.duplicate === true ? { duplicate: true } : {}),
+      });
     case "status":
       return encodeLive({ tag: "status", probe: step.probe });
     case "quote":
@@ -194,7 +229,8 @@ export class Dispatcher<Rails> {
           await w.claim(run.id, this.d.owner, leaseUntil);
         }
       }
-      const ledger = run !== undefined && w !== undefined ? tracking(tx, (h) => w.track(run.id, h)) : tx;
+      const dups = new Set<string>();
+      const ledger = duplicates(run !== undefined && w !== undefined ? tracking(tx, (h) => w.track(run.id, h)) : tx, dups);
       const notify: Notifier = {
         sms: async (to, text) => {
           const entry = { n, i: outbox.length, to, text };
@@ -223,7 +259,15 @@ export class Dispatcher<Rails> {
           return deferId;
         },
       };
-      const step = await seg(this.d.scoped(ledger, journal, notify, defers), ...inputs);
+      let step = await seg(this.d.scoped(ledger, journal, notify, defers), ...inputs);
+      if (step.tag === "rail" && dups.has(step.hold.id)) {
+        // ADR-0044 decision 5: journaled with the write-ahead; the request never leaves.
+        await journal.emit(
+          "duplicate_key",
+          journalValue({ binding: step.binding, key: step.key, hold: step.hold }) as JsonValue,
+        );
+        step = { ...step, duplicate: true };
+      }
       if (run !== undefined && w !== undefined) {
         if (step.tag === "done" && stack.length === 1) {
           const result: InvocationResult = { tag: "Done", value: step.value };
@@ -292,6 +336,9 @@ export class Dispatcher<Rails> {
     const rt = this.d.rt;
     switch (step.tag) {
       case "rail": {
+        if (step.duplicate === true) {
+          return duplicateAbort(step.hold);
+        }
         const client = (rt.rails as Record<string, Record<string, (...a: unknown[]) => Promise<unknown>> | undefined>)[step.binding];
         const op = client?.[step.op];
         invariant(op !== undefined, `no rail operation \`${step.binding}::${step.op}\``);
@@ -412,7 +459,7 @@ export class Dispatcher<Rails> {
     await this.flush({ id, flow: name, argsHash, count: cp.count, begin: false }, unsent);
     const stack: Frame[] = cp.frames.map((f) => ({ fn: f.fn, next: f.next, live: decodeValue(f.live) as unknown[] }));
     const pending = decodeValue(cp.step) as
-      | { tag: "rail"; binding: string; op: string; key: string; hold: Hold | Collection }
+      | { tag: "rail"; binding: string; op: string; key: string; hold: Hold | Collection; duplicate?: boolean }
       | { tag: "status"; probe: HoldProbe | Probe<unknown> }
       | { tag: "quote"; from: string; to: string; validMs: number; max: Amount }
       | { tag: "call"; fn: string; args: unknown[] }
@@ -421,6 +468,11 @@ export class Dispatcher<Rails> {
     let inputs: readonly unknown[];
     switch (pending.tag) {
       case "rail": {
+        if (pending.duplicate === true) {
+          // Never asked: the rail's answers under this key are about the other hold.
+          inputs = [...top.live, duplicateAbort(pending.hold)];
+          break;
+        }
         // Never a resend: the outcome comes from the adapter's lookup under the same key.
         const probe = issueHoldProbe(pending.hold.id, pending.binding, pending.key, pending.op, pending.hold.amount);
         inputs = [...top.live, await this.d.rt.status(probe)];

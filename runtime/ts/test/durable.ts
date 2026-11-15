@@ -101,7 +101,11 @@ class Switch {
   }
 
   /** A lookup by key (ADR-0039): the outcome of an executed request, else Unknown. */
+  /** How many lookups were asked. */
+  lookups = 0;
+
   async lookup(probe: HoldProbe): Promise<unknown> {
+    this.lookups += 1;
     const d = this.done.get(probe.key);
     return d === undefined
       ? { tag: "Unknown", value: probe }
@@ -471,6 +475,39 @@ export function durableSuite(name: string, make: MakeStorage): void {
       expect(defers.records).toHaveLength(1);
       // The write-ahead happened in segment 0, at `at + 5`: that is the request's send time.
       expect(defers.records[0]).toMatchObject({ sentAt: at + 5, retentionMs: FINALITY.idempotencyRetentionMs });
+    });
+
+    it("never sends a key bound to another hold: Aborted(DuplicateKey), journaled", async () => {
+      const { clock, a, ex, args, sw, defers, rt } = await p2pRun();
+      const first = await rt.invoke(ex.flow, args, { invocationId: "k1" });
+      // Another invocation, the same key: the switch already has it for the first hold.
+      const second = await process(a, clock, ex, sw, defers, [], {}, "a").invoke(ex.flow, args, { invocationId: "k2" });
+      expect(first).toEqual({ tag: "Done", value: { tag: "Ok", value: undefined } });
+      expect(second).toEqual(first);
+      expect(sw.posts).toEqual(["k-p2p"]);
+      expect(sw.lookups).toBe(0);
+      const kinds = await a.kinds();
+      expect(kinds.filter((k) => k === "duplicate_key")).toHaveLength(1);
+      expect(kinds.filter((k) => k === "void")).toHaveLength(1);
+      const alice = { kind: "wallet", id: "alice" } as WalletRef;
+      expect((await a.ledger.balance(alice, "XAF")).toString()).toBe(xaf(7_000n).toString());
+      await balanced(a.ledger);
+    });
+
+    it("resumes a duplicate's crash as the same abort, without asking the rail", async () => {
+      const { clock, a, again, ex, args, sw, defers, rt } = await p2pRun();
+      await rt.invoke(ex.flow, args, { invocationId: "k1" });
+      const crashed: Storage = { ...a, durable: crashing(a.durable, 1, []) };
+      await expect(process(crashed, clock, ex, sw, defers, [], {}, "a").invoke(ex.flow, args, { invocationId: "k2" })).rejects.toThrow(
+        Crash,
+      );
+      clock.advance(LEASE + 1);
+      const retry = await process(again(), clock, ex, sw, defers, [], {}, "b").invoke(ex.flow, args, { invocationId: "k2" });
+      expect(retry).toEqual({ tag: "Done", value: { tag: "Ok", value: undefined } });
+      expect(sw.posts).toEqual(["k-p2p"]);
+      expect(sw.lookups).toBe(0);
+      expect((await a.kinds()).filter((k) => k === "duplicate_key")).toHaveLength(1);
+      await balanced(a.ledger);
     });
 
     it("refuses the same id with other arguments", async () => {

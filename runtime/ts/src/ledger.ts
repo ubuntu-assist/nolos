@@ -41,7 +41,12 @@ export interface Ledger {
   /** Expects `amount` on `binding`'s collection account. */
   expect(binding: string, amount: Amount, opts: { expiresAt: number }): Promise<Collection>;
   /** Write-ahead before a rail request: `Reserved` → `Pending` (ADR-0024). */
-  markPending(hold: Hold | Collection, request: { binding: string; key: string; requestHash: string }): Promise<void>;
+  /**
+   * The write-ahead: `Pending`, with the key bound to the hold. A key already bound to another
+   * hold is not bound again: the hold is still `Pending` under it, and `"duplicate"` says the
+   * request must never be sent; the program gets `Aborted(DuplicateKey)` (ADR-0044 decision 5).
+   */
+  markPending(hold: Hold | Collection, request: { binding: string; key: string; requestHash: string }): Promise<"pending" | "duplicate">;
   /** When `key` was bound on `binding` by a write-ahead, if it was (ADR-0044 decision 7). */
   writeAheadAt(binding: string, key: string): Promise<number | undefined>;
   /** `Pending` → `Posted`. A hold's funds leave to the rail; a collection yields its recorded deposit. */

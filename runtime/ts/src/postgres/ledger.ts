@@ -354,8 +354,8 @@ export class PostgresLedger implements Ledger {
   async markPending(
     hold: Hold | Collection,
     request: { binding: string; key: string; requestHash: string },
-  ): Promise<void> {
-    await this.run(async (h, sql) => {
+  ): Promise<"pending" | "duplicate"> {
+    return this.run(async (h, sql) => {
       const r = await h.record(sql, hold);
       h.expectState(hold, r, "Reserved");
       if (r.kind === "collection") {
@@ -366,8 +366,6 @@ export class PostgresLedger implements Ledger {
         [request.binding, request.key],
       );
       const other = bound[0]?.hold_id;
-      // M4 turns this into `Aborted(DuplicateKey)` (ADR-0024, ADR-0035).
-      invariant(other === undefined || other === hold.id, `key ${request.key} is bound to hold ${other ?? "?"}`);
       if (other === undefined) {
         await sql.query(
           "INSERT INTO idem_keys (binding, key, hold_id, request_hash, created_at) VALUES ($1, $2, $3, $4, $5)",
@@ -379,8 +377,11 @@ export class PostgresLedger implements Ledger {
          version = version + 1 WHERE id = $1`,
         [hold.id, request.binding, request.key, request.requestHash],
       );
+      // ADR-0044 decision 5: the key belongs to another hold; this request is never sent.
+      return other === undefined || other === hold.id ? "pending" : "duplicate";
     });
   }
+
 
   async writeAheadAt(binding: string, key: string): Promise<number | undefined> {
     return this.run(async (_, sql) => {

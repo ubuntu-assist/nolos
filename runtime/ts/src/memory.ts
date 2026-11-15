@@ -49,7 +49,6 @@ interface State {
   unattributed: Unattributed[];
   suspense: { currency: string; minor: bigint; escalation: string }[];
   escalations: Escalation[];
-  /** `binding|key` → the hold it is bound to (ADR-0024, ADR-0035). */
   /** `binding|key` → the hold it is bound to, and when the write-ahead bound it. */
   keys: Map<string, { hold: string; at: number; neverReceivedAt?: number }>;
   next: number;
@@ -325,9 +324,9 @@ export class InMemoryLedger implements Ledger {
   async markPending(
     hold: Hold | Collection,
     request: { binding: string; key: string; requestHash: string },
-  ): Promise<void> {
+  ): Promise<"pending" | "duplicate"> {
     await this.gate();
-    this.run(() => {
+    return this.run(() => {
       const r = this.record(hold);
       this.expectState(hold, r, "Reserved");
       if (r.kind === "collection") {
@@ -335,8 +334,6 @@ export class InMemoryLedger implements Ledger {
       }
       const bound = `${request.binding}|${request.key}`;
       const other = this.st.s.keys.get(bound)?.hold;
-      // M4 turns this into `Aborted(DuplicateKey)` (ADR-0024, ADR-0035).
-      invariant(other === undefined || other === hold.id, `key ${request.key} is bound to hold ${other ?? "?"}`);
       if (other === undefined) {
         this.st.s.keys.set(bound, { hold: hold.id, at: this.clock.now() });
       }
@@ -344,8 +341,11 @@ export class InMemoryLedger implements Ledger {
       r.binding = request.binding;
       r.key = request.key;
       r.requestHash = request.requestHash;
+      // ADR-0044 decision 5: the key belongs to another hold; this request is never sent.
+      return other === undefined || other === hold.id ? "pending" : "duplicate";
     });
   }
+
 
   post(hold: Hold, receipt: Receipt): Promise<void>;
   post(collection: Collection, receipt: Receipt): Promise<Money>;

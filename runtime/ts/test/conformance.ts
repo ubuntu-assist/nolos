@@ -404,11 +404,14 @@ export function conformance(
         const { ledger, alice } = await setup();
         const a = unwrap(await ledger.reserve(alice, xaf(1n), { expiresAt }));
         const b = unwrap(await ledger.reserve(alice, xaf(1n), { expiresAt }));
-        await ledger.markPending(a, { binding: "mtn", key: "same", requestHash: "h" });
-        await expect(ledger.markPending(b, { binding: "mtn", key: "same", requestHash: "h" })).rejects.toThrow(
-          "is bound to hold",
-        );
-        await ledger.markPending(b, { binding: "orange", key: "same", requestHash: "h" });
+        const c = unwrap(await ledger.reserve(alice, xaf(1n), { expiresAt }));
+        expect(await ledger.markPending(a, { binding: "mtn", key: "same", requestHash: "h" })).toBe("pending");
+        // ADR-0044 decision 5: reported, not bound, and the hold can be voided with the abort.
+        expect(await ledger.markPending(b, { binding: "mtn", key: "same", requestHash: "h" })).toBe("duplicate");
+        expect(await ledger.state(b)).toBe("Pending");
+        await ledger.void(b, issueAbort(b.id, "DuplicateKey"));
+        expect(await ledger.state(b)).toBe("Voided");
+        expect(await ledger.markPending(c, { binding: "orange", key: "same", requestHash: "h" })).toBe("pending");
       });
 
       it("expiry cannot race the write-ahead: one wins, and money is conserved", async () => {
