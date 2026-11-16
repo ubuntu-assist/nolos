@@ -29,7 +29,10 @@ export async function freshDb(clock: Clock): Promise<Db> {
   const admin = new pg.Pool({ connectionString: URL, max: 1 });
   await admin.query(`CREATE SCHEMA ${schema}`);
   await admin.end();
-  const pool = new pg.Pool({ connectionString: URL, max: 8, options: `-c search_path=${schema}` });
+  // Each test makes its own database and the pools live until the file ends, so idle
+  // connections close at once: suites with many fresh databases (one per crash point) would
+  // otherwise exhaust Postgres's `max_connections` (53300).
+  const pool = new pg.Pool({ connectionString: URL, max: 8, idleTimeoutMillis: 100, options: `-c search_path=${schema}` });
   pools.push(pool);
   const db = pgDb(pool);
   await migrate(db, clock);
