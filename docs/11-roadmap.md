@@ -166,7 +166,7 @@ sensible diagnostics and a full module.
 - [ ] Speed up PGlite tests: migrate once into a snapshot and load it in each test, then remove
       the 20 s timeout of `ledger.pglite.test.ts` and `scheduler.pglite.test.ts` (2026-11-15)
 
-- [ ] Split failure: when `split`'s parts don't fit, stop and escalate everything the flow owns,
+- [x] Split failure: when `split`'s parts don't fit, stop and escalate everything the flow owns,
       per the spec (`05` §2, ADR-0024), in both the TS runtime and `nolos-sim`, with a test in
       each. Today the runtime throws `SplitFailed` and the simulator stops with
       `SimError::SplitFailed` (ADR-0046)
