@@ -184,6 +184,9 @@ sensible diagnostics and a full module.
 - [ ] `nolos-lsp`: diagnostics, hover (types + hold state), go-to-definition
 - [ ] `nolos fmt`
 - [ ] Localised keyword table (French)
+- [ ] Settlement bounds and evidence-based closing of escalations, human resolution included, in
+      `nolos-sim` and checked by the soundness suite (`03` §9; moved out of the suite by
+      ADR-0049)
 
 **Accept:** corpus items 7, 8 rejected; LSP shows diagnostics live in VS Code on all examples.
 

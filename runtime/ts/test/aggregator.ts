@@ -85,7 +85,7 @@ export class FakeAggregator {
     r.state = state;
     this.requests.set(r.id, r);
     if (r.kind === "charges" && state === "COMPLETED" && this.ledger !== undefined) {
-      await this.ledger.recordDeposit(BINDING, `pr-${r.id}`, Amount.of(BigInt(r.amount), r.currency, 0));
+      await this.ledger.recordDeposit(BINDING, `pr-${r.id}`, Amount.of(BigInt(r.amount), r.currency, 0), r.id);
     }
   }
 

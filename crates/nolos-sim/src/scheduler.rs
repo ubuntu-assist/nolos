@@ -38,6 +38,11 @@ impl Sim<'_> {
                         && row.run.lease_until < now =>
                 {
                     self.process(&row)?;
+                    if std::mem::take(&mut self.pass_lost) {
+                        // A pause stood for a crash: a new pass starts at once, as the restarted
+                        // process's does, over every due row in order.
+                        return self.run_due();
+                    }
                     // `duplicate_callback`: the rail's event comes again. The row is taken, so
                     // no arm runs twice (ADR-0047 decision 6).
                     if self.duplicate_events(&row) {
@@ -63,6 +68,16 @@ impl Sim<'_> {
     }
 
     fn process(&mut self, row: &crate::world::DeferRow) -> Result<(), SimError> {
+        // The row as stored now, not a copy taken earlier: a duplicate event about a row another
+        // pass already took does nothing, as the runtime's lease re-check ensures (ADR-0049's
+        // note).
+        let Some(row) = self.w.defers.iter().find(|d| d.id == row.id).cloned() else {
+            return Ok(());
+        };
+        if row.state != RowState::Scheduled {
+            return Ok(());
+        }
+        let row = &row;
         let owner = Owner::Defer(row.id.clone());
         let (arm, payload) = if self.w.now >= row.until {
             ("timeout", None)
@@ -70,6 +85,12 @@ impl Sim<'_> {
             self.last_mismatch = false;
             let out = self.status(&row.probe)?;
             self.effect("status".into())?;
+            if std::mem::take(&mut self.reask) {
+                // The answer is lost, as a crash loses it: the row stays as it was, and this pass
+                // ends where a crashed process's would (ADR-0049's note).
+                self.pass_lost = true;
+                return Ok(());
+            }
             match out {
                 Value::Enum(tag, p) if tag == "Committed" => ("committed", p.into_iter().next()),
                 Value::Enum(tag, p) if tag == "Aborted" => ("aborted", p.into_iter().next()),
@@ -192,6 +213,6 @@ impl Sim<'_> {
             };
             self.w.now = next.max(now + 1);
         }
-        Err(SimError::Runtime("the scheduler did not settle".into()))
+        Err(SimError::Termination("the scheduler did not settle".into()))
     }
 }

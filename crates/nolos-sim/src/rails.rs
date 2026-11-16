@@ -371,11 +371,11 @@ impl Rails {
             if deposited > 0 {
                 let a = Amount::of(deposited, &r.currency, r.scale)?;
                 let reference = format!("ref-{key}");
-                ledger.record_deposit(binding, &reference, &a)?;
+                ledger.record_deposit(binding, &reference, &a, Some(key))?;
                 self.deliveries += 1;
                 if r.deposit == Some(Deposit::DuplicateCallback) {
                     // The rail's event, delivered again: recorded once (ADR-0025).
-                    ledger.record_deposit(binding, &reference, &a)?;
+                    ledger.record_deposit(binding, &reference, &a, Some(key))?;
                     self.deliveries += 1;
                 }
             }

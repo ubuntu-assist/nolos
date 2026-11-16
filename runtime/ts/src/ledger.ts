@@ -101,8 +101,12 @@ export interface Ledger {
   collectionDeposit(holdId: string): Promise<{ readonly expected: Amount; readonly deposited: Amount } | undefined>;
   /** A `Reserved` hold that was never sent, past its expiry, goes back to where it came from. */
   expire(hold: Hold | Collection): Promise<void>;
-  /** A deposit event: the only thing that credits a collection account (ADR-0025). */
-  recordDeposit(binding: string, railRef: string, amount: Amount): Promise<DepositResult>;
+  /**
+   * A deposit event: the only thing that credits a collection account (ADR-0025). It counts for
+   * the open collection whose request was sent under `key` on `binding`, and only that one
+   * (ADR-0049); with no key, or a key that names no open collection, it goes to `U(K)`.
+   */
+  recordDeposit(binding: string, railRef: string, amount: Amount, key: string | undefined): Promise<DepositResult>;
   /** Takes `amount` out of `binding`'s collection account, within `W(K) − owed(K) − U(K)`. */
   settle(binding: string, amount: Amount): Promise<Result<Money, Insufficient>>;
   /** What `of` holds in `currency`, outside holds. */

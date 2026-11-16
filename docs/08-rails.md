@@ -288,7 +288,12 @@ of that binding in `Pending` or `Escalated` and not yet resolved by a human, **w
 rail's outcome** (ADR-0022). So every `post` on an internal-custody hold can always be paid,
 and the runtime never needs to know an outcome the rail has not reported.
 
-**Unattributed deposits (ADR-0024, ADR-0025).** A deposit that matches no open collection, the
+**Deposits are matched by key (ADR-0049).** A deposit event carries the idempotency key of the
+request it settles, and counts only for the open collection sent under that key on that binding.
+An adapter's callback must pass the key (or the correlation id the rail echoes it as); a deposit
+without one is unattributed. Matching by amount, order or any other guess is never done.
+
+**Unattributed deposits (ADR-0024, ADR-0025).** A deposit with no key or one that matches no open collection, the
 part of a deposit above its collection's expected amount, and a deposit for a collection a
 human already closed go to the binding's **unattributed** bucket `U(K)`, one record each.
 `U(K)` is never settled automatically: a human releases each record in full, from rail

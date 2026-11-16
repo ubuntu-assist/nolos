@@ -765,11 +765,15 @@ impl Ledger {
     }
 
     /// A deposit event (ADR-0025 H4): up to what an open collection still expects, the rest to `U(K)`.
+    /// A deposit event (ADR-0025): it counts for the open collection whose request was sent
+    /// under `key` on `binding`, and only that one (ADR-0049); with no key, or a key that names
+    /// no open collection, it goes to `U(K)`.
     pub fn record_deposit(
         &mut self,
         binding: &str,
         rail_ref: &str,
         amount: &Amount,
+        key: Option<&str>,
     ) -> Result<(), SimError> {
         let k = (binding.to_owned(), rail_ref.to_owned());
         if self.deposits.contains_key(&k) {
@@ -783,24 +787,28 @@ impl Ledger {
         )?;
         let mut left = amount.minor;
         let mut collection = None;
-        for id in self.order.clone() {
-            let Some(r) = self.holds.get_mut(&id) else {
-                continue;
-            };
-            let open = matches!(r.state, HoldState::Pending | HoldState::Reserved);
-            if r.kind != HoldKind::Collection
-                || r.binding.as_deref() != Some(binding)
-                || r.amount.currency != amount.currency
-                || !open
-            {
-                continue;
-            }
-            if r.deposited < r.amount.minor {
-                let take = left.min(r.amount.minor - r.deposited);
-                r.deposited += take;
-                left -= take;
-                collection = Some(id);
-                break;
+        // ADR-0049: only the collection the key names, never a guess such as the oldest open one.
+        let id = key.and_then(|k| {
+            self.keys
+                .get(&(binding.to_owned(), k.to_owned()))
+                .map(|r| r.hold.clone())
+        });
+        if let Some(id) = id {
+            if let Some(r) = self.holds.get_mut(&id) {
+                let open = matches!(r.state, HoldState::Pending | HoldState::Reserved);
+                if r.kind == HoldKind::Collection
+                    && r.binding.as_deref() == Some(binding)
+                    && r.amount.currency == amount.currency
+                    && open
+                {
+                    // Up to its expected amount; the excess goes to `U(K)`.
+                    let take = left.min(r.amount.minor - r.deposited);
+                    if take > 0 {
+                        r.deposited += take;
+                        left -= take;
+                        collection = Some(id);
+                    }
+                }
             }
         }
         if left > 0 {

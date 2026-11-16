@@ -38,7 +38,7 @@ class Rails {
     }
     const ref = `ref-${key}`;
     if (hold.kind === "collection") {
-      await this.ledger.recordDeposit(binding, ref, hold.amount);
+      await this.ledger.recordDeposit(binding, ref, hold.amount, key);
     }
     this.done.set(key, { hold: hold.id, ref, amount: hold.amount });
     if (key.startsWith("late")) {

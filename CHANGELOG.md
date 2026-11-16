@@ -3,6 +3,29 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M4, soundness property suite (ADR-0049): `crates/nolos-sim/tests/soundness.rs` renders random
+  flows (reserve, expect, split, split_by, hold_funds, capture, convert, rail calls on two
+  bindings, status, defer reconcile, escalate, credit, durable and frameless fn calls, sms)
+  through the whole checker, with faults drawn per binding by facet plus `crash_after`,
+  `host_retry` and `reuse_key`, and checks every ADR-0046 invariant, crash equivalence and
+  termination (a step bound, `SimError::Termination`). 10k cases with the recorded seed
+  `0x4e4f4c4f5336` in the CI job `soundness`, 100k nightly with a new seed; the discard rate is
+  printed (0%). Shrunk regressions in `tests/soundness/` run on every `cargo test`. Settlement
+  bounds and evidence-based closing move to their own item before the pilot gate.
+- **P0 found by the soundness suite: deposits credited to the wrong collection** (ADR-0049). The
+  in-memory and Postgres ledgers and the simulator credited a deposit to the oldest open
+  collection of its binding, so with two open collections a deposit for the second counted for
+  the first and its `Committed` report opened a spurious `committed_without_deposit` exception.
+  `recordDeposit(binding, railRef, amount, key)` now credits only the open collection sent under
+  `key`; no key, or one naming no open collection, goes to `U(K)`. Migration
+  `0008_deposit_key.sql`; a conformance case on memory, PGlite and Postgres with two collections
+  and deposits in reverse order.
+- P0s found by the soundness suite in the simulator: a crash in a `host_retry` or `reuse_key`
+  invocation escaped instead of being retried; the run a crash is compared with kept network
+  answers a crash loses (it now drops them and asks again by lookup, ends the scheduler's pass,
+  and loses no request after a `DuplicateKey` write-ahead); the scheduler processed a duplicate
+  event from a stale row and refused a row whose arm had run. `run_flow` reports conservation
+  after each commit, as `run_test` does.
 - M4, split failure (ADR-0048, a67906f): a `split` or `split_by` whose parts do not fit stops the
   flow and, in the failing segment's transaction, escalates everything it owns, its callers'
   frames included: holds and collections still `Reserved` or `Pending` with their evidence,

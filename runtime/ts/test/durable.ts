@@ -94,7 +94,7 @@ class Switch {
     const ref = `ref-${key}`;
     if (hold.kind === "collection" && this.deposit !== "none") {
       const minor = this.deposit === "short" ? hold.amount.minor - 1n : hold.amount.minor;
-      await this.ledger.recordDeposit(binding, ref, Amount.of(minor, hold.amount.currency, hold.amount.scale));
+      await this.ledger.recordDeposit(binding, ref, Amount.of(minor, hold.amount.currency, hold.amount.scale), key);
     }
     if (this.deposit === "abort_with") {
       return { tag: "Aborted", value: issueAbort(hold.id, "declined") };

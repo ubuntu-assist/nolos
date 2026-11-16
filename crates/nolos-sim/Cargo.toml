@@ -18,3 +18,4 @@ sha2 = "=0.10.9"
 [dev-dependencies]
 nolos-driver = { version = "0.0.0", path = "../nolos-driver" }
 nolos-span = { version = "0.0.0", path = "../nolos-span" }
+proptest = "1.8.0"

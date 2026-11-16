@@ -626,7 +626,7 @@ export class PostgresLedger implements Ledger {
     });
   }
 
-  async recordDeposit(binding: string, railRef: string, amount: Amount): Promise<DepositResult> {
+  async recordDeposit(binding: string, railRef: string, amount: Amount, key: string | undefined): Promise<DepositResult> {
     return this.run(async (h, sql) => {
       const [seen] = await sql.query<{ hold_id: string | null; amount: string; attributed: string }>(
         `SELECT hold_id, amount_minor::text AS amount, attributed_minor::text AS attributed
@@ -643,13 +643,19 @@ export class PostgresLedger implements Ledger {
         };
       }
       await h.move(sql, `external:${binding}`, `K:${binding}`, amount.currency, amount.minor);
-      const [open] = await sql.query<{ id: string; amount: string; deposited: string }>(
-        `SELECT id, amount_minor::text AS amount, deposited_minor::text AS deposited FROM holds
-         WHERE kind = 'collection' AND binding = $1 AND currency = $2 AND state IN ('Pending', 'Reserved')
-           AND deposited_minor < amount_minor
-         ORDER BY seq LIMIT 1 FOR UPDATE`,
-        [binding, amount.currency],
-      );
+      // ADR-0049: only the collection the key names, never a guess such as the oldest open one.
+      const [open] =
+        key === undefined
+          ? []
+          : await sql.query<{ id: string; amount: string; deposited: string }>(
+              `SELECT h.id, h.amount_minor::text AS amount, h.deposited_minor::text AS deposited
+               FROM idem_keys k JOIN holds h ON h.id = k.hold_id
+               WHERE k.binding = $1 AND k.key = $2 AND h.kind = 'collection' AND h.binding = $1
+                 AND h.currency = $3 AND h.state IN ('Pending', 'Reserved')
+                 AND h.deposited_minor < h.amount_minor
+               FOR UPDATE OF h`,
+              [binding, key, amount.currency],
+            );
       let left = amount.minor;
       if (open !== undefined) {
         const room = BigInt(open.amount) - BigInt(open.deposited);
@@ -661,9 +667,18 @@ export class PostgresLedger implements Ledger {
         );
       }
       const [dep] = await sql.query<{ id: string }>(
-        `INSERT INTO deposits (binding, rail_ref, currency, amount_minor, hold_id, attributed_minor, received_at)
-         VALUES ($1, $2, $3, $4::numeric, $5, $6::numeric, $7) RETURNING id::text AS id`,
-        [binding, railRef, amount.currency, amount.minor.toString(), open?.id ?? null, (amount.minor - left).toString(), h.clock.now()],
+        `INSERT INTO deposits (binding, rail_ref, currency, amount_minor, hold_id, attributed_minor, received_at, idem_key)
+         VALUES ($1, $2, $3, $4::numeric, $5, $6::numeric, $7, $8) RETURNING id::text AS id`,
+        [
+          binding,
+          railRef,
+          amount.currency,
+          amount.minor.toString(),
+          open?.id ?? null,
+          (amount.minor - left).toString(),
+          h.clock.now(),
+          key ?? null,
+        ],
       );
       if (left > 0n) {
         await sql.query(

@@ -252,6 +252,8 @@ pub struct World {
     pub invoked: usize,
     /// How many times a process crashed and another took over.
     pub restarts: usize,
+    /// Instructions executed so far, across processes (ADR-0049's step bound).
+    pub steps: u64,
 }
 
 impl World {

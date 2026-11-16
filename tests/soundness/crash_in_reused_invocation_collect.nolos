@@ -1,0 +1,69 @@
+// Soundness regression (ADR-0049), shrunk: `crash_after(4)` with `reuse_key` executed a
+// collection's debit after the crash that the run without the crash never sent.
+// wallet: 100000
+// usd: 0
+// net: 100
+// gross: 100
+// Switch:
+// Momo:
+// process: crash_after(4), reuse_key
+import rails::mojaloop
+import rails::gsma
+import fx
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+rail Momo : GsmaMM_v1_2 { idempotency = reject }
+account fees: Account<XAF>
+account pool: Account<XAF>
+account dust: Account<USD>
+
+type Payee = { msisdn: Msisdn, gross: Amount<XAF, 0> }
+
+fn send_d(h: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(h, to, key) {
+    Committed(r) => h.post(r)
+    Aborted(why) => h.void(why)
+    Unknown(p) => match p.status() {
+      Committed(r) => h.post(r)
+      Aborted(why) => h.void(why)
+      Unknown(q) => escalate(h, q)
+    }
+  }
+}
+
+fn take_fee(m: Money<XAF, 0>, net: Amount<XAF, 0>, w: Wallet) {
+  let (a, b) = split(m, [net])
+  w.credit(a)
+  fees.credit(b)
+}
+
+flow gen(w: Wallet, u: Wallet, to: Msisdn, net: Amount<XAF, 0>, staff: [Payee], key: IdemKey) {
+  match w.reserve(100 XAF, expires = 30s) {
+    Ok(h0) => {
+      match Switch::transfer(h0, to, key.derive("k0")) {
+        Committed(r0) => {
+          h0.post(r0)
+          match w.reserve(1500 XAF, expires = 2h) {
+            Ok(hf0_0) => {
+              for (e0_0, part0_0) in hf0_0.split_by(staff, x -> x.gross) {
+                w.credit(part0_0.capture())
+              }
+            }
+            Err(_) => sms(to, "no funds 0_0")
+          }
+        }
+        Aborted(a0) => h0.void(a0)
+        Unknown(q0) => escalate(h0, q0)
+      }
+    }
+    Err(_) => sms(to, "no funds 0")
+  }
+  let c1 = Momo::expect(100 XAF, expires = 2m)
+  match Momo::debit(c1, to, key.derive("kc1")) {
+    Committed(rc1) => {
+      let mm1 = c1.post(rc1)
+      w.credit(mm1)
+    }
+    Aborted(ac1) => c1.void(ac1)
+    Unknown(qc1) => escalate(c1, qc1)
+  }
+}

@@ -21,7 +21,7 @@
 | Host compile | CI job | `tsc`, `kotlinc`, `go vet` | Generated code compiles cleanly |
 | Simulation | `crates/nolos-sim/tests/faults.rs`, `crates/nolos-cli/tests/cli.rs` | `cargo test`, `nolos test --simulate` | Every fault of `08` §3 on an example flow with fixture arguments: each holds every invariant of ADR-0046 and differs from `ok` in what it is for (one lookup after `timeout`, a defer after `duplicate_rejected`, A4 evidence after `not_found`, an exception after `commit_amount` and `deposit_mismatch`, `U(K)` after `excess_deposit`, the event delivered twice and counted once after `duplicate_callback`, a restart after `crash_after`, the recorded result after `host_retry`, `duplicate_key` after `reuse_key`); `late_success_after_abort` is reported as the rail breaking A1, and the test fails if it is not; two faults on one facet are an error. `examples/tests.nolos` passes unchanged, the customer charged 5,100 XAF once. `nolos test` prints one line per test and fault and exits 1 on a failure (ADR-0047) |
 | Differential | `tests/diff/` | sim vs generated code | Identical ledger traces |
-| Soundness (property) | `tests/soundness/` | `proptest` | Random well-typed programs × random faults → invariants hold |
+| Soundness (property) | `crates/nolos-sim/tests/soundness.rs`, regressions in `tests/soundness/` | `proptest` | Random well-typed programs × random faults → the ADR-0046 invariants, crash equivalence and termination hold (§3, ADR-0049) |
 | Lexer/parser agreement (property) | `crates/nolos-parser/tests/newline_agreement.rs` | `proptest` | Random nested programs: the lexer's MSISDN rule and §3.2 agree on every line break (ADR-0020); `PROPTEST_CASES` scales the run |
 | Fuzz | `fuzz/` | `cargo-fuzz` | Lexer, parser, IR parser, verifier: no panics |
 | Bug corpus | `tests/corpus/`, `crates/nolos-driver/tests/corpus.rs` | `insta` | Real incident patterns must be rejected with exactly the codes on each file's `// Expected:` line; each file is checked as a package of one, and its diagnostics are snapshotted |
@@ -82,15 +82,26 @@ bucket `U(K)` and key binding.
 
 ## 3. Soundness generator
 
-`proptest` strategy generates small flows from a grammar of well-typed constructs
-(reserve/expect/split/split_by/hold_funds/convert/rail call/match/defer/credit) and random rail
-fault scripts, including `commit_amount` and human resolution of escalated collections
-(ADR-0023). Invariants checked
+`crates/nolos-sim/tests/soundness.rs` (ADR-0049): a `proptest` strategy generates small flows
+from a grammar of well-typed constructs (reserve, expect, split with literal or parameter parts,
+split_by, hold_funds, capture, convert at the simulator's fixed FX rate, rail calls on two
+bindings, match on `Outcome`, `status`, defer reconcile with its arms, escalate, credit, durable
+and frameless fn calls, sms; nested up to depth 2), renders each as source, and discards what
+the checker rejects, printing the discard rate (above 50% fails). Faults are drawn per binding
+by facet (answer, fate, deposit), with `crash_after(n)`, `host_retry(n)` and `reuse_key`
+(ADR-0047), `commit_amount` included. Each case must hold every ADR-0046 invariant, crash
+equivalence and termination as a step bound. **Not yet checked** (ADR-0049): settlement bounds
+and human resolution of escalated collections (ADR-0023), which wait for their own roadmap item
+before the pilot gate. Shrunk failures are committed to `tests/soundness/` and run on every
+`cargo test`. Invariants checked
 by `nolos-sim` (see `03-type-system.md` §9), under assumptions A1 (rail honesty) and A2
 (fairness). The fault `late_success_after_abort(after)` is the one scenario that breaks A1 or A1′ on
 purpose (when `after` passes `abort_final_after`), to test `aborts_final` and the runtime's
-contradiction handling. Settlement bounds are checked per rail binding. Run 10k cases in
-CI, 1M nightly.
+contradiction handling: such a case passes only when the contradiction is reported and nothing
+else is violated (ADR-0049). Run 10k cases in CI (the `soundness` job, fixed seed
+`NOLOS_SOUNDNESS_SEED`, printed), 100k nightly (`nightly.yml`, the count the variable `NOLOS_SOUNDNESS_NIGHTLY_CASES`, a new seed
+each run, printed);
+1M nightly waits for M10. Locally `PROPTEST_CASES` (default 64).
 
 ## 4. CI pipeline
 
@@ -99,4 +110,4 @@ fmt → clippy → unit → golden → ui → check → ir+verifier → codegen 
     → sim → diff → soundness(10k) → fuzz(5 min smoke) → examples compile
 ```
 
-Nightly: soundness 1M, fuzz 1 h per target.
+Nightly: soundness 100k (ADR-0049; 1M and fuzz 1 h per target with M10).

@@ -183,7 +183,7 @@ export function conformance(
       const { ledger } = await setup();
       const c = await ledger.expect("mtn", xaf(1_000n), { expiresAt });
       await ledger.markPending(c, { binding: "mtn", key: "k", requestHash: "h" });
-      const d = await ledger.recordDeposit("mtn", "rail-1", xaf(1_200n));
+      const d = await ledger.recordDeposit("mtn", "rail-1", xaf(1_200n), "k");
       expect(d).toEqual({ collection: c.id, attributed: xaf(1_000n), unattributed: xaf(200n) });
       expect(await ledger.unattributedOf("mtn")).toEqual([{ binding: "mtn", currency: "XAF", minor: 200n, railRef: "rail-1" }]);
       const money = await ledger.post(c, issueReceipt(c.id, "r", xaf(1_000n)));
@@ -193,10 +193,50 @@ export function conformance(
 
     it("record the same deposit once", async () => {
       const { ledger } = await setup();
-      const first = await ledger.recordDeposit("mtn", "rail-9", xaf(50n));
-      expect(await ledger.recordDeposit("mtn", "rail-9", xaf(50n))).toEqual(first);
+      const first = await ledger.recordDeposit("mtn", "rail-9", xaf(50n), undefined);
+      expect(await ledger.recordDeposit("mtn", "rail-9", xaf(50n), undefined)).toEqual(first);
       expect(await ledger.raw("K:mtn", "XAF")).toBe(50n);
-      await expect(ledger.recordDeposit("mtn", "rail-9", xaf(51n))).rejects.toThrow("changed");
+      await expect(ledger.recordDeposit("mtn", "rail-9", xaf(51n), undefined)).rejects.toThrow("changed");
+    });
+
+    it("credit each deposit to the collection its key names, in any order (ADR-0049)", async () => {
+      // The P0 the soundness suite found: two open collections on one binding, deposits in
+      // reverse order. Matching by the oldest open collection credited b's deposit to a.
+      const { ledger } = await setup();
+      const a = await ledger.expect("mtn", xaf(100n), { expiresAt });
+      const b = await ledger.expect("mtn", xaf(100n), { expiresAt });
+      await ledger.markPending(a, { binding: "mtn", key: "ka", requestHash: "ha" });
+      await ledger.markPending(b, { binding: "mtn", key: "kb", requestHash: "hb" });
+      expect(await ledger.recordDeposit("mtn", "rb", xaf(100n), "kb")).toEqual({
+        collection: b.id,
+        attributed: xaf(100n),
+        unattributed: xaf(0n),
+      });
+      expect(await ledger.collectionDeposit(a.id)).toEqual({ expected: xaf(100n), deposited: xaf(0n) });
+      expect(await ledger.collectionDeposit(b.id)).toEqual({ expected: xaf(100n), deposited: xaf(100n) });
+      expect(await ledger.recordDeposit("mtn", "ra", xaf(100n), "ka")).toEqual({
+        collection: a.id,
+        attributed: xaf(100n),
+        unattributed: xaf(0n),
+      });
+      // Each posts against its own deposit; no exception, nothing unattributed.
+      await ledger.post(b, issueReceipt(b.id, "rb", xaf(100n)));
+      await ledger.post(a, issueReceipt(a.id, "ra", xaf(100n)));
+      expect(await ledger.unattributedOf("mtn")).toEqual([]);
+      expect((await ledger.escalations()).filter((e) => e.kind === "exception")).toEqual([]);
+      await balanced(ledger);
+    });
+
+    it("never guess a collection for a deposit with no key, or a key naming none open (ADR-0049)", async () => {
+      const { ledger } = await setup();
+      const c = await ledger.expect("mtn", xaf(100n), { expiresAt });
+      await ledger.markPending(c, { binding: "mtn", key: "kc", requestHash: "h" });
+      expect(await ledger.recordDeposit("mtn", "r1", xaf(100n), undefined)).toEqual({ attributed: xaf(0n), unattributed: xaf(100n) });
+      expect(await ledger.recordDeposit("mtn", "r2", xaf(100n), "other")).toEqual({ attributed: xaf(0n), unattributed: xaf(100n) });
+      expect(await ledger.recordDeposit("orange", "r3", xaf(100n), "kc")).toEqual({ attributed: xaf(0n), unattributed: xaf(100n) });
+      expect(await ledger.collectionDeposit(c.id)).toEqual({ expected: xaf(100n), deposited: xaf(0n) });
+      expect(await ledger.unattributedOf("mtn")).toHaveLength(2);
+      await balanced(ledger);
     });
 
     it("post a collection only once its deposit arrived", async () => {
@@ -218,8 +258,8 @@ export function conformance(
       const { ledger } = await setup();
       const c = await ledger.expect("mtn", xaf(300n), { expiresAt });
       await ledger.markPending(c, { binding: "mtn", key: "k", requestHash: "h" });
-      await ledger.recordDeposit("mtn", "a", xaf(300n));
-      await ledger.recordDeposit("mtn", "b", xaf(100n)); // matches nothing open: U(K)
+      await ledger.recordDeposit("mtn", "a", xaf(300n), "k");
+      await ledger.recordDeposit("mtn", "b", xaf(100n), "k"); // its collection is full: U(K)
       // W(K) = 400, owed = 300 (Pending), U = 100: nothing is free.
       const r = await ledger.settle("mtn", xaf(1n));
       expect(r.tag).toBe("Err");

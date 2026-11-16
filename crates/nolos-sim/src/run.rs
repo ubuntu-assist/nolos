@@ -122,6 +122,11 @@ pub struct Sim<'p> {
     pub found: Vec<(usize, String)>,
     /// Whether the last rail answer was a commit for another amount.
     pub(crate) last_mismatch: bool,
+    /// A pause right after a network read: its answer is lost, as a crash loses it, and is
+    /// asked again the way a retry asks it (ADR-0049's note).
+    pub(crate) reask: bool,
+    /// The scheduler's pass ended at such a pause, as a crashed process's would.
+    pub(crate) pass_lost: bool,
 }
 
 impl<'p> Sim<'p> {
@@ -144,6 +149,8 @@ impl<'p> Sim<'p> {
             faults: Faults::default(),
             found: Vec::new(),
             last_mismatch: false,
+            reask: false,
+            pass_lost: false,
         })
     }
 
@@ -165,6 +172,9 @@ impl<'p> Sim<'p> {
             self.w.now += DEFER_LEASE + 1;
             if what == "commit:rail" {
                 self.w.rails.lose_next = true;
+            }
+            if what == "rail" || what == "status" {
+                self.reask = true;
             }
             return Ok(());
         }
@@ -390,7 +400,11 @@ impl<'p> Sim<'p> {
                 duplicate: true,
                 hold,
                 ..
-            } => duplicate_abort(hold),
+            } => {
+                // Never sent: a pause after its write-ahead loses no request (ADR-0049's note).
+                self.w.rails.lose_next = false;
+                duplicate_abort(hold)
+            }
             Step::Rail {
                 binding,
                 op,
@@ -411,11 +425,28 @@ impl<'p> Sim<'p> {
                 )?;
                 self.last_mismatch = marks.amount_mismatch;
                 self.effect("rail".into())?;
+                if std::mem::take(&mut self.reask) {
+                    // As a retry learns it: by lookup under the key, never a resend.
+                    self.last_mismatch = false;
+                    let probe = Value::HoldProbe {
+                        hold: hold.id.clone(),
+                        binding: binding.clone(),
+                        key: key.clone(),
+                        op: op.clone(),
+                        amount: hold.amount.clone(),
+                        reference: None,
+                    };
+                    return self.status(&probe);
+                }
                 v
             }
             Step::Status(p) => {
                 let v = self.status(p)?;
                 self.effect("status".into())?;
+                if std::mem::take(&mut self.reask) {
+                    self.last_mismatch = false;
+                    return self.status(p);
+                }
                 v
             }
             Step::Quote {

@@ -377,7 +377,11 @@ Each function has an effect row:
 ## 9. Soundness obligations
 
 The property-based soundness suite (`10-testing.md`) must check, for random well-typed
-programs run on the simulator:
+programs run on the simulator, the obligations below. Today (ADR-0049) it checks conservation,
+agreement with the rail as far as the simulator models it, termination (as a step bound per
+case), no orphan, crash equivalence and totality; **settlement bounds and evidence-based
+closing of escalations (human resolution included) are not yet checked**: they wait for their
+own roadmap item, before the pilot gate.
 
 - **Conservation** (ADR-0021, ADR-0022, `formal/lambda-nolos.md` §5.3, review R1): at every
   point, the sum of these buckets is constant:

@@ -1,0 +1,74 @@
+// Soundness regression (ADR-0049), shrunk: after `crash_after(13)` a defer was refused
+// (`defer_refused`) that the run without the crash ran.
+// wallet: 1500
+// usd: 0
+// net: 100
+// gross: 100
+// Switch: stuck_pending, duplicate_callback
+// Momo: late_success(45000)
+// process: crash_after(13)
+import rails::mojaloop
+import rails::gsma
+import fx
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+rail Momo : GsmaMM_v1_2 { idempotency = reject }
+account fees: Account<XAF>
+account pool: Account<XAF>
+account dust: Account<USD>
+
+type Payee = { msisdn: Msisdn, gross: Amount<XAF, 0> }
+
+fn send_d(h: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(h, to, key) {
+    Committed(r) => h.post(r)
+    Aborted(why) => h.void(why)
+    Unknown(p) => match p.status() {
+      Committed(r) => h.post(r)
+      Aborted(why) => h.void(why)
+      Unknown(q) => escalate(h, q)
+    }
+  }
+}
+
+fn take_fee(m: Money<XAF, 0>, net: Amount<XAF, 0>, w: Wallet) {
+  let (a, b) = split(m, [net])
+  w.credit(a)
+  fees.credit(b)
+}
+
+flow gen(w: Wallet, u: Wallet, to: Msisdn, net: Amount<XAF, 0>, staff: [Payee], key: IdemKey) {
+  match w.reserve(100 XAF, expires = 2m) {
+    Ok(hc0) => {
+      let mc0 = hc0.capture()
+      let o0 = pool.hold_funds(mc0, expires = 2m)
+      match Switch::transfer(o0, to, key.derive("ko0")) {
+        Committed(ro0) => o0.post(ro0)
+        Aborted(ao0) => o0.void(ao0)
+        Unknown(qo0) => defer reconcile(qo0, every = 30s, until = o0.expiry) {
+          Committed(rdo0) => {
+            o0.post(rdo0)
+          }
+          Aborted(ado0) => o0.void(ado0)
+          Timeout => escalate(o0)
+        }
+      }
+    }
+    Err(_) => sms(to, "no funds 0")
+  }
+  let c1 = Momo::expect(100 XAF, expires = 2m)
+  match Momo::debit(c1, to, key.derive("kc1")) {
+    Committed(rc1) => {
+      let mm1 = c1.post(rc1)
+      w.credit(mm1)
+    }
+    Aborted(ac1) => c1.void(ac1)
+    Unknown(qc1) => defer reconcile(qc1, every = 30s, until = c1.expiry) {
+      Committed(rdc1) => {
+        let mu1 = c1.post(rdc1)
+        w.credit(mu1)
+      }
+      Aborted(adc1) => c1.void(adc1)
+      Timeout => escalate(c1)
+    }
+  }
+}

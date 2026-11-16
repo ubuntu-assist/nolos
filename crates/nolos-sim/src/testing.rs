@@ -207,9 +207,10 @@ impl<'p> Sim<'p> {
                     host.armed = true;
                 }
                 let result = self.hosted(host, &mut |s| s.invoke(flow, &args, &id))?;
-                // `host_retry(n)`: the host asks again; the flow runs once.
+                // `host_retry(n)`: the host asks again; the flow runs once. A crash in any of
+                // these invocations is survived like one in the first (ADR-0049's first P0).
                 for _ in 0..host.host_retry.unwrap_or(0) {
-                    let again = self.invoke(flow, &args, &id)?;
+                    let again = self.hosted(host, &mut |s| s.invoke(flow, &args, &id))?;
                     if again.journal() != result.journal() {
                         return Err(SimError::Runtime(format!(
                             "a host retry of `{flow}` got another result"
@@ -218,7 +219,8 @@ impl<'p> Sim<'p> {
                 }
                 // `reuse_key`: another invocation with the same key, never sent.
                 if host.reuse_key {
-                    self.invoke(flow, &args, &format!("{id}-reused"))?;
+                    let reused = format!("{id}-reused");
+                    self.hosted(host, &mut |s| s.invoke(flow, &args, &reused))?;
                 }
                 result
             }
@@ -401,14 +403,33 @@ impl Sim<'_> {
                 .ok_or_else(|| SimError::Ir(format!("@{flow}: an untyped parameter")))?;
             args.push(self.fixture_for(t, flow, &mut n)?);
         }
-        let bindings: Vec<String> = self.p.module.rails.iter().map(|r| r.name.clone()).collect();
-        for b in bindings {
-            self.w.rails.faults.insert(b, extra.clone());
+        let faults: BTreeMap<String, FaultSet> = self
+            .p
+            .module
+            .rails
+            .iter()
+            .map(|r| (r.name.clone(), extra.clone()))
+            .collect();
+        self.run_case_body(flow, args, &faults, extra, calm)
+    }
+
+    /// Invokes `flow` with `args` as the host, `faults` on each binding and `process`'s process
+    /// and program facets, then lets its defers settle; whether a crash happened.
+    fn run_case_body(
+        &mut self,
+        flow: &str,
+        args: Vec<Value>,
+        faults: &BTreeMap<String, FaultSet>,
+        process: &FaultSet,
+        calm: bool,
+    ) -> Result<bool, SimError> {
+        for (b, set) in faults {
+            self.w.rails.faults.insert(b.clone(), set.clone());
         }
         let mut host = Host {
-            crash_after: extra.crash_after,
-            host_retry: extra.host_retry,
-            reuse_key: extra.reuse_key,
+            crash_after: process.crash_after,
+            host_retry: process.host_retry,
+            reuse_key: process.reuse_key,
             calm,
             ..Host::default()
         };
@@ -416,6 +437,71 @@ impl Sim<'_> {
         self.hosted(&mut host, &mut |s| s.settle())?;
         Ok(host.crashed)
     }
+}
+
+/// Every violation `sim` found: after each commit, and once it is done.
+fn violations(sim: &Sim<'_>) -> Vec<Violation> {
+    let mut out = after(&sim.w);
+    for (n, d) in &sim.found {
+        out.push(Violation {
+            invariant: "conservation",
+            detail: format!("after effect {n}: {d}"),
+        });
+    }
+    out
+}
+
+/// Sets up the world of one run: the fixtures, then what `prepare` adds; the case's arguments.
+pub type Prepare<'a> = &'a dyn Fn(&mut World) -> Result<Vec<Value>, SimError>;
+
+/// One soundness case (ADR-0049): `flow` of `p` invoked with the arguments `prepare` makes,
+/// `faults` on each binding and `process`'s process and program facets. It checks every
+/// invariant of ADR-0046, and crash equivalence against the same case with the crash replaced
+/// by a pause (ADR-0047 decision 12).
+pub fn run_case(
+    p: &Program,
+    flow: &str,
+    prepare: Prepare<'_>,
+    faults: &BTreeMap<String, FaultSet>,
+    process: &FaultSet,
+) -> TestRun {
+    let mut out = TestRun {
+        name: flow.to_owned(),
+        fault: None,
+        result: Ok(()),
+        violations: Vec::new(),
+        world: None,
+    };
+    let start = |p| -> Result<(Sim<'_>, Vec<Value>), SimError> {
+        let mut sim = Sim::with_fixtures(p)?;
+        let args = prepare(&mut sim.w)?;
+        Ok((sim, args))
+    };
+    let (mut sim, args) = match start(p) {
+        Ok(s) => s,
+        Err(e) => {
+            out.result = Err(e);
+            return out;
+        }
+    };
+    let ended = sim.run_case_body(flow, args, faults, process, false);
+    out.violations = violations(&sim);
+    match ended {
+        Ok(true) => {
+            let calm = start(p).and_then(|(mut s, args)| {
+                s.run_case_body(flow, args, faults, process, true)
+                    .map(|_| s)
+            });
+            match calm {
+                Ok(want) => out.violations.extend(equivalent(&sim.w, &want.w)),
+                Err(e) => out.result = Err(e),
+            }
+        }
+        Ok(false) => {}
+        Err(e) => out.result = Err(e),
+    }
+    out.world = Some(Box::new(sim.w));
+    out
 }
 
 /// Runs flow `flow` of `p` with fixture arguments, `extra` on every binding (`nolos test` on a
@@ -436,7 +522,8 @@ pub fn run_flow(p: &Program, flow: &str, extra: &FaultSet, label: Option<&str>) 
         }
     };
     let ended = sim.run_flow_body(flow, extra, false);
-    out.violations = after(&sim.w);
+    // Conservation after each commit too, as `run_test` reports it.
+    out.violations = violations(&sim);
     match ended {
         Ok(true) => {
             let calm = Sim::with_fixtures(p)

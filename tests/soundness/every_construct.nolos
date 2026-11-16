@@ -1,0 +1,112 @@
+// A soundness case (ADR-0049) with every construct of the generator, kept as the format's
+// example: the header gives the case's arguments and faults, as the suite prints a failure.
+// wallet: 100000
+// usd: 10000
+// net: 1000
+// gross: 1000, 1000
+// Switch: timeout, late_success(45000)
+// Momo: duplicate_callback
+// process: crash_after(5)
+import rails::mojaloop
+import rails::gsma
+import fx
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+rail Momo : GsmaMM_v1_2 { idempotency = reject }
+account fees: Account<XAF>
+account pool: Account<XAF>
+account dust: Account<USD>
+
+type Payee = { msisdn: Msisdn, gross: Amount<XAF, 0> }
+
+fn send_d(h: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(h, to, key) {
+    Committed(r) => h.post(r)
+    Aborted(why) => h.void(why)
+    Unknown(p) => match p.status() {
+      Committed(r) => h.post(r)
+      Aborted(why) => h.void(why)
+      Unknown(q) => escalate(h, q)
+    }
+  }
+}
+
+fn take_fee(m: Money<XAF, 0>, net: Amount<XAF, 0>, w: Wallet) {
+  let (a, b) = split(m, [net])
+  w.credit(a)
+  fees.credit(b)
+}
+
+flow gen(w: Wallet, u: Wallet, to: Msisdn, net: Amount<XAF, 0>, staff: [Payee], key: IdemKey) {
+  match w.reserve(300 XAF, expires = 2m) {
+    Ok(h0) => match Switch::transfer(h0, to, key.derive("k0")) {
+      Committed(r0) => {
+        h0.post(r0)
+        sms(to, "sent")
+        match w.reserve(100 XAF, expires = 2m) {
+          Ok(h1) => send_d(h1, to, key.derive("k0.1"))
+          Err(_) => sms(to, "no funds")
+        }
+      }
+      Aborted(why0) => h0.void(why0)
+      Unknown(p0) => defer reconcile(p0, every = 30s, until = h0.expiry) {
+        Committed(r0) => {
+          h0.post(r0)
+          match w.reserve(50 XAF, expires = 2m) {
+            Ok(h2) => {
+              let m2 = h2.capture()
+              take_fee(m2, net, w)
+            }
+            Err(_) => sms(to, "no funds")
+          }
+        }
+        Aborted(why0) => h0.void(why0)
+        Timeout => escalate(h0)
+      }
+    }
+    Err(_) => sms(to, "no funds")
+  }
+  let c3 = Momo::expect(400 XAF, expires = 2m)
+  match Momo::debit(c3, to, key.derive("k3")) {
+    Committed(r3) => {
+      let m3 = c3.post(r3)
+      let (a3, b3) = split(m3, [150 XAF])
+      w.credit(a3)
+      fees.credit(b3)
+    }
+    Aborted(why3) => c3.void(why3)
+    Unknown(p3) => escalate(c3, p3)
+  }
+  match w.reserve(500 XAF, expires = 2m) {
+    Ok(h4) => {
+      let m4 = h4.capture()
+      let o4 = pool.hold_funds(m4, expires = 2m)
+      match Switch::transfer(o4, to, key.derive("k4")) {
+        Committed(r4) => o4.post(r4)
+        Aborted(why4) => o4.void(why4)
+        Unknown(p4) => escalate(o4, p4)
+      }
+    }
+    Err(_) => sms(to, "no funds")
+  }
+  match fx::quote(USD, XAF, valid = 60s, max = 10.00 USD) {
+    Ok(q5) => match u.reserve(2.50 USD, expires = 5m) {
+      Ok(s5) => match convert(s5.capture(), q5, round = down) {
+        Ok((x5, d5)) => {
+          w.credit(x5)
+          dust.credit(d5)
+        }
+        Err((why5, back5)) => u.credit(back5)
+      }
+      Err(_) => sms(to, "no usd")
+    }
+    Err(why5) => sms(to, "no quote")
+  }
+  match w.reserve(2000 XAF, expires = 2h) {
+    Ok(h6) => {
+      for (e6, part6) in h6.split_by(staff, e -> e.gross) {
+        send_d(part6, e6.msisdn, key.derive("k6").derive(part6.id))
+      }
+    }
+    Err(_) => sms(to, "no funds")
+  }
+}

@@ -51,6 +51,8 @@ pub enum SimError {
     Assert(String),
     /// A stale event: the row it is about was taken by another run.
     Lost(String),
+    /// A case ran past its step bound, or its scheduler did not settle (ADR-0049).
+    Termination(String),
 }
 
 impl fmt::Display for SimError {
@@ -64,6 +66,7 @@ impl fmt::Display for SimError {
             SimError::Fault(s) => write!(f, "fault: {s}"),
             SimError::Assert(s) => write!(f, "assertion failed: {s}"),
             SimError::Lost(s) => write!(f, "lost: {s}"),
+            SimError::Termination(s) => write!(f, "termination: {s}"),
         }
     }
 }
@@ -121,6 +124,8 @@ pub struct Program {
     pub rates: BTreeMap<(String, String), Decimal>,
     /// Deliberate bugs, for the simulator's own tests.
     pub sabotage: Sabotage,
+    /// The most instructions a whole case may execute (ADR-0049), if bounded.
+    pub step_limit: Option<u64>,
 }
 
 impl Program {
@@ -134,6 +139,7 @@ impl Program {
             tariffs: BTreeMap::new(),
             rates: BTreeMap::new(),
             sabotage: Sabotage::default(),
+            step_limit: None,
         }
     }
 }

@@ -587,7 +587,7 @@ export class InMemoryLedger implements Ledger {
     };
   }
 
-  async recordDeposit(binding: string, railRef: string, amount: Amount): Promise<DepositResult> {
+  async recordDeposit(binding: string, railRef: string, amount: Amount, key: string | undefined): Promise<DepositResult> {
     await this.gate();
     return this.run(() => {
       const k = `${binding}|${railRef}`;
@@ -600,17 +600,18 @@ export class InMemoryLedger implements Ledger {
       this.move(`external:${binding}`, `K:${binding}`, amount.currency, amount.minor);
       let left = amount.minor;
       let collection: string | undefined;
-      for (const [id, r] of this.st.s.holds) {
-        const open = r.state === "Pending" || r.state === "Reserved";
-        if (r.kind !== "collection" || r.binding !== binding || r.currency !== amount.currency || !open) {
-          continue;
-        }
-        if (r.deposited < r.minor) {
-          const take = left < r.minor - r.deposited ? left : r.minor - r.deposited;
+      // ADR-0049: only the collection the key names, never a guess such as the oldest open one.
+      const id = key === undefined ? undefined : this.st.s.keys.get(`${binding}|${key}`)?.hold;
+      const r = id === undefined ? undefined : this.st.s.holds.get(id);
+      const open = r !== undefined && (r.state === "Pending" || r.state === "Reserved");
+      if (r !== undefined && id !== undefined && open && r.kind === "collection" && r.binding === binding && r.currency === amount.currency) {
+        // Up to its expected amount; the excess goes to `U(K)`.
+        const room = r.minor - r.deposited;
+        const take = left < room ? left : room;
+        if (take > 0n) {
           r.deposited += take;
           left -= take;
           collection = id;
-          break;
         }
       }
       if (left > 0n) {

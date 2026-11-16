@@ -2592,6 +2592,89 @@ money unaccounted for, instead of an error the host had to handle.
 **Consequences:** `07` §2 (migration `0007`), §3 and the invocation row; `06` (the `stop` step);
 `10`; the roadmap's split-failure item.
 
+## ADR-0049 — The soundness property suite: scope, generator, faults and CI
+**Status:** Accepted
+**Context:** Prompt 36 asked for the soundness property suite of `03` §9 and `10` §3: random
+well-typed flows × random fault scripts on `nolos-sim`, 10k cases in CI. The prompt's text
+predates ADR-0046–0048. `03` §9 lists settlement bounds and evidence-based closing of
+escalations, which the simulator does not model (ADR-0046 left them out); `10` §3 and the prompt
+list different constructs; `10` §3 draws `late_success_after_abort`, which breaks A1 on purpose;
+`10` §4 says 1M nightly while the roadmap puts that in M10; `10` names `tests/soundness/`, which
+is not a crate.
+
+**Decision:**
+1. **What the suite checks:** every invariant of ADR-0046 (conservation after every committed
+   segment, no orphan, totality, agreement with the rail, no request, segment or SMS twice),
+   crash equivalence, and **termination as a step bound per case** (`Program::step_limit`: a
+   case that executes more instructions, or whose scheduler does not settle, fails with
+   `SimError::Termination`). Settlement bounds and evidence-based closing of escalations, human
+   resolution included, are a new roadmap item before the pilot gate; `03` §9 and `10` §3 say
+   so.
+2. **The generator** draws a recipe and renders it as Nolos source, from the union of `10` §3's
+   list and the prompt's: `reserve`, `expect`, `split` (literal parts, or a flow parameter, so
+   the runtime check can fail, ADR-0048), `split_by` over a list parameter (whose total can
+   differ), `hold_funds`, `capture`, `convert` (at the simulator's fixed FX rate), rail calls on
+   two bindings (`replay` and `reject`), `match` on `Outcome`, `p.status()`, `defer reconcile`
+   with its three arms, `escalate`, `credit`, a durable fn call, a frameless fn call and `sms`,
+   nested up to depth 2. Every recipe goes through the whole checker and lowering; one the
+   checker rejects is discarded.
+3. **Faults** are drawn per binding by facet (ADR-0047 decision 7): answer, fate and deposit;
+   then the process facet (`crash_after(n)`, `host_retry(n)`) and the program facet
+   (`reuse_key`) for the case. `late_success_after_abort` is drawn too: such a case passes only
+   when a request reached that binding and the simulator reported the A1 contradiction, and
+   nothing else is violated; with no request on that binding, nothing may be violated.
+4. **Case counts:** few cases locally (`PROPTEST_CASES`, default 64); a separate CI job runs
+   10k with a fixed seed, `NOLOS_SOUNDNESS_SEED`, set in the workflow and printed by the
+   suite; a scheduled nightly workflow runs 100k, the count a workflow variable. 1M stays with
+   its M10 item.
+5. **The suite lives in `crates/nolos-sim/tests/soundness.rs`;** its committed regression cases
+   live in `tests/soundness/` and run on every `cargo test`.
+6. **Discards:** proptest's reject limit is raised to twice the case count; the suite prints
+   the discard rate on every run and fails above 50%.
+7. **A failure is a P0** (`03` §9): it is shrunk, the shrunk case is committed to
+   `tests/soundness/` as a regression test, the checker or runtime is fixed, and the CHANGELOG
+   records it.
+
+**Guarantees affected:** none weakened; the suite checks them. Settlement and evidence-based
+closing are not yet checked by a property suite, and the roadmap says so.
+
+**Consequences:** `03` §9, `10` §1, §3 and §4, `11` (the new item), `.github/workflows/ci.yml`
+and a nightly workflow, `nolos-sim` (`run_case`, `Program::step_limit`,
+`SimError::Termination`).
+
+**Implementation notes** (added with the implementation; the decisions above are unchanged).
+The suite's P0s, each shrunk, committed to `tests/soundness/` and fixed:
+
+- **A deposit is matched only by the key of the request it settles** (approved). The in-memory
+  and Postgres ledgers and the simulator's credited a deposit to the oldest open collection of
+  its binding with room left, so with two open collections a deposit for the second counted for
+  the first, its `Committed` report opened a spurious `committed_without_deposit` exception, and
+  which collection got which money depended on processing order. `recordDeposit(binding,
+  railRef, amount, key)` now credits only the open collection sent under `key` on `binding`; a
+  deposit with no key, or a key naming no open collection, goes to `U(K)`; the excess rule is
+  unchanged. Migration `0008_deposit_key.sql` records the key. `07` §1 and `08` say so.
+  (`late_success_exception.nolos`; the conformance suite's "in any order" case.)
+- **A crash in a host retry or a reused-key invocation was not survived** (approved): the host
+  restarted and retried only the first invocation, so `crash_after(n)` landing in a
+  `host_retry` or `reuse_key` invocation escaped the run. Every host invocation is now retried
+  after a crash. (`crash_in_reused_invocation.nolos`.)
+- **The run a crash is compared with now loses what a crash loses** (the lost answer approved;
+  the pass and `DuplicateKey` rules found by the suite after it; extending ADR-0047's note): a pause right after a network read (a request's answer, a flow's `status`,
+  a defer's status) drops that answer and asks again the way the retry does, by lookup; in the
+  scheduler, such a pause leaves the row as it was and ends the pass, and a new pass starts at
+  once over every due row in order, as the restarted process's does; a pause after the
+  write-ahead of a `DuplicateKey` request, which is never sent, loses no request.
+  (`late_failure_crash_equivalence.nolos`, `late_success_order.nolos`,
+  `crash_in_reused_invocation_collect.nolos`.)
+- **The simulator's scheduler processed a duplicate event from a stale copy of its row,** so a
+  row whose arm had already run and escalated its hold was marked refused. A row is now re-read,
+  and processed only while `scheduled`, as the runtime's lease re-check ensures.
+  (`defer_refused_after_crash.nolos`.)
+- `run_flow` (`nolos test` on a file without `@test` functions) now reports the conservation
+  violations found after each commit, as `run_test` does.
+- With the recorded seed, 10k cases pass with a 0% discard rate: the generator renders only
+  shapes the checker accepts, so discards measure drift between the generator and the checker.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

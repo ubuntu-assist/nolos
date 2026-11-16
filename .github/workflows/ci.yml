@@ -151,3 +151,17 @@ jobs:
         with:
           name: fuzz-artifacts
           path: fuzz/artifacts
+
+  soundness:
+    name: soundness (10k cases)
+    runs-on: ubuntu-latest
+    env:
+      # ADR-0049 decision 4: the recorded seed; the suite prints it with the discard rate.
+      PROPTEST_CASES: "10000"
+      NOLOS_SOUNDNESS_SEED: "0x4e4f4c4f5336"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: soundness suite and its regressions
+        run: cargo test --release -p nolos-sim --test soundness -- --nocapture

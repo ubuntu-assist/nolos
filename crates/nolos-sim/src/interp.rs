@@ -281,6 +281,13 @@ impl<'a> Interp<'a> {
                         .map(Exit::Suspend);
                 }
                 frame.at += 1;
+                w.steps += 1;
+                if self.p.step_limit.is_some_and(|l| w.steps > l) {
+                    return Err(SimError::Termination(format!(
+                        "more than {} instructions",
+                        w.steps - 1
+                    )));
+                }
                 self.inst(w, seg, frame, &block.insts[i])?;
             }
             match &block.term {

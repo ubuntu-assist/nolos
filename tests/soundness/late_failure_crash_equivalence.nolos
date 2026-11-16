@@ -1,0 +1,108 @@
+// Soundness regression (ADR-0049), shrunk: a collection deferred under `late_failure(90000)`
+// ended `Voided` after `crash_after(15)` but `Escalated` in the run without the crash.
+// wallet: 1500
+// usd: 0
+// net: 100
+// gross: 100
+// Switch:
+// Momo: late_failure(90000)
+// process: crash_after(15)
+import rails::mojaloop
+import rails::gsma
+import fx
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+rail Momo : GsmaMM_v1_2 { idempotency = reject }
+account fees: Account<XAF>
+account pool: Account<XAF>
+account dust: Account<USD>
+
+type Payee = { msisdn: Msisdn, gross: Amount<XAF, 0> }
+
+fn send_d(h: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(h, to, key) {
+    Committed(r) => h.post(r)
+    Aborted(why) => h.void(why)
+    Unknown(p) => match p.status() {
+      Committed(r) => h.post(r)
+      Aborted(why) => h.void(why)
+      Unknown(q) => escalate(h, q)
+    }
+  }
+}
+
+fn take_fee(m: Money<XAF, 0>, net: Amount<XAF, 0>, w: Wallet) {
+  let (a, b) = split(m, [net])
+  w.credit(a)
+  fees.credit(b)
+}
+
+flow gen(w: Wallet, u: Wallet, to: Msisdn, net: Amount<XAF, 0>, staff: [Payee], key: IdemKey) {
+  let c0 = Momo::expect(100 XAF, expires = 2m)
+  match Momo::debit(c0, to, key.derive("kc0")) {
+    Committed(rc0) => {
+      let mm0 = c0.post(rc0)
+      w.credit(mm0)
+    }
+    Aborted(ac0) => c0.void(ac0)
+    Unknown(qc0) => match qc0.status() {
+      Committed(rsc0) => {
+        let mu0 = c0.post(rsc0)
+        w.credit(mu0)
+      }
+      Aborted(asc0) => c0.void(asc0)
+      Unknown(qsc0) => escalate(c0, qsc0)
+    }
+  }
+  match w.reserve(100 XAF, expires = 30s) {
+    Ok(h1) => {
+      match Switch::transfer(h1, to, key.derive("k1")) {
+        Committed(r1) => {
+          h1.post(r1)
+          match w.reserve(100 XAF, expires = 30s) {
+            Ok(h1_0) => {
+              match Switch::transfer(h1_0, to, key.derive("k1_0")) {
+                Committed(r1_0) => {
+                  h1_0.post(r1_0)
+                  let c1_0_0 = Momo::expect(100 XAF, expires = 2m)
+                  match Momo::debit(c1_0_0, to, key.derive("kc1_0_0")) {
+                    Committed(rc1_0_0) => {
+                      let mm1_0_0 = c1_0_0.post(rc1_0_0)
+                      w.credit(mm1_0_0)
+                    }
+                    Aborted(ac1_0_0) => c1_0_0.void(ac1_0_0)
+                    Unknown(qc1_0_0) => defer reconcile(qc1_0_0, every = 30s, until = c1_0_0.expiry) {
+                      Committed(rdc1_0_0) => {
+                        let mu1_0_0 = c1_0_0.post(rdc1_0_0)
+                        w.credit(mu1_0_0)
+                      }
+                      Aborted(adc1_0_0) => c1_0_0.void(adc1_0_0)
+                      Timeout => escalate(c1_0_0)
+                    }
+                  }
+                  match w.reserve(100 XAF, expires = 2m) {
+                    Ok(hc1_0_1) => {
+                      let mc1_0_1 = hc1_0_1.capture()
+                      let o1_0_1 = pool.hold_funds(mc1_0_1, expires = 2m)
+                      match Switch::transfer(o1_0_1, to, key.derive("ko1_0_1")) {
+                        Committed(ro1_0_1) => o1_0_1.post(ro1_0_1)
+                        Aborted(ao1_0_1) => o1_0_1.void(ao1_0_1)
+                        Unknown(qo1_0_1) => escalate(o1_0_1, qo1_0_1)
+                      }
+                    }
+                    Err(_) => sms(to, "no funds 1_0_1")
+                  }
+                }
+                Aborted(a1_0) => h1_0.void(a1_0)
+                Unknown(q1_0) => escalate(h1_0, q1_0)
+              }
+            }
+            Err(_) => sms(to, "no funds 1_0")
+          }
+        }
+        Aborted(a1) => h1.void(a1)
+        Unknown(q1) => escalate(h1, q1)
+      }
+    }
+    Err(_) => sms(to, "no funds 1")
+  }
+}

@@ -731,12 +731,35 @@ fn the_ledger_port_passes_the_conformance_cases() {
     let Value::Hold(c) = l.expect("mtn", &amt(500, "XAF", 0), 60_000).unwrap() else {
         panic!()
     };
-    l.record_deposit("mtn", "dep-1", &amt(800, "XAF", 0))
+    l.mark_pending(&c, "mtn", "k-dep", 0).unwrap();
+    l.record_deposit("mtn", "dep-1", &amt(800, "XAF", 0), Some("k-dep"))
         .unwrap();
-    l.record_deposit("mtn", "dep-1", &amt(800, "XAF", 0))
+    l.record_deposit("mtn", "dep-1", &amt(800, "XAF", 0), Some("k-dep"))
         .unwrap();
     assert_eq!(l.collection_deposit(&c.id), Some((500, 500)));
     assert_eq!(l.unattributed.len(), 1);
+    // ADR-0049: two open collections, deposits in reverse order, each to the one its key names.
+    let Value::Hold(a) = l.expect("mtn", &amt(100, "XAF", 0), 60_000).unwrap() else {
+        panic!()
+    };
+    let Value::Hold(b) = l.expect("mtn", &amt(100, "XAF", 0), 60_000).unwrap() else {
+        panic!()
+    };
+    l.mark_pending(&a, "mtn", "k-a", 0).unwrap();
+    l.mark_pending(&b, "mtn", "k-b", 0).unwrap();
+    l.record_deposit("mtn", "dep-b", &amt(100, "XAF", 0), Some("k-b"))
+        .unwrap();
+    assert_eq!(l.collection_deposit(&a.id), Some((100, 0)));
+    assert_eq!(l.collection_deposit(&b.id), Some((100, 100)));
+    l.record_deposit("mtn", "dep-a", &amt(100, "XAF", 0), Some("k-a"))
+        .unwrap();
+    assert_eq!(l.collection_deposit(&a.id), Some((100, 100)));
+    // No key, or a key naming no open collection: U(K), never a guess.
+    l.record_deposit("mtn", "dep-x", &amt(100, "XAF", 0), None)
+        .unwrap();
+    l.record_deposit("mtn", "dep-y", &amt(100, "XAF", 0), Some("nobody"))
+        .unwrap();
+    assert_eq!(l.unattributed.len(), 3);
     // escalate Money into suspense.
     let Value::Enum(_, p) = l.reserve(&alice, &amt(10, "XAF", 0), 60_000).unwrap() else {
         panic!()
