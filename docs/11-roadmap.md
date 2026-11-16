@@ -154,7 +154,7 @@ sensible diagnostics and a full module.
       equivalence tests in the TS harness (ADR-0024); resume without resend, A4 as evidence only
       (`never_received`), arms never re-run, `until` clamped at retention, deposit/report
       mismatch (ADR-0025). Arm crash tests on memory, PGlite and Postgres
-- [ ] **`nolos test --simulate`** (ADR-0047): every fault of `08` §3 in `nolos-sim`, composed by
+- [x] **`nolos test --simulate`** (ADR-0047): every fault of `08` §3 in `nolos-sim`, composed by
       facet; `@test` functions typed and checked like any body, lowered to IR with the test
       prelude as built-in externs, and run on the simulator; N0006 retired; `nolos test
       <file> --simulate <faults>`, also for files without `@test` functions;
