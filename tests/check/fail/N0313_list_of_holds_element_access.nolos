@@ -1,0 +1,19 @@
+// R4 drift item 2 (the M4 review): `01` §2 and §5 and `03` §2 give N0109 for element access on
+// a list of holds, but lists have no element-access members, so today `first` and `get` on
+// one are N0313 (no such method), and linearity never runs (N0916). Nothing in the language
+// changes here: this case records what the checker reports until N0109 is decided.
+type Employee = { id: String, salary: Amount<XAF, 0> }
+
+flow first_part(company: Wallet, staff: [Employee], to: Wallet) -> Result<(), Insufficient> {
+  let pool = company.reserve(1000 XAF, expires = 2h)?
+  let parts = pool.split_by(staff, e -> e.salary)
+  let one = parts.first()
+  Ok(())
+}
+
+flow get_part(company: Wallet, staff: [Employee], to: Wallet) -> Result<(), Insufficient> {
+  let pool = company.reserve(1000 XAF, expires = 2h)?
+  let parts = pool.split_by(staff, e -> e.salary)
+  let one = parts.get(0)
+  Ok(())
+}

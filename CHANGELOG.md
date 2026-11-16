@@ -3,6 +3,23 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **M4 done (2026-11-16).** Typestate (G3) and Pending stays local (G1) for holds and
+  collections, idempotency (G5) with never-resend and one lookup, atomic segments and durable
+  defer arms on memory, PGlite and Postgres, Aggregator_Generic, `nolos-sim` with the full fault
+  vocabulary and `nolos test --simulate`, split failure that stops and escalates (ADR-0048), the
+  soundness property suite (10k in CI, 100k nightly, ADR-0049) with deposits matched by key, and
+  differential testing of the generated TypeScript against `nolos sim serve` (ADR-0050). The
+  gate's criteria, with evidence, were reviewed at the M4 review (R5): every example passes every
+  fault, the soundness suite and differential testing are green, and corpus entries 2, 4 and 10
+  are rejected. Moved out of M4: Adapters and the `EscalationQueue` resolve API (before the pilot
+  gate), multi-currency test balances (M5), the PGlite speed-up (chore).
+- M4 review follow-ups: `01` §11 matches a deposit only by its key (ADR-0049) and `01` §7 gives
+  the bytes of an `IdemKey`, normative with `tests/vectors/idemkey.json` (ADR-0050). Element
+  access on a list of holds is N0313 today, not N0109 (`tests/check/fail/N0313_list_of_holds_
+  element_access.nolos`; R4 item 2, the language unchanged). Roadmap: N0110 in M5 (with Q1 and
+  corpus entry 10's warning), differential testing on PGlite and Postgres and an independent
+  owned-list check in the simulator before the pilot gate, and splitting `nolos-sim`'s `run.rs`
+  as a chore.
 - M4, differential testing (ADR-0050): `nolos sim serve <files>` serves each rail binding over
   HTTP from the simulator's scripted rails, with control endpoints for a scenario, the shared
   clock and what the rails saw. `runtime/ts/test/diff.test.ts` runs the generated TypeScript of

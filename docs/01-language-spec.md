@@ -477,6 +477,16 @@ Semantics:
 
 - `IdemKey` values are created only by `IdemKey::from(<stable business id>)`,
   `IdemKey::new()` (tests only; N0401 in non-test code), or `key.derive(<Copy value>)`.
+- **The bytes of a key are fixed (ADR-0050)**, so every runtime sends the same key to a rail:
+  - `IdemKey::from(v)` is `k:` followed by the first 32 hex characters (lowercase) of
+    SHA-256 of the RFC 8785 (JCS) text of `v`'s journal value;
+  - `k.derive(v)` is `k`, then `/`, then the same 32 hex characters for `v`;
+  - the journal value is the runtime's: an `Int` is its decimal string, an `Amount` is
+    `{ currency, minor, scale }` with `minor` a decimal string, a record is an object of its
+    fields, a list an array, a hold `{ "hold": id }`, a `Result`'s `Err` payload sits under
+    `error` and any other variant's under `value` (a variant with no payload is its tag
+    alone, except `Ok`/`Err`, which carry `null`). `07` §1 says the same, and
+    `tests/vectors/idemkey.json` is normative: every runtime must produce its keys exactly.
 - Each effectful rail call requires an `IdemKey` argument.
 - The same `IdemKey` value may not be passed to two different rail calls on the same path
   (N0402); use `key.derive("step")`.
@@ -572,12 +582,15 @@ move money in or out of it:
 - it has no `reserve`, `credit`, `debit`, `hold_funds` or `capture` (**N0307**);
 - it is not accepted where a `Wallet` or `Account` is expected (N0307).
 
-Money enters it only through **deposit events** `Deposit(binding, rail ref, amount)`,
+Money enters it only through **deposit events** `Deposit(binding, rail ref, amount, key)`,
 recorded from callbacks, statement imports or account notifications, separately from outcome
-reports; a report never moves money (ADR-0025). A deposit for a collection counts up to its
-**expected amount** as that collection's recorded deposit; the excess, a deposit that matches
-no `Pending` collection, and a deposit for a collection already closed go to the binding's
-**unattributed** bucket `U(K)`, one record each (ADR-0024, ADR-0025). A collection is
+reports; a report never moves money (ADR-0025). A deposit is matched **only by the
+idempotency key** of the request it settles (ADR-0049): it counts for the open collection sent
+under `key` on that binding, up to its **expected amount**, as that collection's recorded
+deposit. The excess, a deposit with no key, a deposit whose key names no open collection, and a
+deposit for a collection already closed go to the binding's **unattributed** bucket `U(K)`, one
+record each (ADR-0024, ADR-0025). A deposit is never attributed by amount, order or any other
+guess. A collection is
 delivered `Committed` only when the rail reports a commit **and** its recorded deposit equals
 the expected amount; until both agree it is `Unknown`, and any mismatch (a deposit with an
 abort, a commit with no deposit by `until`, a short or long deposit) is journaled and opens a

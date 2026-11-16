@@ -82,7 +82,7 @@ sensible diagnostics and a full module.
       `offline.nolos`), and `tests/corpus/` (`crates/nolos-driver/tests/corpus.rs`), green in CI
       on 72501f1. Ticking this line does not complete M3: the runtime item above stays open
 
-## M4 — Typestate + idempotency + simulator (≈6 weeks)
+## M4 — Typestate + idempotency + simulator (≈6 weeks) — done 2026-11-16
 
 - [x] **Pending stays local (G1)**: N0111, N0112 (ADR-0023) and verifier rule 8, moved from M3
       (ADR-0033). First, before typestate: rule 8's tripwire is tied to this item
@@ -146,7 +146,7 @@ sensible diagnostics and a full module.
       <file> --simulate <faults>`, also for files without `@test` functions;
       `examples/tests.nolos` passes unchanged
 - [x] Soundness property suite (10k cases)
-- [ ] Differential testing sim vs generated TS (`nolos sim serve`, ADR-0050): blocks the M4 gate
+- [x] Differential testing sim vs generated TS (`nolos sim serve`, ADR-0050): blocks the M4 gate
 
 - [x] Split failure: when `split`'s parts don't fit, stop and escalate everything the flow owns,
       per the spec (`05` §2, ADR-0024), in both the TS runtime and `nolos-sim`, with a test in
@@ -186,6 +186,14 @@ sensible diagnostics and a full module.
       by ADR-0039 (moved from M4 to before the pilot gate, ADR-0050)
 - [ ] Multi-currency test balances: `sim.balance` in the currency the test asks for, not only
       `Amount<XAF, 0>` (ADR-0047) (moved from M4, ADR-0050)
+- [ ] N0110: prove Σ parts ≤ amount statically where possible, otherwise warn N0110 (`01` §3.3,
+      §5; today no phase emits it, R4 of the M4 review); then add `// Warnings: N0110` to corpus
+      entry 10. Settles open question Q1 (`13-decisions.md`)
+- [ ] Differential testing on PGlite and Postgres, not only the in-memory ledger (before the
+      pilot gate; M4 review R5)
+- [ ] Independent owned-list check: at every stop and checkpoint, `nolos-sim` compares the IR's
+      `live` and `owned` lists with its own live-token tracking; any difference is a P0, and it
+      runs in the soundness suite (before the pilot gate; M4 review R5)
 
 **Accept:** corpus items 7, 8 rejected; LSP shows diagnostics live in VS Code on all examples.
 
@@ -232,3 +240,4 @@ Post-pilot candidates (decided only on pilot data, no ADR until then):
 
 - [ ] Speed up PGlite tests: migrate once into a snapshot and load it in each test, then remove
       the 20 s timeout of `ledger.pglite.test.ts` and `scheduler.pglite.test.ts` (2026-11-15) (moved from M4, ADR-0050)
+- [ ] Split `nolos-sim`'s `run.rs` under ~800 lines (M4 review R5)
