@@ -1,0 +1,34 @@
+{
+  "about": "Differential testing (ADR-0050 decision 4): each program's flows with a rail call, served by `nolos sim serve`, with no fault and with each fault of 08 §3 on every binding, one at a time; crash_after and host_retry are left out. `out` is the program's generated TypeScript (tests/codegen/ts/out).",
+  "programs": [
+    {
+      "name": "examples",
+      "files": ["examples/cash_out.nolos", "examples/merchant_pay.nolos", "examples/p2p.nolos", "examples/payroll.nolos", "examples/remittance.nolos"],
+      "out": "tests/codegen/ts/out/examples"
+    },
+    { "name": "durable", "files": ["tests/codegen/ts/durable.nolos"], "out": "tests/codegen/ts/out/durable" },
+    { "name": "arms", "files": ["tests/codegen/ts/arms.nolos"], "out": "tests/codegen/ts/out/arms" },
+    { "name": "aggregator", "files": ["tests/codegen/ts/aggregator.nolos"], "out": "tests/codegen/ts/out/aggregator" },
+    { "name": "split_failure", "files": ["tests/codegen/ts/split_failure.nolos"], "out": "tests/codegen/ts/out/split_failure" }
+  ],
+  "faults": [
+    null,
+    { "name": "ok" },
+    { "name": "fail", "arg": { "str": "declined" } },
+    { "name": "timeout" },
+    { "name": "http_5xx_but_done" },
+    { "name": "duplicate_rejected" },
+    { "name": "commit_amount", "arg": { "amount": { "minor": "1", "currency": "XAF", "scale": 0 } } },
+    { "name": "late_success", "arg": { "int": "30000" } },
+    { "name": "late_success", "arg": { "int": "400000" } },
+    { "name": "late_failure", "arg": { "int": "30000" } },
+    { "name": "stuck_pending" },
+    { "name": "not_found", "arg": { "int": "45000" } },
+    { "name": "late_success_after_abort", "arg": { "int": "60000" } },
+    { "name": "lost_callback" },
+    { "name": "excess_deposit", "arg": { "amount": { "minor": "50", "currency": "XAF", "scale": 0 } } },
+    { "name": "deposit_mismatch", "arg": { "amount": { "minor": "10", "currency": "XAF", "scale": 0 } } },
+    { "name": "duplicate_callback" },
+    { "name": "reuse_key" }
+  ]
+}

@@ -34,6 +34,17 @@ fn expected(text: &str) -> BTreeSet<String> {
         .lines()
         .find_map(|l| l.strip_prefix("// Expected:"))
         .expect("a corpus entry has an `// Expected:` line");
+    codes(line)
+}
+
+/// The codes on the optional `// Warnings:` line (ADR-0050 decision 5), if there is one.
+fn warnings(text: &str) -> Option<BTreeSet<String>> {
+    text.lines()
+        .find_map(|l| l.strip_prefix("// Warnings:"))
+        .map(codes)
+}
+
+fn codes(line: &str) -> BTreeSet<String> {
     line.split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|w| {
             w.len() == 5 && w.starts_with('N') && w[1..].bytes().all(|b| b.is_ascii_digit())
@@ -45,12 +56,12 @@ fn expected(text: &str) -> BTreeSet<String> {
 #[test]
 fn corpus_entries_are_rejected_with_their_codes() {
     let all = entries();
-    // M3's gate (`11-roadmap.md`): entries 1, 3, 5, 6 and 9.
+    // M3's gate (`11-roadmap.md`): entries 1, 3, 5, 6 and 9; M4's: 2, 4 and 10.
     let numbers: Vec<String> = all
         .iter()
         .map(|p| p.file_name().unwrap().to_string_lossy()[..2].to_owned())
         .collect();
-    for n in ["01", "03", "05", "06", "09"] {
+    for n in ["01", "02", "03", "04", "05", "06", "09", "10"] {
         assert!(
             numbers.iter().any(|x| x == n),
             "corpus entry {n} is missing"
@@ -67,6 +78,7 @@ fn corpus_entries_are_rejected_with_their_codes() {
         let want = expected(&text);
         assert!(!want.is_empty(), "{name}: no expected code");
         let mut sources = SourceMap::new();
+        let warned = warnings(&text);
         let file = sources.add(format!("tests/corpus/{name}"), text).unwrap();
         let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
         let modules = [SourceModule {
@@ -87,6 +99,15 @@ fn corpus_entries_are_rejected_with_their_codes() {
             .collect::<Vec<_>>()
             .join("\n");
         assert_eq!(got, want, "{name}: wrong codes\n{rendered}");
+        if let Some(want) = warned {
+            let got: BTreeSet<String> = checked
+                .diagnostics
+                .iter()
+                .filter(|d| !d.is_error())
+                .map(|d| d.code.to_string())
+                .collect();
+            assert_eq!(got, want, "{name}: wrong warnings\n{rendered}");
+        }
         insta::with_settings!({
             snapshot_path => root().join("tests/corpus/snapshots"),
             prepend_module_to_snapshot => false,

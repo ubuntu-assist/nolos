@@ -1,0 +1,13 @@
+---
+source: crates/nolos-driver/tests/corpus.rs
+---
+error[N0402]: idempotency key `key` used for two rail calls on one path
+   --> tests/corpus/04_retry_new_correlation.nolos:19:13
+   |
+13 |   match Switch::transfer(first, to, key) {
+   |         -------------------------------- first used here
+   .
+19 |       match Switch::transfer(again, to, key) {
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the same key again
+   |
+   = help: a rail treats a repeated key as the same request: derive a key per call, `key.derive("step")`, or per item, `key.derive(item.id)` (`01` §7)

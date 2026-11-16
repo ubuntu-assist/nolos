@@ -195,7 +195,7 @@ fn commit_amount_is_unknown_with_one_exception() {
         .collect();
     assert_eq!(exceptions.len(), 1, "{exceptions:?}");
     assert!(
-        exceptions[0].starts_with("commit_amount_mismatch"),
+        exceptions[0].contains("\"cause\":\"commit_amount_mismatch\""),
         "{exceptions:?}"
     );
     assert_eq!(
@@ -233,7 +233,7 @@ fn deposit_mismatch_is_unknown_with_an_exception() {
         w.ledger
             .escalations
             .iter()
-            .any(|e| e.kind == "exception" && e.context.starts_with("short_deposit")),
+            .any(|e| e.kind == "exception" && e.context.contains("\"cause\":\"short_deposit\"")),
         "{:?}",
         w.ledger.escalations
     );
@@ -297,4 +297,94 @@ fn two_faults_on_one_facet_are_an_error() {
     let mut more = FaultSet::default();
     more.add("http_5xx_but_done", &[]).unwrap();
     assert!(set.merge(&more).is_err());
+}
+
+/// M4's gate, "all examples pass all fault scenarios" (ADR-0050 decision 6): every example flow
+/// with a rail call, against every fault of `08` §3 on every binding, holds every invariant of
+/// ADR-0046. `late_success_after_abort` must be reported as the rail breaking A1, and nothing
+/// else (ADR-0049 decision 3).
+#[test]
+fn every_example_flow_passes_every_fault() {
+    let module = examples();
+    let flows = nolos_sim::diff::rail_flows(&module);
+    for want in [
+        "p2p::p2p",
+        "cash_out::cash_out",
+        "merchant_pay::pay",
+        "remittance::remit",
+        "payroll::payroll",
+    ] {
+        assert!(
+            flows.iter().any(|f| f == want),
+            "{want} is not found: {flows:?}"
+        );
+    }
+    let p = program(module, Sabotage::default());
+    let xaf = |n: i128| Value::Amount(nolos_sim::Amount::of(n, "XAF", 0).unwrap());
+    let mut faults: Vec<(&str, Vec<Value>)> = vec![
+        ("ok", vec![]),
+        ("fail", vec![Value::Str("declined".into())]),
+        ("timeout", vec![]),
+        ("late_success", vec![ms(30)]),
+        ("late_success", vec![ms(400)]),
+        ("late_failure", vec![ms(30)]),
+        ("duplicate_callback", vec![]),
+        ("lost_callback", vec![]),
+        ("stuck_pending", vec![]),
+        ("http_5xx_but_done", vec![]),
+        ("excess_deposit", vec![xaf(50)]),
+        ("reuse_key", vec![]),
+        ("host_retry", vec![Value::Int(2)]),
+        ("not_found", vec![ms(45)]),
+        ("duplicate_rejected", vec![]),
+        ("deposit_mismatch", vec![xaf(10)]),
+        ("late_success_after_abort", vec![ms(60)]),
+        ("commit_amount", vec![xaf(1)]),
+    ];
+    for n in 1..=6 {
+        faults.push(("crash_after", vec![Value::Int(n)]));
+    }
+    // Every fault name of `08` §3 is run.
+    for name in nolos_sim::faults::ALL {
+        assert!(faults.iter().any(|(f, _)| f == name), "`{name}` is not run");
+    }
+    let mut failed = Vec::new();
+    for flow in &flows {
+        for (fault, args) in &faults {
+            let mut set = FaultSet::default();
+            set.add(fault, args).unwrap();
+            let r = nolos_sim::testing::run_flow(&p, flow, &set, Some(fault));
+            let a1: Vec<_> = r
+                .violations
+                .iter()
+                .filter(|v| v.invariant == "rail honesty (A1)")
+                .collect();
+            let others: Vec<_> = r
+                .violations
+                .iter()
+                .filter(|v| v.invariant != "rail honesty (A1)")
+                .collect();
+            let sent = r
+                .world
+                .as_deref()
+                .is_some_and(|w| !w.rails.posts.is_empty());
+            let a1_ok = if *fault == "late_success_after_abort" && sent {
+                !a1.is_empty()
+            } else {
+                a1.is_empty()
+            };
+            if r.result.is_err() || !others.is_empty() || !a1_ok {
+                failed.push(format!(
+                    "{flow} with {fault}{args:?}: {:?} {:?}",
+                    r.result, r.violations
+                ));
+            }
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} failed:\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
 }

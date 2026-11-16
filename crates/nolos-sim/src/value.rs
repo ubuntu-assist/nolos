@@ -2,8 +2,6 @@
 //! units, exact decimals, and the runtime's evidence, holds and handles. There is no float
 //! anywhere.
 
-use std::fmt::Write as _;
-
 use crate::SimError;
 
 /// A rounding mode (`01` §3.5), on non-negative quantities.
@@ -396,45 +394,34 @@ impl Value {
     /// amount, evidence by kind and hold (`journal-value.ts`). Deterministic, so the same value
     /// always gives the same text and the same derived key.
     pub fn journal(&self) -> String {
-        let mut s = String::new();
-        self.write_journal(&mut s);
-        s
+        self.journal_json().canonical()
     }
 
-    fn write_journal(&self, s: &mut String) {
-        let amount = |a: &Amount| {
-            format!(
-                "{{\"currency\":\"{}\",\"minor\":\"{}\",\"scale\":{}}}",
-                a.currency, a.minor, a.scale
-            )
+    /// The value as the runtime's `journalValue` makes it (ADR-0050): a hold by its id, money by
+    /// its amount, an `Int` as a decimal string (a `bigint`), a `Result`'s `Err` payload under
+    /// `error`, and a variant without a payload as its tag alone.
+    pub fn journal_json(&self) -> crate::json::Json {
+        use crate::json::Json;
+        let s = |t: &str| Json::Str(t.to_owned());
+        let obj = |m: Vec<(&str, Json)>| {
+            Json::Obj(m.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
         };
-        let list = |s: &mut String, items: &[Value]| {
-            s.push('[');
-            for (i, v) in items.iter().enumerate() {
-                if i > 0 {
-                    s.push(',');
-                }
-                v.write_journal(s);
-            }
-            s.push(']');
+        let amount = |a: &Amount| {
+            obj(vec![
+                ("currency", s(&a.currency)),
+                ("minor", Json::Str(a.minor.to_string())),
+                ("scale", Json::Num(a.scale.to_string())),
+            ])
         };
         match self {
-            Value::Unit => s.push_str("null"),
-            Value::Int(n) => {
-                let _ = write!(s, "{n}");
-            }
-            Value::Bool(b) => {
-                let _ = write!(s, "{b}");
-            }
-            Value::Str(t) | Value::Word(t) => {
-                let _ = write!(s, "{t:?}");
-            }
-            Value::Amount(a) => s.push_str(&amount(a)),
-            Value::Decimal(d) => {
-                let _ = write!(s, "{:?}", d.show());
-            }
+            Value::Unit => Json::Null,
+            Value::Int(n) => Json::Str(n.to_string()),
+            Value::Bool(b) => Json::Bool(*b),
+            Value::Str(t) | Value::Word(t) => s(t),
+            Value::Amount(a) => amount(a),
+            Value::Decimal(d) => Json::Str(d.show()),
             Value::Money { amount: a, .. } | Value::Remainder { amount: a, .. } => {
-                let _ = write!(s, "{{\"money\":{}}}", amount(a));
+                obj(vec![("money", amount(a))])
             }
             Value::Hold(h) => {
                 let k = if h.kind == HoldKind::Hold {
@@ -442,35 +429,32 @@ impl Value {
                 } else {
                     "collection"
                 };
-                let _ = write!(s, "{{\"{k}\":{:?}}}", h.id);
+                obj(vec![(k, s(&h.id))])
             }
-            Value::Wallet(id) => {
-                let _ = write!(s, "{{\"wallet\":{id:?}}}");
-            }
-            Value::Account(id, _) => {
-                let _ = write!(s, "{{\"account\":{id:?}}}");
-            }
+            Value::Wallet(id) => obj(vec![("wallet", s(id))]),
+            Value::Account(id, _) => obj(vec![("account", s(id))]),
             Value::Receipt {
                 hold,
                 reference,
                 amount: a,
-            } => {
-                let _ = write!(s, "{{\"amount\":{},\"holdId\":{hold:?},\"kind\":\"receipt\",\"reference\":{reference:?}}}", amount(a));
-            }
-            Value::Abort { hold, reason } => {
-                let _ = write!(
-                    s,
-                    "{{\"holdId\":{hold:?},\"kind\":\"abort\",\"reason\":{reason:?}}}"
-                );
-            }
-            Value::HoldProbe { hold, binding, .. } => {
-                let _ = write!(
-                    s,
-                    "{{\"binding\":{binding:?},\"holdId\":{hold:?},\"kind\":\"probe\"}}"
-                );
-            }
+            } => obj(vec![
+                ("amount", amount(a)),
+                ("holdId", s(hold)),
+                ("kind", s("receipt")),
+                ("reference", s(reference)),
+            ]),
+            Value::Abort { hold, reason } => obj(vec![
+                ("holdId", s(hold)),
+                ("kind", s("abort")),
+                ("reason", s(reason)),
+            ]),
+            Value::HoldProbe { hold, binding, .. } => obj(vec![
+                ("binding", s(binding)),
+                ("holdId", s(hold)),
+                ("kind", s("probe")),
+            ]),
             Value::Probe { binding, .. } => {
-                let _ = write!(s, "{{\"binding\":{binding:?},\"kind\":\"probe\"}}");
+                obj(vec![("binding", s(binding)), ("kind", s("probe"))])
             }
             Value::Quote {
                 from,
@@ -478,35 +462,40 @@ impl Value {
                 rate,
                 max,
                 ..
-            } => {
-                let _ = write!(s, "{{\"from\":{from:?},\"kind\":\"quote\",\"max\":{},\"rate\":{:?},\"to\":{to:?}}}", amount(max), rate.show());
+            } => obj(vec![
+                ("from", s(from)),
+                ("kind", s("quote")),
+                ("max", amount(max)),
+                ("rate", Json::Str(rate.show())),
+                ("to", s(to)),
+            ]),
+            Value::Tuple(items) | Value::List(items) => {
+                Json::Arr(items.iter().map(Value::journal_json).collect())
             }
-            Value::Tuple(items) | Value::List(items) => list(s, items),
-            Value::Record(_, fields) => {
-                let mut sorted: Vec<&(String, Value)> = fields.iter().collect();
-                sorted.sort_by(|a, b| a.0.cmp(&b.0));
-                s.push('{');
-                for (i, (n, v)) in sorted.into_iter().enumerate() {
-                    if i > 0 {
-                        s.push(',');
-                    }
-                    let _ = write!(s, "{n:?}:");
-                    v.write_journal(s);
-                }
-                s.push('}');
-            }
+            Value::Record(_, fields) => Json::Obj(
+                fields
+                    .iter()
+                    .map(|(n, v)| (n.clone(), v.journal_json()))
+                    .collect(),
+            ),
             Value::Enum(tag, payload) => {
-                let _ = write!(s, "{{\"tag\":{tag:?},\"value\":");
+                // As `nolos-codegen-ts`'s `enum.make` builds it.
+                let result = tag == "Ok" || tag == "Err";
+                let field = if tag == "Err" { "error" } else { "value" };
                 match payload.as_slice() {
-                    [] => s.push_str("null"),
-                    [one] => one.write_journal(s),
-                    many => list(s, many),
+                    [] if result => obj(vec![("tag", s(tag)), (field, Json::Null)]),
+                    [] => obj(vec![("tag", s(tag))]),
+                    [one] => obj(vec![("tag", s(tag)), (field, one.journal_json())]),
+                    many => obj(vec![
+                        ("tag", s(tag)),
+                        (
+                            "value",
+                            Json::Arr(many.iter().map(Value::journal_json).collect()),
+                        ),
+                    ]),
                 }
-                s.push('}');
             }
-            Value::Closure(f, _) => {
-                let _ = write!(s, "{{\"fn\":{f:?}}}");
-            }
+            Value::Closure(f, _) => obj(vec![("fn", s(f))]),
         }
     }
 

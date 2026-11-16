@@ -441,6 +441,7 @@ dependencies = [
  "nolos-driver",
  "nolos-hir",
  "nolos-ir",
+ "nolos-rails",
  "nolos-sim",
  "nolos-span",
  "nolos-types",

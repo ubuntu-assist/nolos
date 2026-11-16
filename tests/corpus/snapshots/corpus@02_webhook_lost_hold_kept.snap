@@ -1,0 +1,22 @@
+---
+source: crates/nolos-driver/tests/corpus.rs
+---
+error[N0102]: `Hold<XAF>` `hold` may reach end of flow in state Pending
+   --> tests/corpus/02_webhook_lost_hold_kept.nolos:12:7
+   |
+12 |   let hold = w.reserve(amt, expires = 10m)?
+   |       ^^^^ never used on this path
+   |
+   = path: Pawa::payout → Unknown
+   = help: `post`, `void` or `escalate` it on every path
+
+
+error[N0102]: linear value `p` of type `Probe` is dropped
+   --> tests/corpus/02_webhook_lost_hold_kept.nolos:16:19
+   |
+16 |     Unknown(p) => sms(to, "your transfer is processing")
+   |             -     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ dropped at the end of this path
+   |             |      
+   |             created here
+   |
+   = help: settle the hold with this evidence, or pass it to `escalate`

@@ -1,0 +1,27 @@
+// Corpus 4 — a retry with a new correlation ID debited the customer twice.
+// Incident: after a timeout, a wallet service sent the same debit again with a fresh
+// correlation ID. The first request had gone through, so the switch executed both, and the
+// customer paid twice.
+// In Nolos a request is retried only by a second rail call: sent under the same key it is
+// N0402 (a fresh random key would be N0401, `IdemKey::new()` outside tests).
+// Expected: N0402 (the key is used for two rail calls on one path).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+flow pay(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let first = w.reserve(amt, expires = 2m)?
+  match Switch::transfer(first, to, key) {
+    Committed(r) => first.post(r)
+    Aborted(why) => first.void(why)
+    Unknown(p) => {
+      escalate(first, p)
+      let again = w.reserve(amt, expires = 2m)?
+      match Switch::transfer(again, to, key) {
+        Committed(r2) => again.post(r2)
+        Aborted(why2) => again.void(why2)
+        Unknown(q) => escalate(again, q)
+      }
+    }
+  }
+  Ok(())
+}

@@ -16,6 +16,7 @@ use nolos_currency::CurrencyTable;
 use nolos_driver::{discover, signature_file_error, Config, Ice, PackageFiles, SourceModule};
 use nolos_span::SourceMap;
 
+mod serve;
 mod test;
 
 mod explanations {
@@ -63,6 +64,11 @@ enum Command {
         #[arg(long)]
         simulate: Option<String>,
     },
+    /// The rail simulator.
+    Sim {
+        #[command(subcommand)]
+        command: SimCommand,
+    },
     /// Format source files.
     Fmt {
         /// `.nolos` files, or directories to search for them.
@@ -84,6 +90,20 @@ enum Command {
     },
     /// Start the language server on stdio.
     Lsp,
+}
+
+#[derive(Subcommand)]
+enum SimCommand {
+    /// Serve the package's rail bindings over HTTP from the simulator, for differential testing
+    /// (ADR-0050).
+    Serve {
+        /// `.nolos` files, or directories to search for them.
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+        /// The port to listen on; 0 picks a free one, printed on the first line.
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -111,6 +131,9 @@ fn main() -> ExitCode {
         Command::Check { paths } => check(&paths),
         Command::Build { paths, target, out } => build(&paths, target, &out),
         Command::Test { paths, simulate } => test::test(&paths, simulate.as_deref()),
+        Command::Sim {
+            command: SimCommand::Serve { paths, port },
+        } => serve::serve(&paths, port),
         Command::Fmt { .. } => not_implemented("fmt"),
         Command::Explain { code } => explain(&code),
         Command::Ir { file } => ir(&file),

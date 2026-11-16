@@ -165,3 +165,27 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: soundness suite and its regressions
         run: cargo test --release -p nolos-sim --test soundness -- --nocapture
+
+  # ADR-0050: the generated TypeScript against `nolos sim serve`, trace for trace.
+  differential:
+    name: differential (sim vs generated TS)
+    runs-on: ubuntu-latest
+    env:
+      NOLOS_BIN: ${{ github.workspace }}/target/debug/nolos
+      NOLOS_REQUIRE_DIFF: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build nolos
+        run: cargo build -p nolos-cli
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: runtime/ts/package-lock.json
+      - run: npm ci
+        working-directory: runtime/ts
+      - name: differential suite
+        working-directory: runtime/ts
+        run: npx vitest run test/diff.test.ts

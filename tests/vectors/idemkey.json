@@ -1,0 +1,296 @@
+{
+  "about": "IdemKey bytes (ADR-0050 decision 3): from(v) = \"k:\" + the first 32 hex characters of sha256(JCS(journalValue(v))); derive(k, v) = k + \"/\" + the same digest of v. Each value is typed: int (a decimal string), str, bool, unit, amount, wallet, list, record, enum (result: true for a Result).",
+  "vectors": [
+    {
+      "name": "an Int",
+      "value": {
+        "int": "5"
+      },
+      "base": "batch",
+      "from": "k:d10a4bc9e0c1fa4e8f3d7ce2512b8756",
+      "derive": "batch/d10a4bc9e0c1fa4e8f3d7ce2512b8756"
+    },
+    {
+      "name": "a negative Int",
+      "value": {
+        "int": "-42"
+      },
+      "base": "batch",
+      "from": "k:46c987aab81d972e92f8aa5bfae6e16d",
+      "derive": "batch/46c987aab81d972e92f8aa5bfae6e16d"
+    },
+    {
+      "name": "a large Int",
+      "value": {
+        "int": "170141183460469231731687303715884105727"
+      },
+      "base": "batch",
+      "from": "k:3041d2912abbcb5bfcb97c3ef93554d6",
+      "derive": "batch/3041d2912abbcb5bfcb97c3ef93554d6"
+    },
+    {
+      "name": "a string",
+      "value": {
+        "str": "fee"
+      },
+      "base": "batch",
+      "from": "k:dce9f13570b58be3d8ec21ac562c3d3d",
+      "derive": "batch/dce9f13570b58be3d8ec21ac562c3d3d"
+    },
+    {
+      "name": "an empty string",
+      "value": {
+        "str": ""
+      },
+      "base": "batch",
+      "from": "k:12ae32cb1ec02d01eda3581b127c1fee",
+      "derive": "batch/12ae32cb1ec02d01eda3581b127c1fee"
+    },
+    {
+      "name": "a string with quotes and a backslash",
+      "value": {
+        "str": "a \"b\" \\c"
+      },
+      "base": "batch",
+      "from": "k:a6b8715755173a77be34f11bf4a2f913",
+      "derive": "batch/a6b8715755173a77be34f11bf4a2f913"
+    },
+    {
+      "name": "a string with control characters",
+      "value": {
+        "str": "line\nnext\ttab\u0001\u001f"
+      },
+      "base": "batch",
+      "from": "k:877e8f73cf72d62b657aac82050ca641",
+      "derive": "batch/877e8f73cf72d62b657aac82050ca641"
+    },
+    {
+      "name": "a string with non-ASCII",
+      "value": {
+        "str": "Yaoundé, 東京 €"
+      },
+      "base": "batch",
+      "from": "k:0c71e1e71a35e562e39b51c24758d98d",
+      "derive": "batch/0c71e1e71a35e562e39b51c24758d98d"
+    },
+    {
+      "name": "a string outside the BMP",
+      "value": {
+        "str": "emoji 😀"
+      },
+      "base": "batch",
+      "from": "k:809abf863f152dfb73d5cfcb14c3d69e",
+      "derive": "batch/809abf863f152dfb73d5cfcb14c3d69e"
+    },
+    {
+      "name": "true",
+      "value": {
+        "bool": true
+      },
+      "base": "batch",
+      "from": "k:b5bea41b6c623f7c09f1bf24dcae58eb",
+      "derive": "batch/b5bea41b6c623f7c09f1bf24dcae58eb"
+    },
+    {
+      "name": "unit",
+      "value": {
+        "unit": null
+      },
+      "base": "batch",
+      "from": "k:74234e98afe7498fb5daf1f36ac2d78a",
+      "derive": "batch/74234e98afe7498fb5daf1f36ac2d78a"
+    },
+    {
+      "name": "an XAF amount",
+      "value": {
+        "amount": {
+          "minor": "1000",
+          "currency": "XAF",
+          "scale": 0
+        }
+      },
+      "base": "batch",
+      "from": "k:464a7144c5769ab90363fee380301c0f",
+      "derive": "batch/464a7144c5769ab90363fee380301c0f"
+    },
+    {
+      "name": "a USD amount",
+      "value": {
+        "amount": {
+          "minor": "250",
+          "currency": "USD",
+          "scale": 2
+        }
+      },
+      "base": "batch",
+      "from": "k:7e20e06f5a3e6cb1e86ec2d5ea0fd0a5",
+      "derive": "batch/7e20e06f5a3e6cb1e86ec2d5ea0fd0a5"
+    },
+    {
+      "name": "a wallet",
+      "value": {
+        "wallet": "w-1"
+      },
+      "base": "batch",
+      "from": "k:94842ddb38e04981f3eda5f36f8d6728",
+      "derive": "batch/94842ddb38e04981f3eda5f36f8d6728"
+    },
+    {
+      "name": "a list",
+      "value": {
+        "list": [
+          {
+            "int": "1"
+          },
+          {
+            "str": "two"
+          },
+          {
+            "bool": false
+          }
+        ]
+      },
+      "base": "batch",
+      "from": "k:be1aa2ddc2afdf516d0ee51d92f9edab",
+      "derive": "batch/be1aa2ddc2afdf516d0ee51d92f9edab"
+    },
+    {
+      "name": "an empty list",
+      "value": {
+        "list": []
+      },
+      "base": "batch",
+      "from": "k:4f53cda18c2baa0c0354bb5f9a3ecbe5",
+      "derive": "batch/4f53cda18c2baa0c0354bb5f9a3ecbe5"
+    },
+    {
+      "name": "a record, keys out of order",
+      "value": {
+        "record": {
+          "msisdn": {
+            "str": "+237670000100"
+          },
+          "gross": {
+            "amount": {
+              "minor": "1000",
+              "currency": "XAF",
+              "scale": 0
+            }
+          },
+          "id": {
+            "str": "e1"
+          }
+        }
+      },
+      "base": "batch",
+      "from": "k:177ea55c5e40fe04619e3bdb7ce7e1ff",
+      "derive": "batch/177ea55c5e40fe04619e3bdb7ce7e1ff"
+    },
+    {
+      "name": "a record whose keys sort by UTF-16",
+      "value": {
+        "record": {
+          "｡": {
+            "int": "1"
+          },
+          "😀": {
+            "int": "2"
+          },
+          "a": {
+            "int": "3"
+          }
+        }
+      },
+      "base": "batch",
+      "from": "k:42a33f203261d0153a9539a60fb609aa",
+      "derive": "batch/42a33f203261d0153a9539a60fb609aa"
+    },
+    {
+      "name": "Ok with a value",
+      "value": {
+        "enum": {
+          "tag": "Ok",
+          "result": true,
+          "payload": [
+            {
+              "int": "7"
+            }
+          ]
+        }
+      },
+      "base": "batch",
+      "from": "k:5f8a7d7ea077d553ebeb31512555b784",
+      "derive": "batch/5f8a7d7ea077d553ebeb31512555b784"
+    },
+    {
+      "name": "Ok of unit",
+      "value": {
+        "enum": {
+          "tag": "Ok",
+          "result": true,
+          "payload": []
+        }
+      },
+      "base": "batch",
+      "from": "k:f1f671ae260b9aa3025dee96cdebd32e",
+      "derive": "batch/f1f671ae260b9aa3025dee96cdebd32e"
+    },
+    {
+      "name": "Err with a reason",
+      "value": {
+        "enum": {
+          "tag": "Err",
+          "result": true,
+          "payload": [
+            {
+              "str": "declined"
+            }
+          ]
+        }
+      },
+      "base": "batch",
+      "from": "k:9be4ec5899b7fbf982e5fd0262c8332e",
+      "derive": "batch/9be4ec5899b7fbf982e5fd0262c8332e"
+    },
+    {
+      "name": "a variant with no payload",
+      "value": {
+        "enum": {
+          "tag": "None",
+          "payload": []
+        }
+      },
+      "base": "batch",
+      "from": "k:d9b31c4d4259dda601142db5210ef2e7",
+      "derive": "batch/d9b31c4d4259dda601142db5210ef2e7"
+    },
+    {
+      "name": "a variant with two payloads",
+      "value": {
+        "enum": {
+          "tag": "Pair",
+          "payload": [
+            {
+              "int": "1"
+            },
+            {
+              "int": "2"
+            }
+          ]
+        }
+      },
+      "base": "batch",
+      "from": "k:f6720517c1108c7b3f0346fede628428",
+      "derive": "batch/f6720517c1108c7b3f0346fede628428"
+    },
+    {
+      "name": "a derived base key",
+      "value": {
+        "str": "step"
+      },
+      "base": "k-pay/4ec9599fc203d176a301536c2e091a19",
+      "from": "k:0d9f50d8178cb7c5b044c4dce43f1a35",
+      "derive": "k-pay/4ec9599fc203d176a301536c2e091a19/0d9f50d8178cb7c5b044c4dce43f1a35"
+    }
+  ]
+}

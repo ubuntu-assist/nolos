@@ -2675,6 +2675,76 @@ The suite's P0s, each shrunk, committed to `tests/soundness/` and fixed:
 - With the recorded seed, 10k cases pass with a 0% discard rate: the generator renders only
   shapes the checker accepts, so discards measure drift between the generator and the checker.
 
+## ADR-0050 — Differential testing: `nolos sim serve`, exact traces, and the bytes of an IdemKey
+**Status:** Accepted
+**Context:** Prompt 37 asked for differential testing of the generated TypeScript against
+`nolos-sim` through `nolos sim serve`, the bug-corpus entries 2, 4 and 10, and the M4 gate review.
+`10` §1 names `tests/diff/` but not how a Rust interpreter and generated TypeScript meet;
+ADR-0046 noted that the simulator's `IdemKey` bytes were not yet the runtime's, and nothing
+specifies them; the corpus harness compares errors only, while entry 10 names a warning; and the
+gate's "all examples pass all fault scenarios" had no test behind it.
+
+**Decision:**
+1. **`nolos sim serve <file|package>`** serves each binding's adapter over HTTP from the
+   simulator's scripted rails, plus control endpoints: load a scenario, move the shared virtual
+   clock, read what the rails saw, and return the simulator's own IR-interpreter trace of the
+   same scenario. A vitest harness (`runtime/ts/test/diff.test.ts`) starts it, runs the
+   generated code through its real HTTP rail clients with a `ManualClock` kept in step, and
+   compares the traces. Scenarios live in `tests/diff/`. A CI job has both Rust and Node.
+2. **The comparison is exact after renaming hold ids through a bijection:** balances per
+   account, hold states, journal kinds and payloads byte for byte, escalations (kind, hold,
+   context), outbox ids and texts, and rail requests (binding, operation, key bytes). Any
+   difference is a P0, fixed on the side that contradicts the spec.
+3. **The bytes of an `IdemKey`** (`07` §1): `IdemKey::from(v)` is `k:` followed by the first 32
+   hex characters of sha256(JCS(journalValue(v))); `k.derive(v)` is `k`, `/`, and the same digest
+   of `v`. The simulator matches the runtime. `tests/vectors/idemkey.json` (inputs and expected
+   keys) is checked by the TypeScript runtime and the simulator, for Kotlin and Go later.
+4. **Scenarios:** every flow with a rail call of every example and codegen program, with
+   fixture arguments by type (ADR-0047 decision 11), with no fault and with each fault of `08`
+   §3 on every binding, one at a time, `reuse_key` included. `crash_after` and `host_retry` are
+   left out: each side already checks crash equivalence against itself.
+5. **The corpus harness reads an optional `// Warnings:` line** and checks the warnings exactly,
+   as `// Expected:` does the errors. Entry 10 is `Expected: N0102`, `Warnings: N0110`. Entry 2 is
+   ported without callbacks, which are not built: a hold whose outcome is never handled, N0102,
+   to revisit in the callbacks item.
+6. **"All examples pass all fault scenarios"** (the M4 gate) is a simulator test: every example
+   flow against every fault of `08` §3, every invariant of ADR-0046.
+7. **The roadmap:** "full fault vocabulary" is ticked (ADR-0047 did it); Adapters goes before the
+   pilot gate; the `EscalationQueue` resolve API joins ADR-0049's settlement and
+   evidence-closing item before the pilot gate; multi-currency test balances go to M5; the
+   PGlite speed-up becomes a later chore; differential testing blocks the M4 gate.
+8. **TypeScript only.** `08`'s Kotlin and Go clients against `nolos sim serve` wait for M6 and M7.
+
+**Guarantees affected:** none weakened.
+
+**Consequences:** `07` §1 (key bytes), `08` §3 (`nolos sim serve`), `10` §1 and §2, `11`,
+`tests/corpus/README.md`, the CI workflow.
+
+**Implementation notes** (added with the implementation; the decisions above are unchanged):
+
+- **What the differences were.** Every one was the simulator writing a value or record otherwise
+  than the runtime, which `07` and generated code define; each was fixed in the simulator:
+  `Value::journal` is now RFC 8785 of the runtime's `journalValue` (an `Int` is a decimal
+  string, a `Result`'s `Err` payload is under `error`, a variant without a payload is its tag
+  alone, strings escaped as `JSON.stringify` does, keys sorted by UTF-16 code units), so
+  `IdemKey` bytes match the vectors; the runtime-emitted journal entries (`duplicate_key`,
+  `defer_refused`, `deposit_mismatch`, `commit_amount_mismatch`, `split_failed`,
+  `never_received`, `*_interrupted`) have the runtime's payloads; escalation contexts are the
+  runtime's JSON (none for a program's own `escalate`, `{ cause, holdId, detail? }` for an
+  exception, ADR-0048's for a stop); and a name operand of `journal.emit`
+  (`cash_out::revenue`) is journaled as written, as generated code does. No difference was in
+  the ledger, the holds, the outbox or the rail requests.
+- **The served rails** take the rail's side only (`Rails::serve`): an answer that never comes
+  is status 599 with `x-sim-no-answer`, and the harness's `fetch` waits for `HttpRail`'s own
+  timeout; a request's deposits come in `x-sim-deposits` and are recorded before the answer is
+  read, as a rail's deposit arrives before its report. The harness drives the scheduler as the
+  simulator's `settle` does.
+- **N0110 is not emitted.** `01` §3.3 and `09` say the checker proves `Σ parts ≤ m.amount` when
+  it can and otherwise warns N0110, but no compiler phase does either: every `split` and
+  `split_by` is checked at run time, silently. So corpus entry 10 has `Expected: N0102` and no
+  `// Warnings:` line yet; decision 5's harness support is in place for when N0110 exists. What
+  counts as provable is a spec decision left open.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

@@ -122,15 +122,6 @@ sensible diagnostics and a full module.
 - [x] **Aggregator_Generic** (ADR-0045): a built-in adapter, `payout` (outbound) and `charge`
       (internal), with N0917 rejecting `aborts_final = false` until `HttpRail` enforces it;
       tests against mocked HTTP and a crash-and-resume under `crash_after(n)`
-- [ ] Adapters: callbacks in the generated clients (G5, ADR-0037); adapter files named in
-      `nolos.toml` `[rails]` (user adapters); an FX adapter's `rate_source`, which lets lowering
-      skip the quote checkpoint (ADR-0033); enforce `aborts_final = false` in `HttpRail` (a
-      non-final failure is `Unknown` until `abort_final_after`, ADR-0022), then lift N0917
-      (ADR-0045). With callbacks: the runtime journals and escalates a rail that
-      contradicts a final answer (`late_success_after_abort`, ADR-0047, which the simulator only
-      reports as a broken A1 until then), and `duplicate_callback` and `lost_callback` are
-      revisited with real callbacks (ADR-0047 models them without). Never resending, and polling as the program's `defer reconcile`, are settled
-      by ADR-0039
 - [x] **nolos-sim core** (ADR-0046): an interpreter for verified IR with the runtime's contracts
       (segments, resume by lookup, the outbox, the scheduler, `DuplicateKey`, deposits, A4
       evidence, the `until` clamp), scripted rails read through each adapter's mapping, and the
@@ -143,11 +134,6 @@ sensible diagnostics and a full module.
 - [x] The full fault vocabulary of `08` §3 in `nolos-sim` (prompt 35), incl. `commit_amount`,
       `late_success_after_abort(after)`, `host_retry`, `not_found`, `duplicate_rejected`,
       `deposit_mismatch` and the transport faults (ADR-0025)
-- [ ] `EscalationQueue` resolve API for collections (shrinks `owed(K)`, ADR-0023), outbound
-      holds, suspense money and `U(K)`, with required evidence and optional maker-checker
-      (ADR-0024); evidence naming `(key, hold)` under the finality rule, "never sent" and
-      "internal origin" evidence, partial delivery, per-record release to policy
-      destinations, one resolution per deposit or statement line (ADR-0025)
 - [x] Durable segmented flows and defer arms (flows' resume is Atomic segments', ADR-0043;
       ADR-0044): multi-segment defer arms through the dispatcher, scheduler stores in memory and
       on Postgres, an outbox for arms; key binding (`DuplicateKey`); `crash_after(n)`
@@ -160,18 +146,14 @@ sensible diagnostics and a full module.
       <file> --simulate <faults>`, also for files without `@test` functions;
       `examples/tests.nolos` passes unchanged
 - [x] Soundness property suite (10k cases)
-- [ ] Multi-currency test balances: `sim.balance` in the currency the test asks for, not only
-      `Amount<XAF, 0>` (ADR-0047)
-- [ ] Differential testing sim vs generated TS
-- [ ] Speed up PGlite tests: migrate once into a snapshot and load it in each test, then remove
-      the 20 s timeout of `ledger.pglite.test.ts` and `scheduler.pglite.test.ts` (2026-11-15)
+- [ ] Differential testing sim vs generated TS (`nolos sim serve`, ADR-0050): blocks the M4 gate
 
 - [x] Split failure: when `split`'s parts don't fit, stop and escalate everything the flow owns,
       per the spec (`05` §2, ADR-0024), in both the TS runtime and `nolos-sim`, with a test in
       each. Today the runtime throws `SplitFailed` and the simulator stops with
       `SimError::SplitFailed` (ADR-0046)
 
-**Accept:** all examples pass all fault scenarios; soundness suite green; corpus items 2, 4, 10 rejected.
+**Accept:** all examples pass all fault scenarios; soundness suite green; differential testing green (ADR-0050); corpus items 2, 4, 10 rejected.
 
 ## M5 — Sessions, budgets, tariffs, incrementality, LSP (≈6 weeks)
 
@@ -186,7 +168,24 @@ sensible diagnostics and a full module.
 - [ ] Localised keyword table (French)
 - [ ] Settlement bounds and evidence-based closing of escalations, human resolution included, in
       `nolos-sim` and checked by the soundness suite (`03` §9; moved out of the suite by
-      ADR-0049)
+      ADR-0049); with it, the
+      `EscalationQueue` resolve API for collections (shrinks `owed(K)`, ADR-0023), outbound
+      holds, suspense money and `U(K)`, with required evidence and optional maker-checker
+      (ADR-0024); evidence naming `(key, hold)` under the finality rule, "never sent" and
+      "internal origin" evidence, partial delivery, per-record release to policy
+      destinations, one resolution per deposit or statement line (ADR-0025) (moved from M4, ADR-0050)
+- [ ] Adapters: callbacks in the generated clients (G5, ADR-0037); adapter files named in
+      `nolos.toml` `[rails]` (user adapters); an FX adapter's `rate_source`, which lets lowering
+      skip the quote checkpoint (ADR-0033); enforce `aborts_final = false` in `HttpRail` (a
+      non-final failure is `Unknown` until `abort_final_after`, ADR-0022), then lift N0917
+      (ADR-0045). With callbacks: the runtime journals and escalates a rail that
+      contradicts a final answer (`late_success_after_abort`, ADR-0047, which the simulator only
+      reports as a broken A1 until then), and `duplicate_callback` and `lost_callback` are
+      revisited with real callbacks (ADR-0047 models them without), and so is corpus entry 2 (ported
+      without callbacks, ADR-0050). Never resending, and polling as the program's `defer reconcile`, are settled
+      by ADR-0039 (moved from M4 to before the pilot gate, ADR-0050)
+- [ ] Multi-currency test balances: `sim.balance` in the currency the test asks for, not only
+      `Amount<XAF, 0>` (ADR-0047) (moved from M4, ADR-0050)
 
 **Accept:** corpus items 7, 8 rejected; LSP shows diagnostics live in VS Code on all examples.
 
@@ -228,3 +227,8 @@ Post-pilot candidates (decided only on pilot data, no ADR until then):
 - [ ] Merkle/ZK journal export
 - [ ] Docs site, `nolos explain` for every code, package registry for adapters
 - [ ] 2–3 production adopters
+
+## Chores (unscheduled)
+
+- [ ] Speed up PGlite tests: migrate once into a snapshot and load it in each test, then remove
+      the 20 s timeout of `ledger.pglite.test.ts` and `scheduler.pglite.test.ts` (2026-11-15) (moved from M4, ADR-0050)

@@ -10,6 +10,7 @@ use nolos_currency::CurrencyTable;
 use nolos_driver::{discover, Config, SourceModule};
 use nolos_hir::{DefKind, TariffValue};
 use nolos_sim::faults::FaultSet;
+use nolos_sim::json::Json;
 use nolos_sim::testing::{run_flow, run_test, TestRun};
 use nolos_sim::value::{Decimal, Rounding};
 use nolos_sim::{Amount, Program, SimError, Value};
@@ -115,173 +116,27 @@ fn money(text: &str, currencies: &CurrencyTable) -> Option<(i128, String, u8)> {
     ))
 }
 
+/// A checked package as the simulator runs it: its program, and the modules asked for.
+pub(crate) struct Loaded {
+    /// Verified IR with the package's accounts and tariffs.
+    pub program: Program,
+    /// The modules named on the command line.
+    pub requested: Vec<String>,
+    /// Each tariff's rows, for a host that evaluates them itself (`nolos sim serve`):
+    /// `[from, to or null, {"fee": minor} or {"percent": "1.5", "round": "up"}]`, in minor units
+    /// of the tariff's currency.
+    pub tariffs: Vec<(String, Json)>,
+}
+
 /// Runs `nolos test`.
 pub fn test(paths: &[PathBuf], simulate: Option<&str>) -> u8 {
     let currencies = CurrencyTable::iso();
-    let files = collect_sources(paths);
-    let Some(first) = files.first() else {
-        eprintln!("error: nothing to test");
-        return EXIT_ERRORS;
+    let Loaded {
+        program, requested, ..
+    } = match load(paths) {
+        Ok(l) => l,
+        Err(code) => return code,
     };
-    let package = match discover(first) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!(
-                "error: cannot read the package of `{}`: {e}",
-                first.display()
-            );
-            return EXIT_ERRORS;
-        }
-    };
-    // The requested modules, then what they import, transitively.
-    let canonical: Vec<PathBuf> = files.iter().filter_map(|f| f.canonicalize().ok()).collect();
-    let requested: Vec<String> = package
-        .modules
-        .iter()
-        .filter(|(_, f)| f.canonicalize().is_ok_and(|c| canonical.contains(&c)))
-        .map(|(m, _)| m.clone())
-        .collect();
-    if requested.is_empty() {
-        eprintln!("error: `{}` is not a module", first.display());
-        return EXIT_ERRORS;
-    }
-    let mut chosen: Vec<String> = requested.clone();
-    let mut i = 0;
-    while i < chosen.len() {
-        let file = package
-            .modules
-            .iter()
-            .find(|(m, _)| *m == chosen[i])
-            .map(|(_, f)| f.clone());
-        if let Some(text) = file.and_then(|f| fs::read_to_string(f).ok()) {
-            for m in imports(&text, &package.modules) {
-                if !chosen.contains(&m) {
-                    chosen.push(m);
-                }
-            }
-        }
-        i += 1;
-    }
-    let modules: Vec<(String, PathBuf)> = package
-        .modules
-        .iter()
-        .filter(|(m, _)| chosen.contains(m))
-        .cloned()
-        .collect();
-    let mut sources = SourceMap::new();
-    let mut inputs = Vec::new();
-    for (name, file) in &modules {
-        let added = fs::read_to_string(file)
-            .map_err(|e| e.to_string())
-            .and_then(|t| {
-                sources
-                    .add(file.display().to_string(), t)
-                    .map_err(|e| e.to_string())
-            });
-        match added {
-            Ok(id) => inputs.push(SourceModule {
-                path: name.clone(),
-                file: id,
-            }),
-            Err(e) => {
-                eprintln!("error: cannot read `{}`: {e}", file.display());
-                return EXIT_ERRORS;
-            }
-        }
-    }
-    let config = match package
-        .config
-        .as_deref()
-        .map(|c| read_config(c, &mut sources))
-    {
-        Some(Ok(c)) => Some(c),
-        Some(Err(())) => return EXIT_ERRORS,
-        None => None,
-    };
-    let checked =
-        match nolos_driver::check_modules(&sources, &inputs, config.as_ref(), false, &currencies) {
-            Ok(c) => c,
-            Err(ice) => {
-                eprintln!("{ice}");
-                return EXIT_ICE;
-            }
-        };
-    if checked.diagnostics.iter().any(|d| d.is_error()) {
-        for d in checked.diagnostics.iter().filter(|d| d.is_error()) {
-            match d.render(&sources) {
-                Ok(text) => eprint!("{text}"),
-                Err(e) => eprintln!("error: {e}"),
-            }
-        }
-        return EXIT_ERRORS;
-    }
-    let ir = match nolos_driver::lower_ir(&checked, &currencies) {
-        Ok(m) => m,
-        Err(ice) => {
-            eprintln!("{ice}");
-            return EXIT_ICE;
-        }
-    };
-    let mut program = Program::new(ir);
-    let p = &checked.package;
-    for (id, def) in p.defs.iter() {
-        let module = p
-            .modules
-            .get(def.module.index())
-            .map_or("", |m| m.path.as_str());
-        let name = p.text(def.name.symbol).to_owned();
-        match &def.kind {
-            DefKind::Account { .. } => {
-                let Some(ty) = checked.types.items.get(&id) else {
-                    continue;
-                };
-                let currency = match checked.tcx.get(*ty) {
-                    Ty::Account(nolos_types::Cur::Const(c)) => c.as_str().to_owned(),
-                    _ => continue,
-                };
-                let ledger = config
-                    .as_ref()
-                    .and_then(|c| c.accounts.iter().find(|a| a.name == name))
-                    .map_or_else(|| name.clone(), |a| a.ledger.clone());
-                program
-                    .accounts
-                    .insert(format!("{module}::{name}"), (ledger, currency));
-            }
-            DefKind::Tariff { rows, .. } => {
-                let mut table = Vec::new();
-                let (mut currency, mut scale) = ("XAF".to_owned(), 0u8);
-                for row in rows {
-                    let lo = money(p.text(row.lo.text), &currencies);
-                    let hi = row
-                        .hi
-                        .as_ref()
-                        .and_then(|h| money(p.text(h.text), &currencies));
-                    let Some((lo, c, s)) = lo else { continue };
-                    (currency, scale) = (c, s);
-                    let fee = match &row.value {
-                        TariffValue::Money(m) => match money(p.text(m.text), &currencies) {
-                            Some((m, _, _)) => Ok(m),
-                            None => continue,
-                        },
-                        TariffValue::Percent(lit, round) => {
-                            let Ok(d) = Decimal::parse(p.text(lit.text)) else {
-                                continue;
-                            };
-                            let round = round
-                                .and_then(|r| Rounding::parse(r.as_str()).ok())
-                                .unwrap_or(Rounding::Up);
-                            Err((d, round))
-                        }
-                    };
-                    table.push((lo, hi.map(|h| h.0), fee));
-                }
-                program
-                    .tariffs
-                    .insert(format!("{module}::{name}"), tariff(table, currency, scale));
-            }
-            _ => {}
-        }
-    }
     let faults = match simulate.map(|s| parse_faults(s, &currencies)).transpose() {
         Ok(f) => f.unwrap_or_default(),
         Err(e) => {
@@ -349,6 +204,214 @@ pub fn test(paths: &[PathBuf], simulate: Option<&str>) -> u8 {
         EXIT_OK
     } else {
         EXIT_ERRORS
+    }
+}
+
+/// Checks the modules of `paths` and what they import, and lowers them for the simulator
+/// (`nolos test`, `nolos sim serve`). On failure, the diagnostics are printed and the exit code
+/// is returned.
+pub(crate) fn load(paths: &[PathBuf]) -> Result<Loaded, u8> {
+    let currencies = CurrencyTable::iso();
+    let files = collect_sources(paths);
+    let Some(first) = files.first() else {
+        eprintln!("error: nothing to test");
+        return Err(EXIT_ERRORS);
+    };
+    let package = match discover(first) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!(
+                "error: cannot read the package of `{}`: {e}",
+                first.display()
+            );
+            return Err(EXIT_ERRORS);
+        }
+    };
+    // The requested modules, then what they import, transitively.
+    let canonical: Vec<PathBuf> = files.iter().filter_map(|f| f.canonicalize().ok()).collect();
+    let requested: Vec<String> = package
+        .modules
+        .iter()
+        .filter(|(_, f)| f.canonicalize().is_ok_and(|c| canonical.contains(&c)))
+        .map(|(m, _)| m.clone())
+        .collect();
+    if requested.is_empty() {
+        eprintln!("error: `{}` is not a module", first.display());
+        return Err(EXIT_ERRORS);
+    }
+    let mut chosen: Vec<String> = requested.clone();
+    let mut i = 0;
+    while i < chosen.len() {
+        let file = package
+            .modules
+            .iter()
+            .find(|(m, _)| *m == chosen[i])
+            .map(|(_, f)| f.clone());
+        if let Some(text) = file.and_then(|f| fs::read_to_string(f).ok()) {
+            for m in imports(&text, &package.modules) {
+                if !chosen.contains(&m) {
+                    chosen.push(m);
+                }
+            }
+        }
+        i += 1;
+    }
+    let modules: Vec<(String, PathBuf)> = package
+        .modules
+        .iter()
+        .filter(|(m, _)| chosen.contains(m))
+        .cloned()
+        .collect();
+    let mut sources = SourceMap::new();
+    let mut inputs = Vec::new();
+    for (name, file) in &modules {
+        let added = fs::read_to_string(file)
+            .map_err(|e| e.to_string())
+            .and_then(|t| {
+                sources
+                    .add(file.display().to_string(), t)
+                    .map_err(|e| e.to_string())
+            });
+        match added {
+            Ok(id) => inputs.push(SourceModule {
+                path: name.clone(),
+                file: id,
+            }),
+            Err(e) => {
+                eprintln!("error: cannot read `{}`: {e}", file.display());
+                return Err(EXIT_ERRORS);
+            }
+        }
+    }
+    let config = match package
+        .config
+        .as_deref()
+        .map(|c| read_config(c, &mut sources))
+    {
+        Some(Ok(c)) => Some(c),
+        Some(Err(())) => return Err(EXIT_ERRORS),
+        None => None,
+    };
+    let checked =
+        match nolos_driver::check_modules(&sources, &inputs, config.as_ref(), false, &currencies) {
+            Ok(c) => c,
+            Err(ice) => {
+                eprintln!("{ice}");
+                return Err(EXIT_ICE);
+            }
+        };
+    if checked.diagnostics.iter().any(|d| d.is_error()) {
+        for d in checked.diagnostics.iter().filter(|d| d.is_error()) {
+            match d.render(&sources) {
+                Ok(text) => eprint!("{text}"),
+                Err(e) => eprintln!("error: {e}"),
+            }
+        }
+        return Err(EXIT_ERRORS);
+    }
+    let ir = match nolos_driver::lower_ir(&checked, &currencies) {
+        Ok(m) => m,
+        Err(ice) => {
+            eprintln!("{ice}");
+            return Err(EXIT_ICE);
+        }
+    };
+    let mut program = Program::new(ir);
+    let mut tariffs = Vec::new();
+    let p = &checked.package;
+    for (id, def) in p.defs.iter() {
+        let module = p
+            .modules
+            .get(def.module.index())
+            .map_or("", |m| m.path.as_str());
+        let name = p.text(def.name.symbol).to_owned();
+        match &def.kind {
+            DefKind::Account { .. } => {
+                let Some(ty) = checked.types.items.get(&id) else {
+                    continue;
+                };
+                let currency = match checked.tcx.get(*ty) {
+                    Ty::Account(nolos_types::Cur::Const(c)) => c.as_str().to_owned(),
+                    _ => continue,
+                };
+                let ledger = config
+                    .as_ref()
+                    .and_then(|c| c.accounts.iter().find(|a| a.name == name))
+                    .map_or_else(|| name.clone(), |a| a.ledger.clone());
+                program
+                    .accounts
+                    .insert(format!("{module}::{name}"), (ledger, currency));
+            }
+            DefKind::Tariff { rows, .. } => {
+                let mut table = Vec::new();
+                let mut shown = Vec::new();
+                let (mut currency, mut scale) = ("XAF".to_owned(), 0u8);
+                for row in rows {
+                    let lo = money(p.text(row.lo.text), &currencies);
+                    let hi = row
+                        .hi
+                        .as_ref()
+                        .and_then(|h| money(p.text(h.text), &currencies));
+                    let Some((lo, c, s)) = lo else { continue };
+                    (currency, scale) = (c, s);
+                    let fee = match &row.value {
+                        TariffValue::Money(m) => match money(p.text(m.text), &currencies) {
+                            Some((m, _, _)) => Ok(m),
+                            None => continue,
+                        },
+                        TariffValue::Percent(lit, round) => {
+                            let Ok(d) = Decimal::parse(p.text(lit.text)) else {
+                                continue;
+                            };
+                            let round = round
+                                .and_then(|r| Rounding::parse(r.as_str()).ok())
+                                .unwrap_or(Rounding::Up);
+                            Err((d, round))
+                        }
+                    };
+                    let fee_json = match &fee {
+                        Ok(m) => Json::Obj(vec![("fee".into(), Json::Str(m.to_string()))]),
+                        Err((d, r)) => Json::Obj(vec![
+                            ("percent".into(), Json::Str(d.show())),
+                            ("round".into(), Json::Str(rounding_name(*r).into())),
+                        ]),
+                    };
+                    shown.push(Json::Arr(vec![
+                        Json::Str(lo.to_string()),
+                        hi.as_ref()
+                            .map_or(Json::Null, |h| Json::Str(h.0.to_string())),
+                        fee_json,
+                    ]));
+                    table.push((lo, hi.map(|h| h.0), fee));
+                }
+                tariffs.push((
+                    format!("{module}::{name}"),
+                    Json::Obj(vec![
+                        ("currency".into(), Json::Str(currency.clone())),
+                        ("scale".into(), Json::Num(scale.to_string())),
+                        ("rows".into(), Json::Arr(shown)),
+                    ]),
+                ));
+                program
+                    .tariffs
+                    .insert(format!("{module}::{name}"), tariff(table, currency, scale));
+            }
+            _ => {}
+        }
+    }
+    Ok(Loaded {
+        program,
+        requested,
+        tariffs,
+    })
+}
+
+fn rounding_name(r: Rounding) -> &'static str {
+    match r {
+        Rounding::Down => "down",
+        Rounding::Up => "up",
+        Rounding::HalfUp => "half_up",
+        Rounding::HalfEven => "half_even",
     }
 }
 

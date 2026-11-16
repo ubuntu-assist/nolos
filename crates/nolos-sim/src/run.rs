@@ -4,6 +4,7 @@
 //! `crash_after(n)` counts each commit and each network step, as the TypeScript harness does.
 
 use crate::interp::{Exit, Interp, Seg};
+use crate::json::Json;
 use crate::ledger::HoldState;
 use crate::value::{Amount, HoldKind, HoldRef, Value};
 use crate::world::{Checkpoint, Frame, Invocation, Owner, RowState, RunRec, Step, World};
@@ -386,7 +387,17 @@ impl<'p> Sim<'p> {
                     .ledger
                     .never_received(binding, key, self.w.now, after)
                 {
-                    self.w.emit("never_received", format!("{{\"binding\":{binding:?},\"holdId\":{hid:?},\"key\":{key:?},\"writeAheadAt\":{at}}}"));
+                    // As the runtime journals it (ADR-0044 decision 8).
+                    let n = |x: i128| Json::Num(x.to_string());
+                    let payload = Json::Obj(vec![
+                        ("binding".into(), Json::Str(binding.clone())),
+                        ("key".into(), Json::Str(key.clone())),
+                        ("holdId".into(), Json::Str(hid)),
+                        ("writeAheadAt".into(), n(at)),
+                        ("at".into(), n(self.w.now)),
+                        ("finalAfterMs".into(), n(after)),
+                    ]);
+                    self.w.emit("never_received", payload.canonical());
                 }
             }
         }
@@ -680,23 +691,56 @@ impl<'p> Sim<'p> {
                 }
             }
         }
+        let s = |t: &str| Json::Str(t.to_owned());
+        let (arm, whose, id) = match owner {
+            Owner::Defer(row) => (true, "defer", row.clone()),
+            Owner::Inv(id) => (false, "invocationId", id.clone()),
+        };
         for h in &holds {
-            if matches!(
-                self.w.ledger.state(&h.id),
-                Some(HoldState::Reserved | HoldState::Pending)
-            ) {
-                self.w
-                    .ledger
-                    .escalate(&Value::Hold(h.clone()), None, "interrupted")?;
-                escalated.push(h.id.clone());
-            }
+            let state = match self.w.ledger.state(&h.id) {
+                Some(HoldState::Reserved) => "Reserved",
+                Some(HoldState::Pending) => "Pending",
+                _ => continue,
+            };
+            // As the runtime's fallback escalates it (ADR-0043 decision 5).
+            let context = Json::Obj(vec![
+                (
+                    "reason".into(),
+                    s(if arm {
+                        "interrupted_arm"
+                    } else {
+                        "interrupted_invocation"
+                    }),
+                ),
+                (whose.into(), s(&id)),
+                ("flow".into(), s(name)),
+                ("holdId".into(), s(&h.id)),
+                ("state".into(), s(state)),
+            ]);
+            let e = self
+                .w
+                .ledger
+                .escalate(&Value::Hold(h.clone()), None, &context.canonical())?;
+            escalated.push(Json::Obj(vec![
+                ("holdId".into(), s(&h.id)),
+                ("state".into(), s(state)),
+                ("escalation".into(), s(&e)),
+            ]));
         }
-        let kind = if matches!(owner, Owner::Defer(_)) {
+        let kind = if arm {
             "defer_interrupted"
         } else {
             "invocation_interrupted"
         };
-        self.w.emit(kind, format!("{{\"fn\":{name:?},\"recordedHash\":{:?},\"currentHash\":{:?},\"escalated\":{escalated:?}}}", run.ir_hash, self.p.ir_hash));
+        let payload = Json::Obj(vec![
+            (whose.into(), s(&id)),
+            (if arm { "arm" } else { "flow" }.into(), s(name)),
+            ("fn".into(), s(name)),
+            ("recordedHash".into(), s(&run.ir_hash)),
+            ("currentHash".into(), s(&self.p.ir_hash)),
+            ("escalated".into(), Json::Arr(escalated)),
+        ]);
+        self.w.emit(kind, payload.canonical());
         let result = Value::Enum("Interrupted".into(), Vec::new());
         if let Some(r) = self.w.run_mut(owner) {
             r.done = true;
@@ -749,11 +793,9 @@ fn reconcile(w: &mut World, d: &Delivered, outcome: Value) -> Result<Value, SimE
     let Some(cause) = cause else {
         return Ok(outcome);
     };
-    if w.ledger.exception(&d.hold, cause, tag).is_some() {
-        w.emit(
-            "deposit_mismatch",
-            format!("{{\"cause\":{cause:?},\"holdId\":{:?}}}", d.hold),
-        );
+    let detail = w.ledger.deposit_detail(&d.hold, tag);
+    if w.ledger.exception(&d.hold, cause, detail.clone()).is_some() {
+        w.emit("deposit_mismatch", mismatch_payload(&d.hold, cause, detail));
     }
     if tag == "Aborted" {
         return Ok(outcome);
@@ -778,9 +820,24 @@ fn reconcile(w: &mut World, d: &Delivered, outcome: Value) -> Result<Value, SimE
 /// Opens the `commit_amount_mismatch` exception of `hold`, once, and journals it (ADR-0047).
 pub(crate) fn mismatch(w: &mut World, hold: &str) {
     if w.ledger
-        .exception(hold, "commit_amount_mismatch", "")
+        .exception(hold, "commit_amount_mismatch", None)
         .is_some()
     {
-        w.emit("commit_amount_mismatch", format!("{{\"holdId\":{hold:?}}}"));
+        w.emit(
+            "commit_amount_mismatch",
+            Json::Obj(vec![("holdId".into(), Json::Str(hold.to_owned()))]).canonical(),
+        );
     }
+}
+
+/// The runtime's `deposit_mismatch` payload: `{ holdId, cause, expected, deposited, report }`.
+pub(crate) fn mismatch_payload(hold: &str, cause: &str, detail: Option<Json>) -> String {
+    let mut m = vec![
+        ("holdId".to_owned(), Json::Str(hold.to_owned())),
+        ("cause".to_owned(), Json::Str(cause.to_owned())),
+    ];
+    if let Some(Json::Obj(d)) = detail {
+        m.extend(d);
+    }
+    Json::Obj(m).canonical()
 }

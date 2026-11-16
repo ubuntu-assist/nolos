@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 
 use nolos_rails::{parse_major, Adapter, Custody, OpDef, Variant};
 
+#[path = "rails_serve.rs"]
+pub mod serve;
+
 use crate::faults::{Answer, Deposit, FateFault, FaultSet};
 use crate::ledger::Ledger;
 use crate::value::{Amount, HoldRef, Value};
@@ -68,6 +71,30 @@ pub struct Request {
     currency: String,
     scale: u8,
     deposit: Option<Deposit>,
+    /// The hold's amount, in minor units of `scale`.
+    hold_minor: i128,
+}
+
+/// A deposit a rail made into a collection account, for a host that keeps its own ledger
+/// (`nolos sim serve`, ADR-0050).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DepositEvent {
+    /// The binding.
+    pub binding: String,
+    /// The rail's reference.
+    pub rail_ref: String,
+    /// How much.
+    pub amount: Amount,
+    /// The key of the request it settles.
+    pub key: String,
+}
+
+/// What the rail did with a request it was sent.
+enum Accepted {
+    /// It never received it (`not_found`).
+    Lost,
+    /// It has it; its answer facet, if any.
+    Took(Option<Answer>),
 }
 
 /// A JSON answer, as a tree; the simulator never needs its text.
@@ -147,6 +174,8 @@ pub struct Rails {
     pub lose_next: bool,
     /// Every deposit event the rails delivered, duplicates included.
     pub deliveries: usize,
+    /// When set, deposits go here instead of into the simulator's ledger (ADR-0050).
+    pub deposit_events: Option<Vec<DepositEvent>>,
 }
 
 impl Rails {
@@ -371,11 +400,19 @@ impl Rails {
             if deposited > 0 {
                 let a = Amount::of(deposited, &r.currency, r.scale)?;
                 let reference = format!("ref-{key}");
-                ledger.record_deposit(binding, &reference, &a, Some(key))?;
-                self.deliveries += 1;
-                if r.deposit == Some(Deposit::DuplicateCallback) {
-                    // The rail's event, delivered again: recorded once (ADR-0025).
-                    ledger.record_deposit(binding, &reference, &a, Some(key))?;
+                let twice = r.deposit == Some(Deposit::DuplicateCallback);
+                // The rail's event, delivered again with `duplicate_callback`: recorded once
+                // (ADR-0025).
+                for _ in 0..if twice { 2 } else { 1 } {
+                    match &mut self.deposit_events {
+                        Some(events) => events.push(DepositEvent {
+                            binding: binding.to_owned(),
+                            rail_ref: reference.clone(),
+                            amount: a.clone(),
+                            key: key.to_owned(),
+                        }),
+                        None => ledger.record_deposit(binding, &reference, &a, Some(key))?,
+                    }
                     self.deliveries += 1;
                 }
             }
@@ -430,7 +467,7 @@ impl Rails {
         if let (Some(t), Final::Aborted(_)) = (r.flip_at, &r.fate) {
             if now >= t {
                 // `late_success_after_abort`: the rail commits what it reported as a final abort.
-                let m = ledger.holds.get(&r.hold).map_or(0, |h| h.amount.minor);
+                let m = r.hold_minor;
                 r.fate = Final::Committed(m);
                 r.flip_at = None;
                 r.flipped = true;
@@ -447,10 +484,10 @@ impl Rails {
         Ok(())
     }
 
-    /// Sends a request, once (ADR-0039): the rail decides its fate, and its answer is read back.
-    /// A lost answer is followed by exactly one lookup; a 409 by none.
+    /// The rail side of a request: it is recorded, decided by the binding's faults and, if it
+    /// commits, executed.
     #[allow(clippy::too_many_arguments)]
-    pub fn request(
+    fn accept(
         &mut self,
         ledger: &mut Ledger,
         binding: &str,
@@ -459,7 +496,7 @@ impl Rails {
         key: &str,
         party: Option<&str>,
         now: i128,
-    ) -> Result<(Value, Marks), SimError> {
+    ) -> Result<Accepted, SimError> {
         let o = self.op(binding, op)?;
         self.posts.push((binding.to_owned(), key.to_owned()));
         // The script counts requests across bindings, from 1.
@@ -504,9 +541,9 @@ impl Rails {
                 (Final::Aborted("failed".into()), Due::Never, Some(now + d))
             }
             FateFault::NotFound(d) => {
-                // Lost before the rail: the client times out and asks once.
+                // Lost before the rail.
                 self.lost.insert(k, now + d);
-                return self.lookup(ledger, binding, hold, key, op, now);
+                return Ok(Accepted::Lost);
             }
         };
         self.requests.insert(
@@ -523,10 +560,36 @@ impl Rails {
                 currency: hold.amount.currency.clone(),
                 scale,
                 deposit: plan.deposit.clone(),
+                hold_minor: hold.amount.minor * unit,
             },
         );
         self.execute(ledger, binding, key)?;
-        match plan.answer {
+        Ok(Accepted::Took(plan.answer))
+    }
+
+    /// Sends a request, once (ADR-0039): the rail decides its fate, and its answer is read back.
+    /// A lost answer is followed by exactly one lookup; a 409 by none.
+    #[allow(clippy::too_many_arguments)]
+    pub fn request(
+        &mut self,
+        ledger: &mut Ledger,
+        binding: &str,
+        op: &str,
+        hold: &HoldRef,
+        key: &str,
+        party: Option<&str>,
+        now: i128,
+    ) -> Result<(Value, Marks), SimError> {
+        let o = self.op(binding, op)?;
+        let scale = ledger.scale(&hold.amount.currency)?;
+        let unit = 10i128.pow(u32::from(scale.saturating_sub(hold.amount.scale)));
+        let k = (binding.to_owned(), key.to_owned());
+        let answer = match self.accept(ledger, binding, op, hold, key, party, now)? {
+            // The client times out and asks once.
+            Accepted::Lost => return self.lookup(ledger, binding, hold, key, op, now),
+            Accepted::Took(a) => a,
+        };
+        match answer {
             Some(Answer::Timeout | Answer::Http5xxButDone) => {
                 self.lookup(ledger, binding, hold, key, op, now)
             }

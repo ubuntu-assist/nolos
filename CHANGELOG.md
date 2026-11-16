@@ -3,6 +3,23 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M4, differential testing (ADR-0050): `nolos sim serve <files>` serves each rail binding over
+  HTTP from the simulator's scripted rails, with control endpoints for a scenario, the shared
+  clock and what the rails saw. `runtime/ts/test/diff.test.ts` runs the generated TypeScript of
+  the examples and the codegen programs through their real HTTP clients against it, every flow
+  with a rail call, with no fault and each fault of `08` §3, and finds the same balances, holds,
+  journal (byte for byte), escalations, outbox and rail requests as the simulator's own run.
+  P0s it found, all in the simulator, all fixed: journal values and `IdemKey` bytes were not the
+  runtime's (now RFC 8785 of `journalValue`; `tests/vectors/idemkey.json` is checked by both),
+  and runtime-emitted journal entries and escalation contexts had other shapes. CI job
+  `differential`.
+- M4 gate evidence: every example flow against every fault of `08` §3 on the simulator, and
+  bug-corpus entries 2 (ported without callbacks), 4 and 10, each rejected with its codes. The
+  corpus harness checks an optional `// Warnings:` line. N0110 is registered but not emitted by
+  the compiler yet (ADR-0050's note).
+- Roadmap (ADR-0050): the full fault vocabulary is ticked; Adapters and the `EscalationQueue`
+  resolve API move before the pilot gate; multi-currency test balances to M5; the PGlite
+  speed-up to the chores.
 - M4, soundness property suite (ADR-0049): `crates/nolos-sim/tests/soundness.rs` renders random
   flows (reserve, expect, split, split_by, hold_funds, capture, convert, rail calls on two
   bindings, status, defer reconcile, escalate, credit, durable and frameless fn calls, sms)

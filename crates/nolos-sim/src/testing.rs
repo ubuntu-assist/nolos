@@ -312,7 +312,12 @@ pub fn run_test(p: &Program, name: &str, extra: &FaultSet, label: Option<&str>) 
 impl Sim<'_> {
     /// A fixture argument for a parameter of type `t` (ADR-0047 decision 11): the fixtures by
     /// type, the customer's MSISDN, 1,000 units of an amount's currency, a key named for `flow`.
-    fn fixture_for(&self, t: &nolos_ir::Ty, flow: &str, n: &mut u32) -> Result<Value, SimError> {
+    pub(crate) fn fixture_for(
+        &self,
+        t: &nolos_ir::Ty,
+        flow: &str,
+        n: &mut u32,
+    ) -> Result<Value, SimError> {
         use nolos_ir::{Ty, TyArg};
         *n += 1;
         // A list: two elements. A record of the program: each field a fixture of its type, so

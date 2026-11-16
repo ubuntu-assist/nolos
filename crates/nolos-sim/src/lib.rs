@@ -12,9 +12,11 @@
 #![deny(unsafe_code)]
 
 pub mod check;
+pub mod diff;
 pub mod faults;
 mod insts;
 mod interp;
+pub mod json;
 pub mod ledger;
 pub mod rails;
 pub mod run;
@@ -29,6 +31,17 @@ use std::fmt;
 
 pub use run::Sim;
 pub use value::{Amount, Decimal, Value};
+
+/// `IdemKey::from(v)` (ADR-0050 decision 3): `k:` and the first 32 hex characters of
+/// sha256(JCS(journalValue(v))), byte for byte the runtime's.
+pub fn idem_from(v: &Value) -> String {
+    format!("k:{}", interp::digest(v))
+}
+
+/// `k.derive(v)` (ADR-0050 decision 3): `k`, `/`, and the same digest of `v`.
+pub fn idem_derive(k: &str, v: &Value) -> String {
+    format!("{k}/{}", interp::digest(v))
+}
 
 /// Why a simulation stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]

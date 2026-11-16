@@ -744,18 +744,49 @@ impl Ledger {
     }
 
     /// A reconciliation exception, once per hold and cause.
-    pub fn exception(&mut self, hold: &str, cause: &str, detail: &str) -> Option<String> {
+    /// Its context is the runtime's: `{ cause, holdId, detail? }` (ADR-0050).
+    pub fn exception(
+        &mut self,
+        hold: &str,
+        cause: &str,
+        detail: Option<crate::json::Json>,
+    ) -> Option<String> {
+        use crate::json::Json;
         if !self.exceptions.insert((hold.to_owned(), cause.to_owned())) {
             return None;
         }
         let id = self.id("e");
+        let mut context = vec![
+            ("cause".to_owned(), Json::Str(cause.to_owned())),
+            ("holdId".to_owned(), Json::Str(hold.to_owned())),
+        ];
+        if let Some(d) = detail {
+            context.push(("detail".to_owned(), d));
+        }
         self.escalations.push(Escalation {
             id: id.clone(),
             kind: "exception",
             hold: Some(hold.to_owned()),
-            context: format!("{cause}:{detail}"),
+            context: Json::Obj(context).canonical(),
         });
         Some(id)
+    }
+
+    /// A collection's expected amount and recorded deposit, and `report`, as the runtime puts
+    /// them in a deposit exception: `{ expected, deposited, report }`.
+    pub fn deposit_detail(&self, hold: &str, report: &str) -> Option<crate::json::Json> {
+        use crate::json::Json;
+        let r = self.holds.get(hold)?;
+        let amount = |minor: i128| {
+            Amount::of(minor, &r.amount.currency, r.amount.scale)
+                .ok()
+                .map(|a| Value::Amount(a).journal_json())
+        };
+        Some(Json::Obj(vec![
+            ("expected".to_owned(), amount(r.amount.minor)?),
+            ("deposited".to_owned(), amount(r.deposited)?),
+            ("report".to_owned(), Json::Str(report.to_owned())),
+        ]))
     }
 
     /// A collection's expected amount and recorded deposit.

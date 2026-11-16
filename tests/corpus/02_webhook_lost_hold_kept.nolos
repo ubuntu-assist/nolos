@@ -1,0 +1,19 @@
+// Corpus 2 — a hold never released after the aggregator's webhook was lost.
+// Incident: a payout platform sent each transfer through an aggregator and waited for its
+// webhook to say how it ended. When the webhook was lost, the code kept waiting: the sender's
+// funds stayed reserved for ever, neither paid out nor returned.
+// Ported without callbacks, which are not built yet (ADR-0050 decision 5; revisit with the
+// callbacks item): the `Unknown` arm only tells the customer to wait, and drops the hold.
+// Expected: N0102 (the `Pending` hold, and its probe, reach the end of the flow unsettled).
+import rails::aggregator
+rail Pawa : Aggregator_Generic { idempotency = reject, timeout = 5s }
+
+flow payout(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 10m)?
+  match Pawa::payout(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => sms(to, "your transfer is processing")
+  }
+  Ok(())
+}

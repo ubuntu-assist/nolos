@@ -1,0 +1,15 @@
+// Corpus 10 — a payroll split losing 1 XAF per employee to rounding.
+// Incident: a payroll job divided a budget into equal salaries rounded down and paid each one.
+// The few francs the rounding left over were never booked anywhere: every run lost money that
+// no account showed.
+// Expected: N0102 (the split's `Remainder` is dropped).
+// N0110 (the sum is only checked at run time) belongs on a `// Warnings:` line, but the
+// compiler does not emit N0110 yet (ADR-0050's note).
+type Staff = { a: Wallet, b: Wallet, c: Wallet }
+
+fn pay_three(budget: Money<XAF, 0>, staff: Staff, salary: Amount<XAF, 0>) {
+  let (pa, pb, pc, left) = split(budget, [salary, salary, salary])
+  staff.a.credit(pa)
+  staff.b.credit(pb)
+  staff.c.credit(pc)
+}

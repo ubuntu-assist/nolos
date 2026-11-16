@@ -460,13 +460,17 @@ impl<'a> Interp<'a> {
                 let duplicate = !fresh;
                 if duplicate {
                     seg.dups.insert(hold.id.clone());
+                    // As the runtime journals it: `{ binding, key, hold }`.
                     w.emit(
                         "duplicate_key",
-                        Value::Tuple(vec![
-                            Value::Str(binding.to_owned()),
-                            Value::Str(key.clone()),
-                            Value::Hold(hold.clone()),
-                        ])
+                        Value::Record(
+                            String::new(),
+                            vec![
+                                ("binding".into(), Value::Str(binding.to_owned())),
+                                ("key".into(), Value::Str(key.clone())),
+                                ("hold".into(), Value::Hold(hold.clone())),
+                            ],
+                        )
                         .journal(),
                     );
                 }

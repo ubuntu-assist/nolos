@@ -372,5 +372,9 @@ scenario, and fails loudly on violation:
   renaming;
 - totality.
 
-Also exposed as an HTTP server (`nolos sim serve`) so generated TS/Kotlin/Go code can be tested
-against the same scripted rails (differential testing).
+Also exposed as an HTTP server, `nolos sim serve <files> [--port N]` (ADR-0050), so generated
+code can be tested against the same scripted rails (differential testing). Each binding is
+served at `/rail/<binding>` as its adapter describes it; `POST /scenario`, `POST /clock`,
+`GET /next`, `GET /flows` and `GET /seen` load a scenario (with the simulator's own trace of
+it), move the shared clock, and report what the rails saw. TypeScript only until the Kotlin
+and Go backends (M6, M7).

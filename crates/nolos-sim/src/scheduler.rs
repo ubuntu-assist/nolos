@@ -117,12 +117,34 @@ impl Sim<'_> {
             })
             .collect();
         if !escalated.is_empty() {
+            use crate::json::Json;
+            let s = |t: &str| Json::Str(t.to_owned());
+            let holds = escalated
+                .iter()
+                .map(|h| {
+                    Json::Obj(vec![
+                        ("holdId".into(), s(h)),
+                        (
+                            "escalation".into(),
+                            self.w
+                                .ledger
+                                .open_escalation(h)
+                                .map_or(Json::Null, |e| s(&e)),
+                        ),
+                    ])
+                })
+                .collect();
+            // As the runtime journals it (`07` §3 step 4).
             self.w.emit(
                 "defer_refused",
-                format!(
-                    "{{\"arm\":{arm:?},\"defer\":{:?},\"holds\":{escalated:?}}}",
-                    row.id
-                ),
+                Json::Obj(vec![
+                    ("defer".into(), s(&row.id)),
+                    ("deferId".into(), s(&row.defer_id)),
+                    ("arm".into(), s(arm)),
+                    ("reason".into(), s("hold_already_escalated")),
+                    ("holds".into(), Json::Arr(holds)),
+                ])
+                .canonical(),
             );
             if let Some(r) = self.w.defers.iter_mut().find(|d| d.id == row.id) {
                 r.state = RowState::Done;
@@ -145,10 +167,16 @@ impl Sim<'_> {
                     _ => None,
                 };
                 if let Some(cause) = cause {
-                    if self.w.ledger.exception(hold, cause, arm).is_some() {
+                    let detail = self.w.ledger.deposit_detail(hold, arm);
+                    if self
+                        .w
+                        .ledger
+                        .exception(hold, cause, detail.clone())
+                        .is_some()
+                    {
                         self.w.emit(
                             "deposit_mismatch",
-                            format!("{{\"cause\":{cause:?},\"holdId\":{hold:?}}}"),
+                            crate::run::mismatch_payload(hold, cause, detail),
                         );
                     }
                     if arm == "committed" {

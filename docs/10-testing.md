@@ -20,7 +20,9 @@
 | Rail adapters | `tests/rails/{pass,fail}/`, `tests/rails/amounts.json` | `insta`, `proptest`, `vitest` | Each `fail/` adapter names its codes (N0902–N0906, N0911–N0914) and snapshots its diagnostics; the built-ins load, equal the adapters in `08` §1, and match the resolver's adapter names. `parse_major` has proptests (round trip, padding, extra decimals, non-numeric input, a reference model) and writes the shared vectors, which the runtime's `parseMajor` must agree with. `HttpRail` has one test per `Unknown` rule over a fake `fetch`, and the generated `p2p` runs over the generated Mojaloop client (ADR-0037) |
 | Host compile | CI job | `tsc`, `kotlinc`, `go vet` | Generated code compiles cleanly |
 | Simulation | `crates/nolos-sim/tests/faults.rs`, `crates/nolos-cli/tests/cli.rs` | `cargo test`, `nolos test --simulate` | Every fault of `08` §3 on an example flow with fixture arguments: each holds every invariant of ADR-0046 and differs from `ok` in what it is for (one lookup after `timeout`, a defer after `duplicate_rejected`, A4 evidence after `not_found`, an exception after `commit_amount` and `deposit_mismatch`, `U(K)` after `excess_deposit`, the event delivered twice and counted once after `duplicate_callback`, a restart after `crash_after`, the recorded result after `host_retry`, `duplicate_key` after `reuse_key`); `late_success_after_abort` is reported as the rail breaking A1, and the test fails if it is not; two faults on one facet are an error. `examples/tests.nolos` passes unchanged, the customer charged 5,100 XAF once. `nolos test` prints one line per test and fault and exits 1 on a failure (ADR-0047) |
-| Differential | `tests/diff/` | sim vs generated code | Identical ledger traces |
+| Differential | `runtime/ts/test/diff.test.ts`, scenarios in `tests/diff/scenarios.json`; CI job `differential` | `vitest`, `nolos sim serve` | Every flow with a rail call of the examples and the codegen programs, with no fault and each fault of `08` §3 on every binding (`crash_after` and `host_retry` left out): the generated TypeScript against the served rails and the simulator's own run give identical traces (balances, holds, journal payloads byte for byte, escalations, outbox, rail requests and key bytes) after renaming ids (ADR-0050) |
+| IdemKey bytes | `tests/vectors/idemkey.json`, `runtime/ts/test/idemkey-vectors.test.ts`, `crates/nolos-sim/tests/vectors.rs` | `vitest`, `cargo test` | The runtime and the simulator make the same key bytes for every vector (ADR-0050 decision 3) |
+| Every example × every fault | `crates/nolos-sim/tests/faults.rs` | `cargo test` | M4's gate: every example flow with a rail call holds every ADR-0046 invariant under every fault of `08` §3 (ADR-0050 decision 6) |
 | Soundness (property) | `crates/nolos-sim/tests/soundness.rs`, regressions in `tests/soundness/` | `proptest` | Random well-typed programs × random faults → the ADR-0046 invariants, crash equivalence and termination hold (§3, ADR-0049) |
 | Lexer/parser agreement (property) | `crates/nolos-parser/tests/newline_agreement.rs` | `proptest` | Random nested programs: the lexer's MSISDN rule and §3.2 agree on every line break (ADR-0020); `PROPTEST_CASES` scales the run |
 | Fuzz | `fuzz/` | `cargo-fuzz` | Lexer, parser, IR parser, verifier: no panics |
@@ -53,8 +55,10 @@ expected code. Seed list:
 9. Reconcile job that silently gives up (N0204)
 10. Payroll split losing 1 XAF per employee to rounding (N0102 / N0110)
 
-Entries 1, 3, 5, 6 and 9 are in `tests/corpus/` (M3's gate), each with its incident and codes
-in `tests/corpus/README.md`. Entry 1 is rejected with N0202: Nolos voids a hold only with
+Entries 1, 3, 5, 6 and 9 are in `tests/corpus/` (M3's gate), and 2, 4 and 10 (M4's, ADR-0050),
+each with its incident and codes in `tests/corpus/README.md`. An entry may also have a
+`// Warnings:` line, checked exactly. Entry 2 is ported without callbacks; entry 10 waits for
+N0110, which the compiler does not emit yet. Entry 1 is rejected with N0202: Nolos voids a hold only with
 `Abort` evidence, so the closest port of the incident is a catch-all arm that hides `Unknown`.
 
 The corpus doubles as the evidence table for pitches.

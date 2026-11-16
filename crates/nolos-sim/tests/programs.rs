@@ -813,7 +813,7 @@ fn a_failed_split_stops_the_run_and_escalates_everything_it_owns() {
             .ledger
             .escalations
             .iter()
-            .filter(|e| e.context == "split_failed")
+            .filter(|e| e.context.contains("\"reason\":\"split_failed\""))
             .map(|e| e.kind)
             .collect();
         got.sort_unstable();

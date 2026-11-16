@@ -5,9 +5,10 @@
 
 use nolos_ir::Item;
 
+use crate::json::Json;
 use crate::ledger::HoldState;
 use crate::run::Sim;
-use crate::value::{HoldRef, Value};
+use crate::value::{HoldKind, HoldRef, Value};
 use crate::world::{Frame, Owner, Step};
 use crate::{SimError, SplitStop};
 
@@ -76,7 +77,22 @@ impl Sim<'_> {
         let mut values = Vec::new();
         linear(&stop.owned, &mut values);
         linear(&self.callers_live(stack)?, &mut values);
+        let s = |t: &str| Json::Str(t.to_owned());
+        let (whose, owner_id) = match owner {
+            Owner::Inv(id) => ("invocationId", id.clone()),
+            Owner::Defer(row) => ("defer", row.clone()),
+        };
+        // The runtime's context: `{ reason, invocationId | defer }`, and a hold's id and state.
+        let context = |more: Vec<(&str, Json)>| {
+            let mut m = vec![
+                ("reason".to_owned(), s("split_failed")),
+                (whose.to_owned(), s(&owner_id)),
+            ];
+            m.extend(more.into_iter().map(|(k, v)| (k.to_owned(), v)));
+            Json::Obj(m).canonical()
+        };
         let mut escalated = Vec::new();
+        let mut shown = Vec::new();
         let mut holds: Vec<HoldRef> = Vec::new();
         for v in &values {
             if let Value::Hold(h) = v {
@@ -87,40 +103,64 @@ impl Sim<'_> {
         }
         for h in holds {
             let state = self.w.ledger.state(&h.id);
-            if !matches!(state, Some(HoldState::Reserved | HoldState::Pending)) {
-                continue;
-            }
+            let name = match state {
+                Some(HoldState::Reserved) => "Reserved",
+                Some(HoldState::Pending) => "Pending",
+                _ => continue,
+            };
             let e = if state == Some(HoldState::Pending) {
                 evidence(&values, &h.id).cloned()
             } else {
                 None
             };
+            let kind = if h.kind == HoldKind::Hold {
+                "hold"
+            } else {
+                "collection"
+            };
+            let ctx = context(vec![("holdId", s(&h.id)), ("state", s(name))]);
             let id = self
                 .w
                 .ledger
-                .escalate(&Value::Hold(h), e.as_ref(), "split_failed")?;
+                .escalate(&Value::Hold(h.clone()), e.as_ref(), &ctx)?;
+            shown.push(Json::Obj(vec![
+                ("holdId".into(), s(&h.id)),
+                ("kind".into(), s(kind)),
+                ("state".into(), s(name)),
+                ("escalation".into(), s(&id)),
+            ]));
             escalated.push(id);
         }
         for v in &values {
-            if matches!(
-                v,
-                Value::Money { .. } | Value::Remainder { .. } | Value::Probe { .. }
-            ) {
-                escalated.push(self.w.ledger.escalate(v, None, "split_failed")?);
-            }
+            let kind = match v {
+                Value::Money { .. } | Value::Remainder { .. } => "suspense",
+                Value::Probe { .. } => "probe",
+                _ => continue,
+            };
+            let id = self.w.ledger.escalate(v, None, &context(Vec::new()))?;
+            shown.push(Json::Obj(vec![
+                ("kind".into(), s(kind)),
+                ("escalation".into(), s(&id)),
+            ]));
+            escalated.push(id);
         }
-        let (whose, id) = match owner {
-            Owner::Inv(id) => ("invocationId", id),
-            Owner::Defer(row) => ("defer", row),
-        };
+        // As the runtime journals it: `{ fn, amount, total, escalated, invocationId | defer }`.
         self.w.emit(
             "split_failed",
-            format!(
-                "{{\"amount\":{:?},\"escalated\":{escalated:?},\"fn\":{:?},\"total\":{:?},{whose:?}:{id:?}}}",
-                stop.amount.show(),
-                stop.f,
-                stop.total.show()
-            ),
+            Json::Obj(vec![
+                ("fn".into(), s(&stop.f)),
+                (
+                    "amount".into(),
+                    Value::Amount(stop.amount.clone()).journal_json(),
+                ),
+                (
+                    "total".into(),
+                    Value::Amount(stop.total.clone()).journal_json(),
+                ),
+                ("escalated".into(), Json::Arr(shown)),
+                (whose.into(), s(&owner_id)),
+            ])
+            .canonical(),
         );
         Ok(Step::Stop {
             f: stop.f,

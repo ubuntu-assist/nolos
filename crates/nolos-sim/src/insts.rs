@@ -3,7 +3,7 @@
 
 use nolos_ir::{Inst, Item, Op, Ty};
 
-use crate::interp::{amount_of, amount_ty, digest, hold_of, int_of, str_of, Interp, Seg};
+use crate::interp::{amount_of, amount_ty, hold_of, int_of, str_of, Interp, Seg};
 use crate::value::{millis, Amount, Decimal, Value};
 use crate::world::{DeferRow, Frame, Outbox, RowState, RunRec, World};
 use crate::SimError;
@@ -265,8 +265,8 @@ impl Interp<'_> {
                 w.ledger.into_money(&r)?
             }
             Op::IdemNew => Value::Str(format!("new-{}", w.journal.len())),
-            Op::IdemFrom => Value::Str(format!("k:{}", digest(&p(0)?))),
-            Op::IdemDerive => Value::Str(format!("{}/{}", str_of(&p(0)?)?, digest(&p(1)?))),
+            Op::IdemFrom => Value::Str(crate::idem_from(&p(0)?)),
+            Op::IdemDerive => Value::Str(crate::idem_derive(&str_of(&p(0)?)?, &p(1)?)),
             Op::LedgerReserve => {
                 let (wallet, amount) = (p(0)?, amount_of(&p(1)?)?);
                 let exp = self.expires(w, frame, inst)?;
@@ -389,7 +389,8 @@ impl Interp<'_> {
                 } else {
                     None
                 };
-                w.ledger.escalate(&target, evidence.as_ref(), "program")?;
+                // The runtime gives a program's own escalation no context.
+                w.ledger.escalate(&target, evidence.as_ref(), "")?;
                 Value::Unit
             }
             Op::Checkpoint => Value::Unit,
@@ -420,9 +421,14 @@ impl Interp<'_> {
                     return Err(SimError::Ir("journal.emit names no kind".into()));
                 };
                 let values = match inst.items.get(1) {
+                    // A name (`cash_out::revenue`) is journaled as written, as generated code
+                    // journals it (ADR-0050's note).
                     Some(Item::List(items)) => items
                         .iter()
-                        .map(|i| self.val(frame, i))
+                        .map(|i| match i {
+                            Item::Word(name) => Ok(Value::Str(name.clone())),
+                            _ => self.val(frame, i),
+                        })
                         .filter(|v| !matches!(v, Ok(Value::Closure(..))))
                         .collect::<Result<Vec<_>, _>>()?,
                     _ => Vec::new(),
