@@ -159,7 +159,7 @@ sensible diagnostics and a full module.
       prelude as built-in externs, and run on the simulator; N0006 retired; `nolos test
       <file> --simulate <faults>`, also for files without `@test` functions;
       `examples/tests.nolos` passes unchanged
-- [ ] Soundness property suite (10k cases)
+- [x] Soundness property suite (10k cases)
 - [ ] Multi-currency test balances: `sim.balance` in the currency the test asks for, not only
       `Amount<XAF, 0>` (ADR-0047)
 - [ ] Differential testing sim vs generated TS
