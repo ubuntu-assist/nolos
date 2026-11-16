@@ -519,7 +519,7 @@ export class PostgresLedger implements Ledger {
       h.expectState(hold, r, "Reserved");
       const total = amounts.reduce((a, b) => a.add(b), Amount.zero(r.currency, r.scale));
       if (total.minor !== BigInt(r.amount)) {
-        throw new SplitFailed(`parts of ${total.toString()} do not add up to ${h.amountOf(r).toString()}`);
+        throw new SplitFailed(`parts of ${total.toString()} do not add up to ${h.amountOf(r).toString()}`, h.amountOf(r), total);
       }
       await h.setState(sql, hold.id, "Split");
       const out: Hold[] = [];

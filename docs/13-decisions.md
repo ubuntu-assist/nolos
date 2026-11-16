@@ -2550,6 +2550,48 @@ ADR-0023 requires for a committed amount other than the hold's.
   crash right after the write-ahead means the request is never sent, the customer is never
   charged, and the hold is escalated.
 
+## ADR-0048 — A failed split stops the flow and escalates everything it owns
+**Status:** Accepted
+**Context:** `01` §5 says a failed split assertion (a `split_by` of a hold, or a `split` of
+`Money`, whose parts the checker could not prove, N0110) stops the flow and atomically escalates
+everything it owns, creates no parts, and deletes the flow's checkpoints in the same
+transaction; inside a defer arm it stops that arm only. Neither side did it: the TypeScript
+runtime threw `SplitFailed` to the host, and `nolos-sim` stopped with `SimError::SplitFailed`
+(ADR-0046's note).
+
+**Decision:**
+1. **Everything the flow owns, per `01` §5:** every hold and collection, every piece of evidence
+   with its hold (a plain `Probe` alone), all `Money` and `Remainder` to suspense, one record
+   each. No part is created. The run's checkpoint is deleted in the same transaction.
+2. **"The flow" includes its caller frames:** what is escalated is the failing frame's `owned`
+   list (verifier rule 11), the split's own input (the parent hold, or the `Money` split), and
+   the live linear values of every caller frame. In a defer arm, the same within the arm's run.
+   Values a scheduled `defer` owns are not the flow's.
+3. **One transaction:** the failing segment's work before the split, the escalations, the
+   journal entry and the end of the run commit together.
+4. **A `stop` step.** Code generation wraps each runtime-checked `split` and `split_by`; a
+   `SplitFailed` becomes `{ tag: "stop", reason: "split_failed", owned }`, which the dispatcher
+   handles in the segment's transaction. The simulator's interpreter returns the same step, and
+   `crash_after(n)` counts `commit:stop` the same way on both sides.
+5. **What the host sees:** `rt.invoke` returns `{ tag: "Stopped", invocationId, reason:
+   "split_failed", escalated }`, and a retry returns the same result; `rt.run` rejects with
+   `FlowStopped`, never `NolosInternalError`; a defer arm's row ends `done` with `stopped`
+   (migration `0007_stopped.sql`).
+6. **Escalation context and journal:** each escalation carries `{ reason: "split_failed",
+   invocationId or defer, holdId, state }`; one `split_failed` entry names the function, the
+   amount, the parts' total and every escalation.
+7. **Tests:** `tests/codegen/ts/split_failure.nolos`, with a flow whose `split` does not fit, a
+   defer arm whose `split` does not fit, a `split` failing inside a `for` over `split_by` parts,
+   and a `split_by` whose parts do not add up; on memory, PGlite, Postgres and the simulator,
+   each asserting a balanced ledger, no orphan holds, the expected escalations, one POST per key,
+   and crash equivalence under `crash_after(n)` at every effect.
+
+**Guarantees affected:** none weakened: a failed assertion now leaves nothing orphaned and no
+money unaccounted for, instead of an error the host had to handle.
+
+**Consequences:** `07` §2 (migration `0007`), §3 and the invocation row; `06` (the `stop` step);
+`10`; the roadmap's split-failure item.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

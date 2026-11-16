@@ -266,10 +266,13 @@ impl<'p> Sim<'p> {
                 top.env.insert(b, v);
             }
         }
-        let exit = self.interp().exec(&mut self.w, &mut seg, top)?;
-        let step = match exit {
-            Exit::Return(v) => Step::Done(v),
-            Exit::Suspend(s) => s,
+        let step = match self.interp().exec(&mut self.w, &mut seg, top) {
+            Ok(Exit::Return(v)) => Step::Done(v),
+            Ok(Exit::Suspend(s)) => s,
+            // ADR-0048: the work before the split, the escalations and the end of the run
+            // commit together.
+            Err(SimError::SplitFailed(s)) => self.stop(owner, stack, *s)?,
+            Err(e) => return Err(e),
         };
         let bottom = stack.len() == 1;
         let frames = stack.to_vec();
@@ -280,6 +283,11 @@ impl<'p> Sim<'p> {
         run.count = n + 1;
         run.outbox.extend(seg.outbox);
         match (&step, bottom) {
+            (Step::Stop { .. }, _) => {
+                run.done = true;
+                run.result = Some(Value::Enum("Stopped".into(), Vec::new()));
+                run.checkpoint = None;
+            }
             (Step::Done(v), true) => {
                 run.done = true;
                 run.result = Some(v.clone());
@@ -303,6 +311,12 @@ impl<'p> Sim<'p> {
         if let (Owner::Defer(row), Step::Done(_), true) = (owner, &step, bottom) {
             if let Some(r) = self.w.defers.iter_mut().find(|d| &d.id == row) {
                 r.state = RowState::Done;
+            }
+        }
+        if let (Owner::Defer(row), Step::Stop { .. }) = (owner, &step) {
+            if let Some(r) = self.w.defers.iter_mut().find(|d| &d.id == row) {
+                r.state = RowState::Done;
+                r.stopped = true;
             }
         }
         self.w.applied.push((owner.clone(), n));
@@ -414,7 +428,7 @@ impl<'p> Sim<'p> {
                 self.effect("quote".into())?;
                 v
             }
-            Step::Done(_) | Step::Call { .. } | Step::Host { .. } => {
+            Step::Done(_) | Step::Call { .. } | Step::Host { .. } | Step::Stop { .. } => {
                 return Err(SimError::Ir("not a network step".into()))
             }
         })
@@ -450,6 +464,8 @@ impl<'p> Sim<'p> {
                     input = Some(v);
                 }
                 Step::Call { callee, args } => stack.push(self.interp().frame(&callee, &args)?),
+                // `rt.invoke` returns `Stopped`, and a retry returns the same (ADR-0048).
+                Step::Stop { .. } => return Ok(Value::Enum("Stopped".into(), Vec::new())),
                 Step::Host { .. } => return Err(SimError::Ir("a host step outside a test".into())),
                 other => {
                     self.last_mismatch = false;
@@ -591,7 +607,9 @@ impl<'p> Sim<'p> {
                 });
                 (Some(out), d)
             }
-            Step::Host { .. } => return Err(SimError::Ir("a host step in a checkpoint".into())),
+            Step::Host { .. } | Step::Stop { .. } => {
+                return Err(SimError::Ir("a host or stop step in a checkpoint".into()))
+            }
             Step::Quote {
                 from,
                 to,

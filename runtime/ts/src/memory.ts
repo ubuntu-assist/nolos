@@ -417,7 +417,7 @@ export class InMemoryLedger implements Ledger {
       this.expectState(hold, r, "Reserved");
       const total = amounts.reduce((a, b) => a.add(b), Amount.zero(r.currency, r.scale));
       if (total.minor !== r.minor) {
-        throw new SplitFailed(`parts of ${total.toString()} do not add up to ${this.amountOf(r).toString()}`);
+        throw new SplitFailed(`parts of ${total.toString()} do not add up to ${this.amountOf(r).toString()}`, this.amountOf(r), total);
       }
       r.state = "Split";
       return amounts.map((a) => {

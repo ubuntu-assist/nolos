@@ -561,20 +561,18 @@ impl Ledger {
         Ok(self.issue(a))
     }
 
-    /// `split_by`: one child hold per amount.
+    /// `split_by`: one child hold per amount, or `None` (and no change) when they do not add up
+    /// to the hold's amount.
     pub fn split_by(
         &mut self,
         hold: &HoldRef,
         amounts: &[Amount],
-    ) -> Result<Vec<HoldRef>, SimError> {
+    ) -> Result<Option<Vec<HoldRef>>, SimError> {
         let r = self.rec(&hold.id)?.clone();
         Self::expect_state(&hold.id, &r, &[HoldState::Reserved])?;
         let total: i128 = amounts.iter().map(|a| a.minor).sum();
         if total != r.amount.minor {
-            return Err(SimError::SplitFailed(format!(
-                "parts of {total} do not add up to {}",
-                r.amount.minor
-            )));
+            return Ok(None);
         }
         self.rec(&hold.id)?.state = HoldState::Split;
         let mut out = Vec::new();
@@ -583,7 +581,7 @@ impl Ledger {
             self.rec(&child.id)?.source = r.source.clone();
             out.push(child);
         }
-        Ok(out)
+        Ok(Some(out))
     }
 
     /// `credit`: Money or a Remainder into a wallet or account.

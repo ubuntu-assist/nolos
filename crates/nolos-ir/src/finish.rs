@@ -92,6 +92,46 @@ pub(crate) fn linear_only<'a>(
         .filter(move |&v| f.value_ty(v).is_some_and(|t| m.kind(t) == Kind::Linear))
 }
 
+/// The functions a failed split can stop (ADR-0048): those with a `split` or `split_by`, and
+/// those calling one of them without a frame. A call to one, without a frame, lists what its
+/// caller owns after it (`owned`), so a stop escalates the caller's values too.
+pub(crate) fn stoppers(m: &Module) -> BTreeSet<String> {
+    let mut out: BTreeSet<String> = m
+        .functions
+        .iter()
+        .filter(|f| {
+            f.blocks
+                .iter()
+                .flat_map(|b| &b.insts)
+                .any(|i| matches!(i.op, Op::Split | Op::LedgerSplitBy))
+        })
+        .map(|f| f.name.clone())
+        .collect();
+    // The call graph has no cycles (N0701), so this settles in at most its depth.
+    loop {
+        let mut changed = false;
+        for f in &m.functions {
+            if out.contains(&f.name) {
+                continue;
+            }
+            let calls = f
+                .blocks
+                .iter()
+                .flat_map(|b| &b.insts)
+                .filter(|i| i.op == Op::Call && i.get("frame").is_none())
+                .filter_map(callee)
+                .any(|c| out.contains(c));
+            if calls {
+                out.insert(f.name.clone());
+                changed = true;
+            }
+        }
+        if !changed {
+            return out;
+        }
+    }
+}
+
 /// The function a `call` names.
 pub(crate) fn callee(inst: &Inst) -> Option<&str> {
     match inst.items.first() {
@@ -148,6 +188,7 @@ fn frames(m: &mut Module) {
         .filter(|f| f.durable)
         .map(|f| f.name.clone())
         .collect();
+    let stops = stoppers(m);
     let mut functions = std::mem::take(&mut m.functions);
     for f in &mut functions {
         // A test calls a flow as the host does, by invocation: no frame (ADR-0047).
@@ -174,6 +215,13 @@ fn frames(m: &mut Module) {
                     let inst = &mut f.blocks[b].insts[i];
                     inst.set("frame", Item::Id(format!("seg_{seg}")));
                     inst.set("live", value_list(saved.iter().copied()));
+                } else if op == Op::Call
+                    && callee(&f.blocks[b].insts[i]).is_some_and(|c| stops.contains(c))
+                {
+                    // A callee that can stop: what this caller owns after the call (ADR-0048).
+                    let owned: Vec<ValueId> = linear_only(m, f, &live.after[b][i]).collect();
+                    let inst = &mut f.blocks[b].insts[i];
+                    inst.set("owned", value_list(owned.into_iter()));
                 } else if matches!(op, Op::Split | Op::LedgerSplitBy) {
                     let owned: Vec<ValueId> = linear_only(m, f, &live.after[b][i]).collect();
                     let inst = &mut f.blocks[b].insts[i];

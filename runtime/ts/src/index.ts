@@ -71,6 +71,8 @@ export { InMemoryDurable } from "./durable.js";
 export { DeferScheduler } from "./scheduler.js";
 export type { ArmName, DeferRow, DeferStore, DeferView, NewDefer, Processed, SchedulerOptions, Status, StatusSource } from "./scheduler.js";
 export { InMemoryDeferStore } from "./defer-store.js";
+export { escalateOwned, FlowStop, FlowStopped, splitStop, stopWith } from "./stop.js";
+export type { StopEscalation } from "./stop.js";
 export type { ArmEnd } from "./segments.js";
 export type { CheckpointData, DurableStore, OutboxEntry, SegmentWriter, StoredFrame, StoredInvocation } from "./durable.js";
 export type { DurableFn, SegmentFn, SegmentTable, Step } from "./segments.js";

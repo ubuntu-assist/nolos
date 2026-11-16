@@ -233,8 +233,8 @@ pub fn snapshot(w: &World) -> Snapshot {
         .iter()
         .map(|d| {
             format!(
-                "{} {:?} {:?} refused={} interrupted={}",
-                d.defer_id, d.state, d.arm, d.refused, d.interrupted
+                "{} {:?} {:?} refused={} interrupted={} stopped={}",
+                d.defer_id, d.state, d.arm, d.refused, d.interrupted, d.stopped
             )
         })
         .collect();

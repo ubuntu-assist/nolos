@@ -19,6 +19,7 @@ pub mod ledger;
 pub mod rails;
 pub mod run;
 mod scheduler;
+mod stop;
 pub mod testing;
 pub mod value;
 pub mod world;
@@ -36,8 +37,10 @@ pub enum SimError {
     Crash(String),
     /// A switch met a variant with no arm (`03` §9 totality).
     Totality(String),
-    /// A `split` whose parts did not fit: the runtime does not stop and escalate yet (`05` §2).
-    SplitFailed(String),
+    /// A `split` or `split_by` whose parts did not fit, on its way out to the segment, which
+    /// stops the run and escalates what it carries (ADR-0048). Seen outside a run only when a
+    /// test calls such a function inline.
+    SplitFailed(Box<SplitStop>),
     /// A misuse the runtime would refuse: a bug in the program or the simulator.
     Runtime(String),
     /// IR the simulator cannot run.
@@ -55,7 +58,7 @@ impl fmt::Display for SimError {
         match self {
             SimError::Crash(s) => write!(f, "crash: {s}"),
             SimError::Totality(s) => write!(f, "totality: {s}"),
-            SimError::SplitFailed(s) => write!(f, "split failed: {s}"),
+            SimError::SplitFailed(s) => write!(f, "split failed in @{}: {}", s.f, s.detail),
             SimError::Runtime(s) => write!(f, "runtime: {s}"),
             SimError::Ir(s) => write!(f, "IR: {s}"),
             SimError::Fault(s) => write!(f, "fault: {s}"),
@@ -66,6 +69,22 @@ impl fmt::Display for SimError {
 }
 
 impl std::error::Error for SimError {}
+
+/// A failed split (ADR-0048): where it failed, why, and what is to escalate. Each frameless call
+/// it passes on its way out adds what that caller owns after the call (its `owned` list).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SplitStop {
+    /// The function whose split failed.
+    pub f: String,
+    /// What did not fit.
+    pub detail: String,
+    /// What was split.
+    pub amount: Amount,
+    /// What the parts add up to.
+    pub total: Amount,
+    /// The split's input, then what each frame owns.
+    pub owned: Vec<Value>,
+}
 
 /// A tariff: the function a program's tariff names (no IR until M5).
 pub type Tariff = Box<dyn Fn(&[Value]) -> Result<Value, SimError>>;

@@ -1,0 +1,74 @@
+// A failed split stops the flow and escalates everything it owns (`01` §5, ADR-0048): a flow
+// whose `split` does not fit, a defer arm whose `split` does not fit, a `split` failing inside a
+// `for` over `split_by` parts, and a `split_by` whose parts do not add up.
+import rails::mojaloop
+import rails::gsma
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+rail Momo : GsmaMM_v1_2 { idempotency = reject }
+account fees: Account<XAF>
+account payouts: Account<XAF>
+
+type Payee = { msisdn: Msisdn, gross: Amount<XAF, 0>, net: Amount<XAF, 0> }
+
+/// `net` of `m` to `w`, the rest to `fees`: stops when `net` is more than `m`.
+fn take_fee(m: Money<XAF, 0>, net: Amount<XAF, 0>, w: Wallet) {
+  let (to_w, fee) = split(m, [net])
+  w.credit(to_w)
+  fees.credit(fee)
+}
+
+/// A flow whose `split` does not fit, in a frameless fn: `keep` is the caller's and is escalated.
+flow charge(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, net: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let sent = w.reserve(amt, expires = 2m)?
+  match Switch::transfer(sent, to, key) {
+    Committed(r) => sent.post(r)
+    Aborted(why) => sent.void(why)
+    Unknown(p) => escalate(sent, p)
+  }
+  let keep = w.reserve(amt, expires = 2m)?
+  let funds = match w.reserve(amt, expires = 2m) {
+    Ok(f) => f
+    Err(no) => {
+      w.credit(keep.capture())
+      return Err(no)
+    }
+  }
+  take_fee(funds.capture(), net, w)
+  w.credit(keep.capture())
+  Ok(())
+}
+
+/// A defer arm whose `split` does not fit: the arm stops, the flow it came from is done.
+flow late(w: Wallet, from: Msisdn, amt: Amount<XAF, 0>, net: Amount<XAF, 0>, key: IdemKey) {
+  let hold = Momo::expect(amt, expires = 2m)
+  match Momo::debit(hold, from, key) {
+    Committed(r) => take_fee(hold.post(r), net, w)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => take_fee(hold.post(r), net, w)
+      Aborted(why) => hold.void(why)
+      Timeout => escalate(hold)
+    }
+  }
+}
+
+/// One payee: `net` out through the switch, the rest to `fees`.
+fn pay_one(part: Hold<XAF>, e: Payee, key: IdemKey) {
+  let (out, fee) = split(part.capture(), [e.net])
+  fees.credit(fee)
+  let h = payouts.hold_funds(out, expires = 2m)
+  match Switch::transfer(h, e.msisdn, key) {
+    Committed(r) => h.post(r)
+    Aborted(why) => h.void(why)
+    Unknown(p) => escalate(h, p)
+  }
+}
+
+/// A `split` failing inside a `for` over `split_by` parts: the parts not yet paid are escalated.
+flow fan(w: Wallet, staff: [Payee], total: Amount<XAF, 0>, batch: IdemKey) -> Result<(), Insufficient> {
+  let pool = w.reserve(total, expires = 2h)?
+  for (e, part) in pool.split_by(staff, e -> e.gross) {
+    pay_one(part, e, batch.derive(part.id))
+  }
+  Ok(())
+}

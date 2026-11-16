@@ -20,7 +20,7 @@ bb0:
 bb1(%r: Receipt<ι1>):
   journal.emit post, [%hold, %r]
   %t10: Money<XAF, 0> = ledger.post %hold, %r
-  call @cash_out::settle(%t10, %a, %amt)
+  call @cash_out::settle(%t10, %a, %amt), owned=[]
   jump bb4
 bb2(%why: Abort<ι1>):
   journal.emit void, [%hold, %why]
@@ -50,7 +50,7 @@ arm @cash_out::cash_out$d0$committed(%a: Agent, %amt: Amount<XAF, 0>, %hold: Col
 bb0:
   journal.emit post, [%hold, %payload]
   %t17: Money<XAF, 0> = ledger.post %hold, %payload
-  call @cash_out::settle(%t17, %a, %amt)
+  call @cash_out::settle(%t17, %a, %amt), owned=[]
   return ()
 }
 

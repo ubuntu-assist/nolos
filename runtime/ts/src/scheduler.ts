@@ -64,6 +64,8 @@ export interface DeferView {
   readonly untilAt: number;
   readonly refused: boolean;
   readonly interrupted: boolean;
+  /** A failed split stopped its arm (ADR-0048). */
+  readonly stopped: boolean;
 }
 
 /** A row to insert (step 1). */
@@ -106,7 +108,7 @@ export interface DeferStore {
 }
 
 /** What processing a leased row did. */
-export type Processed = "done" | "running" | "rescheduled" | "lost" | "refused" | "interrupted" | "flushed";
+export type Processed = "done" | "running" | "rescheduled" | "lost" | "refused" | "interrupted" | "flushed" | "stopped";
 
 /** Options of a {@link DeferScheduler}. */
 export interface SchedulerOptions<Rails> {
@@ -290,6 +292,9 @@ export class DeferScheduler<Rails = never> implements Defers {
     if (end === "interrupted") {
       return "interrupted";
     }
+    if (end === "stopped") {
+      return (await this.o.store.release(id, this.o.workerId)) ? "stopped" : "lost";
+    }
     // The dispatcher sent the outbox after the last commit: the lease can end.
     return (await this.o.store.release(id, this.o.workerId)) ? "done" : "lost";
   }
@@ -358,6 +363,7 @@ export class DeferScheduler<Rails = never> implements Defers {
       lost: 0,
       refused: 0,
       interrupted: 0,
+      stopped: 0,
       flushed: 0,
     };
     for (const row of await this.lease(limit)) {

@@ -198,7 +198,15 @@ impl Interp<'_> {
                     .iter()
                     .map(|a| self.val(frame, a))
                     .collect::<Result<_, _>>()?;
-                self.call_inline(w, seg, name.trim_start_matches('@'), &args)?
+                match self.call_inline(w, seg, name.trim_start_matches('@'), &args) {
+                    Ok(v) => v,
+                    // ADR-0048: a stop passing this call takes what the caller owns after it.
+                    Err(SimError::SplitFailed(mut s)) => {
+                        s.owned.extend(self.owned(frame, inst)?);
+                        return Err(SimError::SplitFailed(s));
+                    }
+                    Err(e) => return Err(e),
+                }
             }
             Op::CallValue => {
                 let f = p(0)?;
@@ -325,7 +333,28 @@ impl Interp<'_> {
                 for x in &items {
                     amounts.push(amount_of(&self.call_value(w, seg, &f, vec![x.clone()])?)?);
                 }
-                let parts = w.ledger.split_by(&h, &amounts)?;
+                let Some(parts) = w.ledger.split_by(&h, &amounts)? else {
+                    // ADR-0048: parts that do not add up stop the run with what it owns.
+                    let total = Amount::of(
+                        amounts.iter().map(|a| a.minor).sum(),
+                        &h.amount.currency,
+                        h.amount.scale,
+                    )?;
+                    let detail = format!(
+                        "parts of {} do not add up to {}",
+                        total.show(),
+                        h.amount.show()
+                    );
+                    let amount = h.amount.clone();
+                    return Err(self.split_stop(
+                        frame,
+                        inst,
+                        Value::Hold(h),
+                        amount,
+                        total,
+                        detail,
+                    ));
+                };
                 let mut out = Vec::new();
                 for (x, part) in items.into_iter().zip(parts) {
                     Self::track(w, seg, &part);
@@ -406,6 +435,38 @@ impl Interp<'_> {
         Ok(())
     }
 
+    /// The values `inst` lists as `owned` (verifier rule 11), in `frame`.
+    pub(crate) fn owned(&self, frame: &Frame, inst: &Inst) -> Result<Vec<Value>, SimError> {
+        match inst.get("owned") {
+            Some(Item::List(items)) => items.iter().map(|i| self.val(frame, i)).collect(),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    /// A failed split of `input` at `inst` (ADR-0048): it carries `input` and what `frame` owns.
+    fn split_stop(
+        &self,
+        frame: &Frame,
+        inst: &Inst,
+        input: Value,
+        amount: Amount,
+        total: Amount,
+        detail: String,
+    ) -> SimError {
+        let mut owned = vec![input];
+        match self.owned(frame, inst) {
+            Ok(more) => owned.extend(more),
+            Err(e) => return e,
+        }
+        SimError::SplitFailed(Box::new(crate::SplitStop {
+            f: frame.f.clone(),
+            detail,
+            amount,
+            total,
+            owned,
+        }))
+    }
+
     fn split(&self, w: &mut World, frame: &mut Frame, inst: &Inst) -> Result<(), SimError> {
         let m = self.pos(frame, inst, 0)?;
         let Value::Money { amount, .. } = &m else {
@@ -430,13 +491,14 @@ impl Interp<'_> {
             });
         }
         let Some((outs, rest)) = w.ledger.split(&m, &parts)? else {
-            // `05` §2: the function stops and what it owns is escalated; the runtime does not do
-            // that yet either, so the simulator fails loudly (ADR-0046).
-            return Err(SimError::SplitFailed(format!(
-                "@{}: parts do not fit in {}",
-                frame.f,
-                amount.show()
-            )));
+            // `01` §5, ADR-0048: the run stops, and what it owns is escalated.
+            let total = Amount::of(
+                parts.iter().map(|a| a.minor).sum(),
+                &amount.currency,
+                amount.scale,
+            )?;
+            let detail = format!("parts of {} do not fit in {}", total.show(), amount.show());
+            return Err(self.split_stop(frame, inst, m.clone(), amount.clone(), total, detail));
         };
         let (rest_id, part_ids) = inst
             .results
@@ -528,6 +590,7 @@ impl Interp<'_> {
             arm: None,
             refused: false,
             interrupted: false,
+            stopped: false,
             run: RunRec::default(),
         });
         Ok(())

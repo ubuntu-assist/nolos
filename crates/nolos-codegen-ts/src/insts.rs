@@ -119,6 +119,17 @@ impl FnGen<'_> {
         ))
     }
 
+    /// What a split's stop carries: its input `first`, then the values it lists as `owned`.
+    fn stop_items(&mut self, inst: &Inst, first: &str) -> R<String> {
+        let mut out = vec![first.to_owned()];
+        if let Some(Item::List(items)) = inst.get("owned") {
+            for i in items.clone() {
+                out.push(self.ex(&i)?);
+            }
+        }
+        Ok(format!("[{}]", out.join(", ")))
+    }
+
     fn compare(&mut self, inst: &Inst, op: &str) -> R<()> {
         let (a, b) = (self.pos(inst, 0)?, self.pos(inst, 1)?);
         let ty = match inst.items.first() {
@@ -471,9 +482,14 @@ impl FnGen<'_> {
                     inst.results.iter().map(|&r| self.v(r).to_owned()).collect();
                 let (rest, parts_out) = names.split_last().ok_or("split has no results")?;
                 let split = self.im.value("Money");
+                let stop = self.stop_items(inst, &m)?;
                 self.line("{");
                 self.depth += 1;
-                self.line(&format!("const s = {split}.split({m}, {parts}{round});"));
+                // ADR-0048: a split that does not fit stops the flow with what it owns.
+                let (helper, fname) = (self.im.value("splitStop"), json(&self.f.name));
+                self.line(&format!(
+                    "const s = (() => {{ try {{ return {split}.split({m}, {parts}{round}); }} catch (e) {{ throw {helper}(e, {fname}, {stop}); }} }})();"
+                ));
                 for (i, n) in parts_out.iter().enumerate() {
                     self.line(&format!("{n} = s.parts[{i}]!;"));
                 }
@@ -595,7 +611,22 @@ impl FnGen<'_> {
                     all.extend(parts);
                     format!("await {callee}({})", all.join(", "))
                 };
-                self.set(inst, &e);
+                // A callee a failed split can stop: what this caller owns goes with the stop
+                // (ADR-0048).
+                match inst.get("owned") {
+                    Some(owned @ Item::List(_)) => {
+                        let owned = self.ex(&owned.clone())?;
+                        self.line("try {");
+                        self.depth += 1;
+                        self.set(inst, &e);
+                        self.depth -= 1;
+                        let helper = self.im.value("stopWith");
+                        self.line("} catch (e) {");
+                        self.line(&format!("  throw {helper}(e, {owned});"));
+                        self.line("}");
+                    }
+                    _ => self.set(inst, &e),
+                }
             }
             Op::CallValue => {
                 let f = p(self, 0)?;
@@ -721,11 +752,14 @@ impl FnGen<'_> {
                 let (h, list, f) = (p(self, 0)?, p(self, 1)?, p(self, 2)?);
                 let r = self.result(inst)?;
                 let map = self.im.value("mapAsync");
+                let stop = self.stop_items(inst, &h)?;
                 self.line("{");
                 self.depth += 1;
                 self.line(&format!("const amounts = await {map}({list}, {f});"));
+                // ADR-0048: parts that do not add up stop the flow with what it owns.
+                let (helper, fname) = (self.im.value("splitStop"), json(&self.f.name));
                 self.line(&format!(
-                    "const holds = await rt.ledger.splitBy({h}, amounts);"
+                    "const holds = await (async () => {{ try {{ return await rt.ledger.splitBy({h}, amounts); }} catch (e) {{ throw {helper}(e, {fname}, {stop}); }} }})();"
                 ));
                 self.line(&format!(
                     "{r} = holds.map((part, i) => [{list}[i]!, part] as const);"

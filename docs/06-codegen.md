@@ -54,6 +54,12 @@ Nolos runtime library for that host (`07-runtime.md`).
   transaction and takes the step after commit. Each segment is built as a synthetic IR function
   (the rest of the suspending block, then the whole function) and structured as usual, with the
   suspending blocks' edges cut. Arms are segmented the same way, without an exported entry.
+- **A failed split (ADR-0048).** Each runtime-checked `split` and `split_by` is wrapped: a
+  `SplitFailed` becomes a `FlowStop` (`splitStop(e, fn, owned)`) carrying the split's input and
+  the instruction's `owned` list (verifier rule 11). A frameless call to a function a split can
+  stop (`stoppers` in `nolos-ir`, verifier rule 11) carries `owned` too, and adds what its
+  caller owns after the call (`stopWith(e, owned)`). The dispatcher turns the `FlowStop` into the
+  `stop` step in the segment's transaction; generated code never returns it.
 - **Types.** `Int` is `bigint`, `Instant` and `Duration` integer milliseconds, and amounts and
   money the runtime's classes over `bigint`: there is no float anywhere. Records are readonly
   interfaces. A variant is `{ tag }`, `{ tag, value }` or `{ tag, value: [a, b] }`. A hold-bound

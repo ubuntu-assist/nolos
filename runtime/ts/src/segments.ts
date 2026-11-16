@@ -29,6 +29,8 @@ import {
 } from "./invocations.js";
 import { canonicalize, JsonValue } from "./jcs.js";
 import { journalValue } from "./journal-value.js";
+import { escalateOwned, FlowStop, FlowStopped } from "./stop.js";
+import type { StopEscalation } from "./stop.js";
 import { issueAbort, issueHoldProbe } from "./internal.js";
 import { Ledger } from "./ledger.js";
 import type { Defers, JournalSink, Notifier, RailClient, Runtime } from "./runtime.js";
@@ -58,7 +60,9 @@ export type Step =
       readonly validMs: number;
       readonly max: Amount;
     }
-  | { readonly tag: "call"; readonly next: number; readonly live: readonly unknown[]; readonly fn: string; readonly args: readonly unknown[] };
+  | { readonly tag: "call"; readonly next: number; readonly live: readonly unknown[]; readonly fn: string; readonly args: readonly unknown[] }
+  /** A failed split stopped the run; what it owned is escalated (ADR-0048). Made by the dispatcher. */
+  | { readonly tag: "stop"; readonly fn: string; readonly escalated: readonly StopEscalation[] };
 
 /** One segment of a durable function: its inputs are its live values, then the step's result. */
 export type SegmentFn<Rails> = (rt: Runtime<Rails>, ...inputs: never[]) => Promise<Step>;
@@ -245,7 +249,7 @@ export async function mismatch(tx: Ledger, journal: JournalSink, holdId: string)
 }
 
 /** The pending step as stored: what a resume needs, encoded. */
-function storedStep(step: Exclude<Step, { tag: "done" }>): JsonValue {
+function storedStep(step: Exclude<Step, { tag: "done" | "stop" }>): JsonValue {
   switch (step.tag) {
     case "rail":
       return encodeLive({
@@ -336,7 +340,16 @@ export class Dispatcher<Rails> {
           return deferId;
         },
       };
-      let step = await seg(this.d.scoped(ledger, journal, notify, defers), ...inputs);
+      let step: Step;
+      try {
+        step = await seg(this.d.scoped(ledger, journal, notify, defers), ...inputs);
+      } catch (e) {
+        if (!(e instanceof FlowStop)) {
+          throw e;
+        }
+        // ADR-0048: in this transaction, everything the run owns is escalated, and it ends.
+        step = await this.stop(ledger, journal, run, stack, e);
+      }
       if (step.tag === "rail" && dups.has(step.hold.id)) {
         // ADR-0044 decision 5: journaled with the write-ahead; the request never leaves.
         await journal.emit(
@@ -346,7 +359,10 @@ export class Dispatcher<Rails> {
         step = { ...step, duplicate: true };
       }
       if (run !== undefined && w !== undefined) {
-        if (step.tag === "done" && stack.length === 1) {
+        if (step.tag === "stop") {
+          const result: InvocationResult = { tag: "Stopped", invocationId: run.id, reason: "split_failed", escalated: step.escalated };
+          await w.finish(run.id, "aborted", canonicalValue(result), this.d.now());
+        } else if (step.tag === "done" && stack.length === 1) {
           const result: InvocationResult = { tag: "Done", value: step.value };
           await w.finish(run.id, "done", canonicalValue(result), this.d.now());
         } else {
@@ -396,6 +412,22 @@ export class Dispatcher<Rails> {
     return step;
   }
 
+  /**
+   * A failed split (`01` §5, ADR-0048): escalates what the failing frame owned, the split's input
+   * and every caller frame's live values, and journals it, in the segment's transaction.
+   */
+  private async stop(ledger: Ledger, journal: JournalSink, run: Run | undefined, stack: readonly Frame[], e: FlowStop): Promise<Step> {
+    const owner: Record<string, string> =
+      run === undefined ? {} : run.store.owner === "defer" ? { defer: run.id } : { invocationId: run.id };
+    const callers = stack.slice(0, -1).flatMap((f) => f.live);
+    const escalated = await escalateOwned(ledger, [...e.owned, ...callers], { reason: "split_failed", ...owner });
+    await journal.emit(
+      "split_failed",
+      journalValue({ fn: e.fn, amount: e.amount, total: e.total, escalated, ...owner }) as JsonValue,
+    );
+    return { tag: "stop", fn: e.fn, escalated };
+  }
+
   /** Sends the outbox entries of committed segments, once each (ADR-0043 decision 4). */
   private async flush(run: Run | undefined, entries: readonly OutboxEntry[]): Promise<void> {
     for (const e of entries) {
@@ -410,7 +442,7 @@ export class Dispatcher<Rails> {
   }
 
   /** The result of a network step taken live. */
-  private async perform(step: Exclude<Step, { tag: "done" | "call" }>): Promise<unknown> {
+  private async perform(step: Exclude<Step, { tag: "done" | "call" | "stop" }>): Promise<unknown> {
     const rt = this.d.rt;
     switch (step.tag) {
       case "rail": {
@@ -453,6 +485,8 @@ export class Dispatcher<Rails> {
           stack.push({ fn: step.fn, next: 0, live: [] });
           inputs = step.args;
           break;
+        case "stop":
+          throw new FlowStopped(step.fn, "split_failed", step.escalated, run?.id);
         default:
           top.next = step.next;
           top.live = step.live;
@@ -501,6 +535,9 @@ export class Dispatcher<Rails> {
           if (e instanceof Exists) {
             continue;
           }
+          if (e instanceof FlowStopped) {
+            return stopped(e, id);
+          }
           throw e;
         }
       }
@@ -538,6 +575,9 @@ export class Dispatcher<Rails> {
       if (e instanceof LeaseLost) {
         return "lost";
       }
+      if (e instanceof FlowStopped) {
+        return "stopped";
+      }
       throw e;
     }
   }
@@ -546,7 +586,7 @@ export class Dispatcher<Rails> {
   async resumeArm(store: DurableStore, rowId: string, name: string): Promise<ArmEnd> {
     try {
       const r = await this.resume(store, name, rowId, "");
-      return r.tag === "Interrupted" ? "interrupted" : "done";
+      return r.tag === "Interrupted" ? "interrupted" : r.tag === "Stopped" ? "stopped" : "done";
     } catch (e) {
       if (e instanceof LeaseLost) {
         return "lost";
@@ -604,8 +644,15 @@ export class Dispatcher<Rails> {
         break;
     }
     const run: Run = { id, store, flow: name, argsHash, count: cp.count, begin: false };
-    const value = await this.drive(run, stack, inputs, pending.tag === "rail" || pending.tag === "status" ? delivered(pending) : undefined);
-    return { tag: "Done", value };
+    try {
+      const value = await this.drive(run, stack, inputs, pending.tag === "rail" || pending.tag === "status" ? delivered(pending) : undefined);
+      return { tag: "Done", value };
+    } catch (e) {
+      if (e instanceof FlowStopped) {
+        return stopped(e, id);
+      }
+      throw e;
+    }
   }
 
   /** Decision 5: escalate what the run left, journal both hashes, record `Interrupted`. */
@@ -657,7 +704,12 @@ export class Dispatcher<Rails> {
 }
 
 /** How an arm's run ended here. */
-export type ArmEnd = "done" | "interrupted" | "lost";
+export type ArmEnd = "done" | "interrupted" | "lost" | "stopped";
+
+/** The `Stopped` result of invocation `id` (ADR-0048 decision 5). */
+function stopped(e: FlowStopped, id: string): InvocationResult {
+  return { tag: "Stopped", invocationId: id, reason: e.reason, escalated: e.escalated };
+}
 
 /** Segment 0 found the invocation already recorded: another process started it first. */
 class Exists extends Error {}

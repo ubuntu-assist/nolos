@@ -1,0 +1,20 @@
+; expect: rule 11
+; A call to a function a failed split can stop lists what its caller owns after it (ADR-0048):
+; `%keep` is live after the call, and `owned` leaves it out.
+module t
+
+fn @t::f(%m: Money<XAF, 0>, %keep: Money<XAF, 0>, %w: Wallet, %amt: Amount<XAF, 0>) -> () effects{ledger} {
+bb0:
+  call @t::g(%m, %w, %amt), owned=[]
+  ledger.credit %w, %keep
+  return ()
+}
+
+fn @t::g(%funds: Money<XAF, 0>, %w: Wallet, %amt: Amount<XAF, 0>) -> () effects{ledger} {
+bb0:
+  %t5: [Amount<XAF, 0>] = list.make %amt
+  %part: Money<XAF, 0>, %part.1: Remainder<XAF> = split %funds, [%t5], owned=[]
+  ledger.credit %w, %part
+  ledger.credit %w, %part.1
+  return ()
+}

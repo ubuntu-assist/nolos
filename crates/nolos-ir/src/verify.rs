@@ -21,6 +21,8 @@ pub(crate) struct V<'a> {
     pub(crate) m: &'a Module,
     pub(crate) f: &'a Function,
     pub(crate) errors: Vec<String>,
+    /// The functions a failed split can stop (ADR-0048).
+    pub(crate) stops: std::collections::BTreeSet<String>,
 }
 
 impl V<'_> {
@@ -506,10 +508,17 @@ impl V<'_> {
                         }
                     }
                 }
-                if matches!(inst.op, Op::Split | Op::LedgerSplitBy) {
+                // A split, and a frameless call to a function a split can stop (ADR-0048), list
+                // exactly the linear values live after them.
+                // A test invokes as the host does: a stop is its result, not its loss.
+                let stopping_call = inst.op == Op::Call
+                    && self.f.kind != FnKind::Test
+                    && inst.get("frame").is_none()
+                    && callee(inst).is_some_and(|c| self.stops.contains(c));
+                if matches!(inst.op, Op::Split | Op::LedgerSplitBy) || stopping_call {
                     let want = value_list(linear_only(self.m, self.f, &live.after[b][i]));
                     if !self.same_list(inst, "owned", &want) {
-                        self.err(11, format!("a split in bb{b} lists the wrong owned values"));
+                        self.err(11, format!("a split or a call that can stop in bb{b} lists the wrong owned values"));
                     }
                 }
             }
@@ -643,11 +652,13 @@ impl V<'_> {
 /// Checks `m`. Every problem found is in the list, each naming its rule.
 pub fn verify(m: &Module) -> Result<(), Vec<String>> {
     let mut errors = Vec::new();
+    let stops = crate::finish::stoppers(m);
     for f in &m.functions {
         let mut v = V {
             m,
             f,
             errors: Vec::new(),
+            stops: stops.clone(),
         };
         if v.targets_exist() {
             let order = v.reachable();

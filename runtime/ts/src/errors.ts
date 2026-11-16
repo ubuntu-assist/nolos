@@ -12,6 +12,16 @@ export class NolosInternalError extends Error {
  */
 export class SplitFailed extends Error {
   override readonly name = "SplitFailed";
+
+  constructor(
+    message: string,
+    /** What was split: an `Amount`. */
+    readonly amount?: unknown,
+    /** What the parts add up to: an `Amount`. */
+    readonly total?: unknown,
+  ) {
+    super(message);
+  }
 }
 
 /** Throws a {@link NolosInternalError} unless `condition` holds. */

@@ -107,6 +107,8 @@ pub fn program(module: Module, sabotage: Sabotage) -> Program {
         ("merchant_pay::fees", "fees", "XAF"),
         ("remittance::fx_dust", "fx_dust", "USD"),
         ("remittance::payout_pool", "payout_pool", "XAF"),
+        ("split_failure::fees", "sf_fees", "XAF"),
+        ("split_failure::payouts", "sf_payouts", "XAF"),
     ] {
         p.accounts.insert(name.into(), (id.into(), c.into()));
     }

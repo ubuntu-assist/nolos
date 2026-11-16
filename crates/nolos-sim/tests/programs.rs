@@ -130,6 +130,68 @@ fn collect_setup(w: &mut World) -> Vec<Value> {
     vec![s("+237670000011"), shop, xaf(2_000), s("k-collect")]
 }
 
+/// `split_failure::charge`: `net` 2 000 of 1 000 captured does not fit.
+fn charge_setup(w: &mut World) -> Vec<Value> {
+    let wallet = w.ledger.open_wallet("w", &[amt(10_000, "XAF", 0)]).unwrap();
+    vec![
+        wallet,
+        s("+237670000010"),
+        xaf(1_000),
+        xaf(2_000),
+        s("k-charge"),
+    ]
+}
+
+/// `split_failure::late`: the arm's split does not fit.
+fn late_setup(w: &mut World) -> Vec<Value> {
+    let wallet = w.ledger.open_wallet("w", &[]).unwrap();
+    vec![
+        wallet,
+        s("+237670000011"),
+        xaf(1_000),
+        xaf(2_000),
+        s("k-late"),
+    ]
+}
+
+fn payees(gross: &[i128], net: &[i128]) -> Value {
+    Value::List(
+        gross
+            .iter()
+            .zip(net)
+            .enumerate()
+            .map(|(i, (g, n))| {
+                rec(
+                    "Payee",
+                    &[
+                        ("msisdn", s(&format!("+23767000002{i}"))),
+                        ("gross", xaf(*g)),
+                        ("net", xaf(*n)),
+                    ],
+                )
+            })
+            .collect(),
+    )
+}
+
+/// `split_failure::fan`: the second payee's `net` is more than its part.
+fn fan_setup(w: &mut World) -> Vec<Value> {
+    let wallet = w.ledger.open_wallet("w", &[amt(10_000, "XAF", 0)]).unwrap();
+    let staff = payees(&[1_000, 500, 700], &[900, 600, 600]);
+    vec![wallet, staff, xaf(2_200), s("k-fan")]
+}
+
+/// `split_failure::fan`: the parts add up to 2 200, not 2 100.
+fn fan_by_setup(w: &mut World) -> Vec<Value> {
+    let wallet = w.ledger.open_wallet("w", &[amt(10_000, "XAF", 0)]).unwrap();
+    let staff = payees(&[1_000, 500, 700], &[900, 400, 600]);
+    vec![wallet, staff, xaf(2_100), s("k-fan")]
+}
+
+fn split_failure() -> Module {
+    codegen("split_failure")
+}
+
 fn durable() -> Module {
     codegen("durable")
 }
@@ -230,6 +292,34 @@ const CASES: &[Case] = &[
         module: aggregator,
         flow: "aggregator::collect",
         setup: collect_setup,
+        script: &[],
+    },
+    Case {
+        name: "split failure in a frameless fn",
+        module: split_failure,
+        flow: "split_failure::charge",
+        setup: charge_setup,
+        script: &[],
+    },
+    Case {
+        name: "split failure in a defer arm",
+        module: split_failure,
+        flow: "split_failure::late",
+        setup: late_setup,
+        script: &[(1, ScriptFate::LateCommit)],
+    },
+    Case {
+        name: "split failure in a for over split_by parts",
+        module: split_failure,
+        flow: "split_failure::fan",
+        setup: fan_setup,
+        script: &[],
+    },
+    Case {
+        name: "split_by whose parts do not add up",
+        module: split_failure,
+        flow: "split_failure::fan",
+        setup: fan_by_setup,
         script: &[],
     },
 ];
@@ -662,4 +752,71 @@ fn the_ledger_port_passes_the_conformance_cases() {
         .sum();
     assert_eq!(total, 0, "double entry");
     let _ = Path::new("");
+}
+
+/// ADR-0048: each failed split stops its run, escalates what decision 1 names with
+/// `split_failed`, journals one `split_failed` entry, and leaves a defer arm's row `stopped`.
+#[test]
+fn a_failed_split_stops_the_run_and_escalates_everything_it_owns() {
+    let p = program(split_failure(), Sabotage::default());
+    // Each case: its escalation kinds, sorted, and what went to suspense.
+    let want: [(&str, &[&str], i128); 4] = [
+        (
+            "split failure in a frameless fn",
+            &["hold", "suspense"],
+            1_000,
+        ),
+        ("split failure in a defer arm", &["suspense"], 1_000),
+        (
+            "split failure in a for over split_by parts",
+            &["hold", "suspense"],
+            500,
+        ),
+        ("split_by whose parts do not add up", &["hold"], 0),
+    ];
+    for (name, kinds, suspense) in want {
+        let ran = scenario(case(name), &p, None, None).unwrap_or_else(|e| panic!("`{name}`: {e}"));
+        let v = violations(&ran);
+        if !v.is_empty() {
+            fail(name, None, &v);
+        }
+        assert_eq!(
+            ran.trace.last().map(String::as_str),
+            Some("commit:stop"),
+            "`{name}`"
+        );
+        let mut got: Vec<&str> = ran
+            .world
+            .ledger
+            .escalations
+            .iter()
+            .filter(|e| e.context == "split_failed")
+            .map(|e| e.kind)
+            .collect();
+        got.sort_unstable();
+        assert_eq!(got, kinds, "`{name}`");
+        assert_eq!(
+            ran.world.ledger.raw("suspense", "XAF"),
+            suspense,
+            "`{name}`"
+        );
+        let entries = ran
+            .world
+            .journal
+            .iter()
+            .filter(|e| e.kind == "split_failed")
+            .count();
+        assert_eq!(entries, 1, "`{name}`");
+        if name.contains("defer arm") {
+            assert_eq!(ran.result, Value::Unit, "`{name}`: the flow itself is done");
+            let row = &ran.world.defers[0];
+            assert!(row.stopped && !row.interrupted, "`{name}`: {row:?}");
+        } else {
+            assert_eq!(
+                ran.result,
+                Value::Enum("Stopped".into(), Vec::new()),
+                "`{name}`"
+            );
+        }
+    }
 }

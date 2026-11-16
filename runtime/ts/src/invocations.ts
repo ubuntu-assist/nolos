@@ -41,7 +41,14 @@ export interface EscalatedHold {
  */
 export type InvocationResult<T = unknown> =
   | { readonly tag: "Done"; readonly value: T }
-  | { readonly tag: "Interrupted"; readonly invocationId: string; readonly escalated: readonly EscalatedHold[] };
+  | { readonly tag: "Interrupted"; readonly invocationId: string; readonly escalated: readonly EscalatedHold[] }
+  /** A failed split stopped the flow, and everything it owned was escalated (ADR-0048). */
+  | {
+      readonly tag: "Stopped";
+      readonly invocationId: string;
+      readonly reason: "split_failed";
+      readonly escalated: readonly { readonly holdId?: string; readonly kind: string; readonly state?: string; readonly escalation: string }[];
+    };
 
 // --- values as JSON ------------------------------------------------------------------------------
 

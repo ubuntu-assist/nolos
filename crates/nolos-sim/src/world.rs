@@ -56,6 +56,13 @@ pub enum Step {
         /// The most it converts.
         max: Amount,
     },
+    /// A failed split stopped the run, and what it owned was escalated (ADR-0048).
+    Stop {
+        /// The function whose split failed.
+        f: String,
+        /// The escalations, in order.
+        escalated: Vec<String>,
+    },
     /// A durable call.
     Call {
         /// The callee.
@@ -74,7 +81,7 @@ pub enum Step {
 }
 
 impl Step {
-    /// `done`, `rail`, `status`, `quote` or `call`: what `crash_after(n)` counts after a commit.
+    /// `done`, `rail`, `status`, `quote`, `call` or `stop`: what `crash_after(n)` counts after a commit.
     pub fn tag(&self) -> &'static str {
         match self {
             Step::Done(_) => "done",
@@ -82,6 +89,7 @@ impl Step {
             Step::Status(_) => "status",
             Step::Quote { .. } => "quote",
             Step::Call { .. } => "call",
+            Step::Stop { .. } => "stop",
             Step::Host { .. } => "host",
         }
     }
@@ -202,6 +210,8 @@ pub struct DeferRow {
     pub refused: bool,
     /// Ended by the fallback (ADR-0044 decision 2).
     pub interrupted: bool,
+    /// Its arm was stopped by a failed split (ADR-0048).
+    pub stopped: bool,
     /// The arm's run.
     pub run: RunRec,
 }

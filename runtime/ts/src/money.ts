@@ -66,7 +66,7 @@ export class Money {
     const total = amounts.reduce((a, b) => a.add(b), Amount.zero(m.amount.currency, m.amount.scale));
     const left = m.amount.checkedSub(total);
     if (left.tag === "None") {
-      throw new SplitFailed(`parts of ${total.toString()} do not fit in ${m.amount.toString()}`);
+      throw new SplitFailed(`parts of ${total.toString()} do not fit in ${m.amount.toString()}`, m.amount, total);
     }
     spend(m, "Money");
     return {

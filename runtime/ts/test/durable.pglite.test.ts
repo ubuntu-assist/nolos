@@ -7,6 +7,7 @@ import type { ManualClock } from "../src/index.js";
 import { aggregatorSuite } from "./aggregator.js";
 import { armSuite } from "./arms.js";
 import { durableSuite } from "./durable.js";
+import { splitFailureSuite } from "./split-failure.js";
 import type { MakeStorage } from "./durable.js";
 
 // The same 20 s per-file timeout as the other PGlite suites (decision of 2026-11-15): it covers
@@ -30,4 +31,5 @@ const pglite: MakeStorage = async (clock) => {
 };
 durableSuite("Atomic segments on PGlite", pglite);
 armSuite("Durable arms on PGlite", pglite);
+splitFailureSuite("Split failure on PGlite", pglite);
 aggregatorSuite("Aggregator_Generic on PGlite", pglite);

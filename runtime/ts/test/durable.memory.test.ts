@@ -2,6 +2,7 @@ import { InMemoryDeferStore, InMemoryDurable, InMemoryLedger, Journal } from "..
 import { aggregatorSuite } from "./aggregator.js";
 import { armSuite } from "./arms.js";
 import { durableSuite } from "./durable.js";
+import { splitFailureSuite } from "./split-failure.js";
 import type { MakeStorage } from "./durable.js";
 
 // Two "processes" over one in-memory ledger, durable store and journal (ADR-0043).
@@ -15,4 +16,5 @@ const memory: MakeStorage = async (clock) => {
 };
 durableSuite("Atomic segments in memory", memory);
 armSuite("Durable arms in memory", memory);
+splitFailureSuite("Split failure in memory", memory);
 aggregatorSuite("Aggregator_Generic in memory", memory);

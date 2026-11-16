@@ -1,0 +1,11 @@
+{
+  "nolos": "0.0.0",
+  "crashSafe": true,
+  "modules": [
+    { "module": "split_failure", "file": "split_failure.ts", "source": "tests/codegen/ts/split_failure.nolos", "irHash": "7860d12e7ea42ddf3c0da5bf3e2e84a3aa0bbe11f39c69758e0f83bbee470a52" }
+  ],
+  "rails": [
+    { "adapter": "GsmaMM_v1_2", "file": "rails/gsma_mm_v1_2.ts", "source": "rails/gsma_mm_v1_2.rail.nolos" },
+    { "adapter": "Mojaloop_FSPIOP_v1_1", "file": "rails/mojaloop_fspiop_v1_1.ts", "source": "rails/mojaloop_fspiop_v1_1.rail.nolos" }
+  ]
+}

@@ -20,7 +20,7 @@ bb0:
 bb1(%r: Receipt<ι2>):
   journal.emit post, [%hold, %r]
   %t11: Money<XAF, 0> = ledger.post %hold, %r
-  call @merchant_pay::pay_out(%t11, %m, %amt)
+  call @merchant_pay::pay_out(%t11, %m, %amt), owned=[]
   %name: String = read %m, field=name
   %t12: String = format "Paid ", %amt, " to ", %name
   %msisdn.1: Msisdn = read %c, field=msisdn
@@ -54,7 +54,7 @@ arm @merchant_pay::pay$d0$committed(%m: Merchant, %amt: Amount<XAF, 0>, %hold: C
 bb0:
   journal.emit post, [%hold, %payload]
   %t19: Money<XAF, 0> = ledger.post %hold, %payload
-  call @merchant_pay::pay_out(%t19, %m, %amt)
+  call @merchant_pay::pay_out(%t19, %m, %amt), owned=[]
   return ()
 }
 

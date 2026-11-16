@@ -6,6 +6,7 @@ import type { ManualClock } from "../src/index.js";
 import { aggregatorSuite } from "./aggregator.js";
 import { armSuite } from "./arms.js";
 import { durableSuite } from "./durable.js";
+import { splitFailureSuite } from "./split-failure.js";
 import type { MakeStorage } from "./durable.js";
 import { freshDb, REQUIRED, URL } from "./postgres.js";
 
@@ -25,6 +26,7 @@ if (URL !== undefined) {
   };
   durableSuite("Atomic segments on Postgres", postgres);
   armSuite("Durable arms on Postgres", postgres);
+  splitFailureSuite("Split failure on Postgres", postgres);
   aggregatorSuite("Aggregator_Generic on Postgres", postgres);
 } else {
   describe("Atomic segments on Postgres", () => {

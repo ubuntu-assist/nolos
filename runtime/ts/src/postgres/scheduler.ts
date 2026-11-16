@@ -219,8 +219,10 @@ export class PostgresDeferStore implements DeferStore {
         until_at: string;
         refused: boolean;
         interrupted: boolean;
+        stopped: boolean;
       }>(
-        `SELECT state, arm, segment_index, next_run_at::text AS next_run_at, until_at::text AS until_at, refused, interrupted
+        `SELECT state, arm, segment_index, next_run_at::text AS next_run_at, until_at::text AS until_at, refused, interrupted,
+                stopped
          FROM defers WHERE id = $1`,
         [id],
       ),
@@ -234,6 +236,7 @@ export class PostgresDeferStore implements DeferStore {
       untilAt: Number(r.until_at),
       refused: r.refused,
       interrupted: r.interrupted,
+      stopped: r.stopped,
     });
   }
 }
@@ -296,13 +299,14 @@ class ArmRun implements DurableStore {
           );
           await update("segment_index = $4", [cp.count]);
         },
-        finish: async () => {
+        finish: async (_id, state) => {
           // The segments the arm committed, this last one included.
           const [cp] = await sql.query<{ n: number }>("SELECT segment_index AS n FROM checkpoints WHERE defer_row = $1", [id]);
           await sql.query("DELETE FROM checkpoints WHERE defer_row = $1", [id]);
           // The lease stays until the outbox is sent (`release`): a crash before that leaves it
           // to lapse, and another worker sends what is left.
-          await update("state = 'done', segment_index = $4", [(cp?.n ?? 0) + 1]);
+          // ADR-0048: `aborted` is an arm a failed split stopped.
+          await update("state = 'done', segment_index = $4, stopped = $5", [(cp?.n ?? 0) + 1, state === "aborted"]);
         },
         track: async (_id, h) => {
           await sql.query(

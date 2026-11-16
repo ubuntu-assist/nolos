@@ -28,6 +28,7 @@ interface Row {
   segmentIndex: number;
   refused: boolean;
   interrupted: boolean;
+  stopped: boolean;
   leaseOwner?: string;
   leaseUntil?: number;
   version: number;
@@ -124,6 +125,7 @@ export class InMemoryDeferStore implements DeferStore {
       segmentIndex: 0,
       refused: false,
       interrupted: false,
+      stopped: false,
       version: 0,
       holds: new Map(),
       outbox: [],
@@ -216,6 +218,7 @@ export class InMemoryDeferStore implements DeferStore {
       untilAt: r.untilAt,
       refused: r.refused,
       interrupted: r.interrupted,
+      stopped: r.stopped,
     });
   }
 }
@@ -270,10 +273,14 @@ class ArmRun implements DurableStore {
           undo(set(r, "checkpoint", cp));
           undo(set(r, "segmentIndex", cp.count));
         },
-        finish: async () => {
+        finish: async (_id, state) => {
           // The segments the arm committed, this last one included.
           undo(set(r, "segmentIndex", (r.checkpoint?.count ?? 0) + 1));
           undo(set(r, "state", "done"));
+          // ADR-0048: a failed split stopped the arm.
+          if (state === "aborted") {
+            undo(set(r, "stopped", true));
+          }
           undo(set(r, "checkpoint", undefined));
           // The lease stays until the outbox is sent (`release`): a crash before that leaves it
           // to lapse, and another worker sends what is left.
