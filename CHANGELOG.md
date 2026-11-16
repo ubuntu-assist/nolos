@@ -3,6 +3,18 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M4, split failure (ADR-0048, a67906f): a `split` or `split_by` whose parts do not fit stops the
+  flow and, in the failing segment's transaction, escalates everything it owns, its callers'
+  frames included: holds and collections still `Reserved` or `Pending` with their evidence,
+  `Money` and `Remainder` to suspense, plain probes, each with `reason: "split_failed"`, and one
+  `split_failed` journal entry. No part is created and the checkpoint is deleted. `rt.invoke`
+  returns `Stopped` and a retry the same; `rt.run` rejects with `FlowStopped`; in a defer arm only
+  that arm stops, and its row ends `done` and `stopped` (migration `0007_stopped.sql`). Frameless
+  calls to a function a split can stop carry `owned` (verifier rule 11). `nolos-sim` returns the
+  same `stop` step instead of `SimError::SplitFailed`. Tested by
+  `tests/codegen/ts/split_failure.nolos` on memory, PGlite, Postgres and the simulator, with
+  `crash_after(n)` at every effect. Ticked with a67906f fully green, fuzz and Postgres 16
+  included.
 - M4, `nolos test --simulate` (ADR-0047): every fault of `08` §3 in `nolos-sim`, composed by facet
   (two on one facet are an error), with rail-side balances per MSISDN, time-based fates, the
   deposit facet, and a rail that contradicts a final abort reported as breaking A1. The test
