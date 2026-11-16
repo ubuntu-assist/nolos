@@ -140,7 +140,7 @@ sensible diagnostics and a full module.
       tested against the cases of `test/conformance.ts`; it must also pass the shared JSON
       conformance suite once prompt 45 creates it, and differential testing (prompt 37) is the
       drift check
-- [ ] The full fault vocabulary of `08` §3 in `nolos-sim` (prompt 35), incl. `commit_amount`,
+- [x] The full fault vocabulary of `08` §3 in `nolos-sim` (prompt 35), incl. `commit_amount`,
       `late_success_after_abort(after)`, `host_retry`, `not_found`, `duplicate_rejected`,
       `deposit_mismatch` and the transport faults (ADR-0025)
 - [ ] `EscalationQueue` resolve API for collections (shrinks `owed(K)`, ADR-0023), outbound
