@@ -160,7 +160,10 @@ sensible diagnostics and a full module.
 - [ ] Default scale overrides in `nolos.toml` `[currencies]` (`01` §3.1: planned)
 - [ ] Effects + budgets (G4): N0603–N0606 (ADR-0051): inferred effect rows, verifier rule 9's
       reconciliation part, worst cases on the costs of decisions D2–D3, a binding's `timeout`
-      end to end (N0918), and the simulator's latency meter and deadline invariant
+      end to end (N0918), and the simulator's latency meter and deadline invariant.
+      *Status:* effects, N0603–N0606 and binding timeouts done (ee6fc9a, ADR-0051); remaining
+      N0601–N0602 with session bodies — tick together with the Sessions item, which also
+      removes N0004
 - [ ] Session declarations, screen-length checks; resolve and check step bodies, remove N0004
       (ADR-0026: a test fails once any M5 box is ticked while N0004 remains); session budgets
       N0601 and screen length N0602 (moved from G4, ADR-0051 decision D1)
