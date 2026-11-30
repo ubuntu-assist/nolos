@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0604]: flow `pay` worst case 4100ms exceeds deadline 3s
+  --> fail/N0604_over_deadline.nolos:7:103
+  |
+7 | flow pay(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> within 3s {
+  |                                                                                                       ^^ the worst case is 4100ms
+  |
+  = help: a rail call costs twice its binding's timeout (the request and its one lookup), a status request one timeout, each ledger instruction the ledger latency; tighten a binding's `timeout`, move work into a `defer`, or raise the deadline (ADR-0051)

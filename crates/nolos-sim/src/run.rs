@@ -404,8 +404,8 @@ impl<'p> Sim<'p> {
         Ok(out)
     }
 
-    /// The network step after a commit.
-    fn perform(&mut self, step: &Step) -> Result<Value, SimError> {
+    /// The network step after a commit, charged to `owner`'s latency meter (ADR-0051).
+    fn perform(&mut self, owner: &Owner, step: &Step) -> Result<Value, SimError> {
         Ok(match step {
             Step::Rail {
                 duplicate: true,
@@ -425,6 +425,7 @@ impl<'p> Sim<'p> {
                 ..
             } => {
                 let now = self.w.now;
+                let asked = self.w.rails.lookups.len();
                 let (v, marks) = self.w.rails.request(
                     &mut self.w.ledger,
                     binding,
@@ -434,6 +435,13 @@ impl<'p> Sim<'p> {
                     party.as_deref(),
                     now,
                 )?;
+                // The request waits at most its timeout, and a lost answer's one lookup as
+                // long again (ADR-0039): `lat(rail call)` = 2 × timeout covers both.
+                let waits = 1
+                    + (self.w.rails.lookups.len() - asked)
+                    + usize::from(self.p.sabotage.wait_twice);
+                let waited = self.p.timeout_ms(binding) * waits as i128;
+                self.w.charge(owner, waited);
                 self.last_mismatch = marks.amount_mismatch;
                 self.effect("rail".into())?;
                 if std::mem::take(&mut self.reask) {
@@ -453,6 +461,13 @@ impl<'p> Sim<'p> {
             }
             Step::Status(p) => {
                 let v = self.status(p)?;
+                let t = match p {
+                    Value::HoldProbe { binding, .. } | Value::Probe { binding, .. } => {
+                        self.p.timeout_ms(binding)
+                    }
+                    _ => 0,
+                };
+                self.w.charge(owner, t);
                 self.effect("status".into())?;
                 if std::mem::take(&mut self.reask) {
                     self.last_mismatch = false;
@@ -467,6 +482,7 @@ impl<'p> Sim<'p> {
                 max,
             } => {
                 let v = quote(self.p, &mut self.w, from, to, *valid, max)?;
+                self.w.charge(owner, self.p.fx_quote_ms);
                 self.effect("quote".into())?;
                 v
             }
@@ -511,7 +527,7 @@ impl<'p> Sim<'p> {
                 Step::Host { .. } => return Err(SimError::Ir("a host step outside a test".into())),
                 other => {
                     self.last_mismatch = false;
-                    let v = self.perform(&other)?;
+                    let v = self.perform(owner, &other)?;
                     check = delivered(&other).map(|d| Delivered {
                         mismatch: self.last_mismatch,
                         ..d

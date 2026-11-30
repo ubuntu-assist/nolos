@@ -317,6 +317,11 @@ pub(crate) fn load(paths: &[PathBuf]) -> Result<Loaded, u8> {
         }
     };
     let mut program = Program::new(ir);
+    // The latency meter charges what the budget analysis costs (ADR-0051 decision D6).
+    if let Some(c) = &config {
+        program.ledger_ms = i128::from(c.latencies.ledger_ms);
+        program.fx_quote_ms = i128::from(c.latencies.fx_quote_ms);
+    }
     let mut tariffs = Vec::new();
     let p = &checked.package;
     for (id, def) in p.defs.iter() {

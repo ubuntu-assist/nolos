@@ -159,7 +159,7 @@ fn settle(funds: Money<XAF,0>, a: Agent, amt: Amount<XAF,0>) {
 
 ```nolos
 import rails::gsma
-rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject, timeout = 3s }
+rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject, timeout = 1500ms }
 account fees: Account<XAF>
 
 session ussd PayMerchant(180s, 182 chars) {

@@ -252,6 +252,13 @@ impl Parser {
         }
     }
 
+    /// `1500ms`, as written by the printer.
+    fn ms(word: &str) -> P<u64> {
+        word.strip_suffix("ms")
+            .and_then(|n| n.parse().ok())
+            .ok_or_else(|| format!("expected milliseconds such as `1500ms`, found `{word}`"))
+    }
+
     fn word(&mut self) -> P<String> {
         match self.next() {
             Some(Tok::Word(w)) => Ok(w),
@@ -616,6 +623,11 @@ impl Parser {
         } else {
             None
         };
+        let wcet_ms = if self.eat_word("wcet") {
+            Some(Self::ms(&self.word()?)?)
+        } else {
+            None
+        };
         let mut effects = BTreeSet::new();
         if !self.eat_word("effects") {
             return Err("expected `effects`".to_owned());
@@ -651,6 +663,7 @@ impl Parser {
             params,
             ret,
             deadline,
+            wcet_ms,
             effects,
             durable,
             audit,
@@ -707,7 +720,16 @@ impl Parser {
                     let name = self.word()?;
                     self.expect(':')?;
                     let adapter = self.word()?;
-                    m.rails.push(RailDecl { name, adapter });
+                    let timeout_ms = if self.eat_word("timeout") {
+                        Some(Self::ms(&self.word()?)?)
+                    } else {
+                        None
+                    };
+                    m.rails.push(RailDecl {
+                        name,
+                        adapter,
+                        timeout_ms,
+                    });
                 }
                 "extern" => {
                     let tariff = self.eat_word("tariff");

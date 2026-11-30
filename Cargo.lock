@@ -425,6 +425,7 @@ dependencies = [
  "nolos-diagnostics",
  "nolos-hir",
  "nolos-mir",
+ "nolos-rails",
  "nolos-span",
  "nolos-typeck",
  "nolos-types",
@@ -589,6 +590,7 @@ dependencies = [
  "nolos-currency",
  "nolos-diagnostics",
  "nolos-hir",
+ "nolos-rails",
  "nolos-span",
  "nolos-syntax",
 ]

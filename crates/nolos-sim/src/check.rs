@@ -1,7 +1,7 @@
 //! The invariants the simulator checks (ADR-0046 decision 2): `03` §9's conservation, no orphan,
 //! agreement with the rail and crash equivalence, totality (reported by the interpreter as
 //! [`crate::SimError::Totality`]), and the runtime's: no request sent twice for one key, no
-//! segment applied twice, no SMS sent twice.
+//! segment applied twice, no SMS sent twice; and the deadline (ADR-0051).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,7 +14,7 @@ use crate::world::World;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Violation {
     /// Which: `conservation`, `no orphan`, `agreement`, `crash equivalence`, `totality`,
-    /// `request twice`, `segment twice`, `sms twice`, or `rail honesty (A1)` for a rail that
+    /// `request twice`, `segment twice`, `sms twice`, `deadline`, or `rail honesty (A1)` for a rail that
     /// contradicted a final answer it gave (ADR-0047 decision 4).
     pub invariant: &'static str,
     /// What was wrong.
@@ -294,4 +294,46 @@ pub fn equivalent(got: &World, want: &World) -> Option<Violation> {
         return Some(diff("SMS", &g.sent, &w.sent));
     }
     None
+}
+
+/// The deadline invariant (ADR-0051 decision D6): each invocation of a flow with `within D` was
+/// charged at most `D`, and at most the checker's worst case for it. Only runs without process
+/// faults count: crash recovery is outside the deadline (decision D7).
+pub fn deadlines(p: &crate::Program, w: &World) -> Vec<Violation> {
+    let mut out = Vec::new();
+    for (id, inv) in &w.invocations {
+        let Some(f) = p.module.functions.iter().find(|f| f.name == inv.flow) else {
+            continue;
+        };
+        let Some(text) = &f.deadline else {
+            continue;
+        };
+        let charged = w.charged.get(id).copied().unwrap_or(0);
+        match crate::value::millis(text) {
+            Ok(d) if charged > d => out.push(Violation {
+                invariant: "deadline",
+                detail: format!(
+                    "invocation {id} of @{} was charged {charged}ms, over `within {text}`",
+                    f.name
+                ),
+            }),
+            Err(e) => out.push(Violation {
+                invariant: "deadline",
+                detail: format!("@{}: {e}", f.name),
+            }),
+            _ => {}
+        }
+        if let Some(wcet) = f.wcet_ms.map(i128::from) {
+            if charged > wcet {
+                out.push(Violation {
+                    invariant: "deadline",
+                    detail: format!(
+                        "invocation {id} of @{} was charged {charged}ms, over the checker's worst case {wcet}ms",
+                        f.name
+                    ),
+                });
+            }
+        }
+    }
+    out
 }

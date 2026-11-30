@@ -553,10 +553,19 @@ session ussd PayMerchant(180s, 182 chars) {
 
 ## 10. Deadlines and effects
 
-- `flow f(...) within 4s { ... }` declares a worst-case budget.
-- Rail operations declare their own worst-case latency (`timeout`) in the adapter.
-- `defer` blocks do not count toward the enclosing deadline (they run later).
-- The checker sums latencies along each CFG path (`03-type-system.md` §7.2).
+- `flow f(...) within 4s { ... }` declares a worst-case budget. It bounds an **uncrashed** run,
+  from the invocation to its last segment commit. `defer` arms and crash recovery are outside
+  it: arms run later, and recovery waits on a lease (ADR-0051 decision D7).
+- Rail operations declare their own worst-case latency (`timeout`) in the adapter; a binding
+  may tighten it (§11, N0918).
+- The checker computes each path's worst case (`03-type-system.md` §7.2): a rail call costs
+  twice its binding's timeout (the request, then the one lookup a lost answer gets, ADR-0039),
+  `p.status()` one timeout, each ledger instruction the ledger latency, `fx::quote` the quote
+  latency, a durable callee its own worst case; `journal` and `sms` cost nothing. Over the
+  deadline → N0604; a loop over a list of unknown length whose body costs time → N0605.
+- Effects are inferred, never declared: there is no syntax for an effect row (ADR-0051
+  decision D5). A `defer reconcile` arm may not `reserve`, `hold_funds` or `expect`, directly
+  or through a callee (N0603).
 
 ## 11. Rails
 
@@ -564,7 +573,12 @@ session ussd PayMerchant(180s, 182 chars) {
 rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject, async = callback|poll, timeout = 3s }
 ```
 
-Binds a local name to an adapter package (`08-rails.md`). Adapter operations are called with
+Binds a local name to an adapter package (`08-rails.md`). A binding's `timeout` tightens the
+adapter's, and may not exceed it (N0918): the checker's budgets, the generated client's
+`connect` and the simulator use it (ADR-0051). Its `idempotency` and `async` are parsed but have
+no effect yet: the adapter's values are used, and a value that differs from them is warned about
+(N0919). A decimal duration does not lex (N0020): write `1500ms`, not `1.5s`.
+Adapter operations are called with
 `::` — `MTN_MoMo::debit(collection, payer, key)`. An operation that takes a `Hold` or
 `Collection` borrows it (§2) and returns `Outcome<ι>` for it; the adapter loader rejects a
 plain `Outcome` there (N0902). `custody = outbound` operations take a `Hold`, and

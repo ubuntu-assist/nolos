@@ -11,7 +11,9 @@
 #![deny(unsafe_code)]
 
 pub mod bitset;
+pub mod budgets;
 pub mod dataflow;
+pub mod effects;
 pub mod exhaustive;
 pub mod frames;
 pub mod idempotency;

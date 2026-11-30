@@ -1,50 +1,61 @@
 // Defer arms of several segments (ADR-0044): a rail call inside an arm, SMS, and a durable call
-// from an arm whose callee makes its own rail call.
+// from an arm whose callee makes its own rail call. An arm may not reserve (N0603, ADR-0051),
+// so the flow reserves the spare hold the arms send, before the first rail call.
 import rails::mojaloop
 rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
 
-fn fee(w: Wallet, to: Msisdn, key: IdemKey) {
-  match w.reserve(100 XAF, expires = 2m) {
-    Ok(h) => match Switch::transfer(h, to, key) {
-      Committed(r) => {
-        h.post(r)
-        sms(to, "fee paid")
-      }
-      Aborted(why) => h.void(why)
-      Unknown(q) => escalate(h, q)
+fn fee(h: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(h, to, key) {
+    Committed(r) => {
+      h.post(r)
+      sms(to, "fee paid")
     }
-    Err(_) => sms(to, "no fee")
+    Aborted(why) => h.void(why)
+    Unknown(q) => escalate(h, q)
+  }
+}
+
+fn send(hold: Hold<XAF>, spare: Hold<XAF>, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => {
+      hold.post(r)
+      fee(spare, to, key.derive("fee"))
+    }
+    Aborted(why) => {
+      hold.void(why)
+      spare.void("not sent")
+    }
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => {
+        hold.post(r)
+        sms(to, "sent {amt}")
+        fee(spare, to, key.derive("fee"))
+      }
+      Aborted(why) => {
+        hold.void(why)
+        sms(to, "retrying {amt}")
+        match Switch::transfer(spare, to, key.derive("retry")) {
+          Committed(r2) => {
+            spare.post(r2)
+            sms(to, "sent {amt} on retry")
+          }
+          Aborted(no) => spare.void(no)
+          Unknown(q) => escalate(spare, q)
+        }
+      }
+      Timeout => {
+        escalate(hold)
+        escalate(spare)
+      }
+    }
   }
 }
 
 flow pay(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
   let hold = w.reserve(amt, expires = 2m)?
-  match Switch::transfer(hold, to, key) {
-    Committed(r) => hold.post(r)
-    Aborted(why) => hold.void(why)
-    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
-      Committed(r) => {
-        hold.post(r)
-        sms(to, "sent {amt}")
-        fee(w, to, key.derive("fee"))
-      }
-      Aborted(why) => {
-        hold.void(why)
-        sms(to, "retrying {amt}")
-        match w.reserve(amt, expires = 2m) {
-          Ok(again) => match Switch::transfer(again, to, key.derive("retry")) {
-            Committed(r2) => {
-              again.post(r2)
-              sms(to, "sent {amt} on retry")
-            }
-            Aborted(no) => again.void(no)
-            Unknown(q) => escalate(again, q)
-          }
-          Err(_) => sms(to, "could not retry")
-        }
-      }
-      Timeout => escalate(hold)
-    }
+  match w.reserve(amt, expires = 2m) {
+    Ok(spare) => send(hold, spare, to, amt, key)
+    Err(_) => hold.void("no spare")
   }
   Ok(())
 }

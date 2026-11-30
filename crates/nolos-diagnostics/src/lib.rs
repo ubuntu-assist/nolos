@@ -146,6 +146,14 @@ pub mod codes {
     pub const N0402: Code = Code::new(402);
     /// A rail call without its `IdemKey` (`03` §8, ADR-0039).
     pub const N0403: Code = Code::new(403);
+    /// An effect a `defer reconcile` arm may not have (ADR-0023, ADR-0051).
+    pub const N0603: Code = Code::new(603);
+    /// A flow's worst case exceeds its `within` deadline (ADR-0051).
+    pub const N0604: Code = Code::new(604);
+    /// A loop over a list of unknown length in a deadline-bound flow (ADR-0051).
+    pub const N0605: Code = Code::new(605);
+    /// The function passed to `split_by` is not pure (ADR-0023, ADR-0051).
+    pub const N0606: Code = Code::new(606);
     /// A request inside a lambda, or a durable function used as a value (ADR-0033).
     pub const N0607: Code = Code::new(607);
     /// A `Pin` live across a checkpoint, which would persist it (ADR-0043).
@@ -188,6 +196,10 @@ pub mod codes {
     pub const N0916: Code = Code::new(916);
     /// Adapter with `aborts_final = false`, which the runtime does not enforce yet (ADR-0045).
     pub const N0917: Code = Code::new(917);
+    /// A rail binding's `timeout` above its adapter's (ADR-0051).
+    pub const N0918: Code = Code::new(918);
+    /// A rail binding option that is parsed but has no effect yet (ADR-0051).
+    pub const N0919: Code = Code::new(919);
 }
 
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and

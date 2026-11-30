@@ -1,0 +1,20 @@
+; expect: rule 9
+; A defer arm may not reach `hold_funds` through a callee either (N0603, ADR-0051).
+module t
+
+fn @t::grab(%w: Wallet, %amt: Amount<XAF, 0>) -> () effects{ledger} {
+bb0:
+  %r: Result<Hold<XAF, ι0>, Insufficient> = ledger.hold_funds %w, %amt, expires=1m
+  switch.result %r, ok: bb1, err: bb2
+bb1(%h: Hold<XAF, ι0>):
+  escalate %h
+  return ()
+bb2(%e: Insufficient):
+  return ()
+}
+
+arm @t::a(%w: Wallet, %amt: Amount<XAF, 0>) -> () effects{ledger} durable {
+bb0:
+  %u: () = call @t::grab(%w, %amt)
+  return ()
+}

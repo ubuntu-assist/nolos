@@ -1,0 +1,15 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0605]: loop over a list of unknown length in deadline-bound flow `refund_all` (10s)
+  --> fail/N0605_loop_over_parameter.nolos:4:3
+  |  
+4 | /   for m in to {
+5 | |     match w.reserve(100 XAF, expires = 2m) {
+6 | |       Ok(h) => h.void("checked")
+7 | |       Err(_) => sms(m, "no funds")
+8 | |     }
+9 | |   }
+  | \---^ each iteration costs time, and the list has no bound
+  |  
+  = help: only a literal list has a known length; move the loop into a `defer`, loop in a flow without a deadline, or make the loop body cost nothing (ADR-0051)

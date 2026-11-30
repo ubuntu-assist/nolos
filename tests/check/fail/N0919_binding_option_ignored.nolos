@@ -1,0 +1,4 @@
+// N0919 (a warning): a binding's `idempotency` or `async` that differs from its adapter's is
+// parsed, then ignored; the adapter's value is used (ADR-0051).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = reject, async = poll }

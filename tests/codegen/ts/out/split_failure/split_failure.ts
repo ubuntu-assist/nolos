@@ -19,6 +19,12 @@ export interface Rails {
   };
 }
 
+/** This module's rail bindings: each one's timeout in milliseconds, its own `timeout` else its adapter's (ADR-0051). */
+export const bindings: Readonly<Record<string, { readonly timeoutMs: number }>> = {
+  "split_failure::Switch": { timeoutMs: 2000 },
+  "split_failure::Momo": { timeoutMs: 3000 },
+};
+
 export async function take_fee(rt: Runtime<Rails>, m: Money, net: Amount, w: WalletRef): Promise<void> {
   let t5!: readonly Amount[];
   let part!: Money;

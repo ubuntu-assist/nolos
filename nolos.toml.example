@@ -9,7 +9,10 @@ locale = ["en", "fr"]    # how amounts render: en 1,234.50 USD, fr 1 234,50 EUR 
 
 [ledger]
 backend = "postgres"     # postgres | tigerbeetle | formance
-latency = "50ms"
+latency = "50ms"         # what each ledger instruction costs G4's budgets (ADR-0051)
+
+[fx]
+quote_latency = "1s"     # what each fx::quote costs G4's budgets (ADR-0051)
 
 [currencies]
 XAF = { scale = 0 }

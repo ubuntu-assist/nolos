@@ -2,7 +2,7 @@
 source: crates/nolos-driver/tests/ir.rs
 ---
 module tests
-rail cash_out::Orange_Money : rails::gsma::GsmaMM_v1_2
+rail cash_out::Orange_Money : rails::gsma::GsmaMM_v1_2 timeout 3000ms
 extern @cash_out::cash_out(Customer, Agent, Amount<XAF, 0>, IdemKey) -> () durable
 extern @test::assert(Bool) -> ()
 extern @test::balance(Sim, Customer) -> Amount<XAF, 0>

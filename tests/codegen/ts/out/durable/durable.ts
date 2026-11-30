@@ -10,6 +10,11 @@ export interface Rails {
   };
 }
 
+/** This module's rail bindings: each one's timeout in milliseconds, its own `timeout` else its adapter's (ADR-0051). */
+export const bindings: Readonly<Record<string, { readonly timeoutMs: number }>> = {
+  "durable::Switch": { timeoutMs: 2000 },
+};
+
 export async function send(rt: Runtime<Rails>, hold: Hold, to: Msisdn, key: IdemKey): Promise<void> {
   return rt.run<void>(segments, "durable::send", [hold, to, key]);
 }

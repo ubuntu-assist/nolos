@@ -118,6 +118,9 @@ fn function(out: &mut String, f: &Function) {
     if let Some(d) = &f.deadline {
         let _ = write!(out, " within {d}");
     }
+    if let Some(w) = f.wcet_ms {
+        let _ = write!(out, " wcet {w}ms");
+    }
     let effects: Vec<&str> = f.effects.iter().map(String::as_str).collect();
     let _ = write!(out, " effects{{{}}}", effects.join(","));
     if f.durable {
@@ -167,7 +170,10 @@ pub fn print(m: &Module) -> String {
         }
     }
     for r in &m.rails {
-        let _ = writeln!(out, "rail {} : {}", r.name, r.adapter);
+        let timeout = r
+            .timeout_ms
+            .map_or(String::new(), |t| format!(" timeout {t}ms"));
+        let _ = writeln!(out, "rail {} : {}{timeout}", r.name, r.adapter);
     }
     for e in &m.externs {
         let params = list(e.params.iter().map(ToString::to_string));

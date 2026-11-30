@@ -158,9 +158,15 @@ sensible diagnostics and a full module.
 ## M5 — Sessions, budgets, tariffs, incrementality, LSP (≈6 weeks)
 
 - [ ] Default scale overrides in `nolos.toml` `[currencies]` (`01` §3.1: planned)
-- [ ] Effects + budgets (G4): N0601–N0606
+- [ ] Effects + budgets (G4): N0603–N0606 (ADR-0051): inferred effect rows, verifier rule 9's
+      reconciliation part, worst cases on the costs of decisions D2–D3, a binding's `timeout`
+      end to end (N0918), and the simulator's latency meter and deadline invariant
 - [ ] Session declarations, screen-length checks; resolve and check step bodies, remove N0004
-      (ADR-0026: a test fails once any M5 box is ticked while N0004 remains)
+      (ADR-0026: a test fails once any M5 box is ticked while N0004 remains); session budgets
+      N0601 and screen length N0602 (moved from G4, ADR-0051 decision D1)
+- [ ] Rail binding `idempotency` and `async`: give them an effect (client, simulator, checker)
+      or remove them from the grammar; until then a value that differs from the adapter's is
+      warning N0919 (ADR-0051)
 - [ ] Tariffs: N0501, N0502
 - [ ] Migrate driver to `salsa`
 - [ ] `nolos-lsp`: diagnostics, hover (types + hold state), go-to-definition

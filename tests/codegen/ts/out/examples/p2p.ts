@@ -10,6 +10,11 @@ export interface Rails {
   };
 }
 
+/** This module's rail bindings: each one's timeout in milliseconds, its own `timeout` else its adapter's (ADR-0051). */
+export const bindings: Readonly<Record<string, { readonly timeoutMs: number }>> = {
+  "p2p::Switch": { timeoutMs: 2000 },
+};
+
 export async function p2p(rt: Runtime<Rails>, from: WalletRef, to: Msisdn, amt: Amount, key: IdemKey): Promise<Result<void, Insufficient>> {
   return rt.run<Result<void, Insufficient>>(segments, "p2p::p2p", [from, to, amt, key]);
 }

@@ -100,9 +100,9 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0502 | tariff ranges leave a gap at {amount} | tariffs |
 | N0601 | session `{s}` worst case {t} exceeds budget {b} | budgets |
 | N0602 | screen text at step `{step}` may exceed {n} chars (max {m}) | budgets |
-| N0603 | effect `{e}` not allowed inside reconcile (includes `reserve`, `hold_funds`, `expect`) | effects |
-| N0604 | flow `{f}` worst case {t} exceeds deadline {d} | budgets |
-| N0605 | loop over list of unknown length in a deadline-bound flow | budgets |
+| N0603 | effect `{e}` not allowed inside reconcile (includes `reserve`, `hold_funds`, `expect`, directly or through a callee; ADR-0051) | effects |
+| N0604 | flow `{f}` worst case {t} exceeds deadline {d} (ADR-0051) | budgets |
+| N0605 | loop over list of unknown length in a deadline-bound flow (ADR-0051) | budgets |
 | N0606 | the function passed to `split_by` must be pure | effects |
 | N0607 | a request cannot run inside a lambda, and a function that needs a durable frame cannot be a value (ADR-0033) | effects |
 | N0608 | PIN `{x}` is still needed after a checkpoint, which would persist it (ADR-0043) | effects |
@@ -117,7 +117,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0906 | adapter `{a}` must declare `{field}` (`not_found_final_after` and `idempotency_retention`) | rails loader |
 | N0907 | house account `{a}` is not mapped in nolos.toml (ADR-0026) | driver (config) |
 | N0908 | nolos.toml maps account `{a}`, which no module declares (ADR-0026) | driver (config) |
-| N0909 | nolos.toml is not valid TOML, `[accounts]` has the wrong shape (ADR-0026), or `[build] locale` names an unknown locale (ADR-0034) | driver (config) |
+| N0909 | nolos.toml is not valid TOML, `[accounts]` has the wrong shape (ADR-0026), `[build] locale` names an unknown locale (ADR-0034), or `[ledger] latency` or `[fx] quote_latency` is not a duration in `ms`, `s` or `m` (ADR-0051) | driver (config) |
 | N0910 | signature files are reserved for the compiler's prelude (ADR-0028) | driver |
 | N0911 | the wildcard `_` maps to `{v}`; it may only map to `Unknown` (ADR-0037) | rails loader |
 | N0912 | the response of adapter operation `{op}` does not map `{field}` (`status` and `reference` are required, ADR-0037) | rails loader |
@@ -126,6 +126,8 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0915 | `nolos build` needs a `nolos.toml`: none in `{dir}` or above (ADR-0026, ADR-0038) | driver |
 | N0916 | note: linearity and exhaustiveness were not checked: {modules} have errors (ADR-0038) | driver |
 | N0917 | adapter `{a}` has `aborts_final = false`, which the runtime does not enforce yet (ADR-0045) | rails loader |
+| N0918 | rail binding timeout {t} is above the timeout of `{a}`, {limit} (ADR-0051) | resolve |
+| N0919 | warning: rail binding option `{o}` has no effect yet; `{a}`'s value is used (ADR-0051) | resolve |
 
 ## 4. Rules for adding a code
 

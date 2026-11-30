@@ -4,8 +4,9 @@
 //!
 //! Rules 1 to 12 run here, with rule 2's instructions in [`crate::inst_types`], rule 4 in
 //! [`crate::typestate`] (ADR-0042), rule 8 in [`crate::pending`] (ADR-0041) and rule 10 in
-//! [`crate::idem`] (ADR-0039). Rule 9's reconciliation-context part waits for G4. [`DEFERRED`] lists the others, each with the
-//! roadmap item it waits for (ADR-0033 decision 16).
+//! [`crate::idem`] (ADR-0039). Rule 9's reconciliation-context part runs since G4 (ADR-0051).
+//! [`DEFERRED`] lists any rule still waiting, with the roadmap item it waits for (ADR-0033
+//! decision 16); it is empty now.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
@@ -13,9 +14,12 @@ use crate::finish::{callee, linear_only, liveness, own_effects, reached, value_l
 use crate::*;
 
 /// A rule, or part of one, not checked yet, and the text of the roadmap item it waits for. A
-/// test fails once that item is ticked while the rule is still listed here. Rule 9 checks
-/// effect sets and `until` now; only its reconciliation-context restrictions (N0603) wait.
-pub const DEFERRED: &[(u32, &str)] = &[(9, "Effects + budgets (G4)")];
+/// test fails once that item is ticked while the rule is still listed here. Every rule runs
+/// since rule 9's reconciliation-context part did (ADR-0051).
+pub const DEFERRED: &[(u32, &str)] = &[];
+
+/// The operations a defer arm may not reach, directly or through a callee (N0603, `03` §7.1).
+const NOT_IN_RECONCILE: &[Op] = &[Op::LedgerReserve, Op::LedgerHoldFunds, Op::LedgerExpect];
 
 pub(crate) struct V<'a> {
     pub(crate) m: &'a Module,
@@ -556,9 +560,18 @@ impl V<'_> {
     }
 
     /// Rule 9: a function's effects include those of its instructions, its callees and its
-    /// defer arms, and every defer has a finite `until`. Which effects an arm may have waits for
-    /// N0603 (M5).
+    /// defer arms, every defer has a finite `until`, and a defer arm reaches no `reserve`,
+    /// `hold_funds` or `expect`, through any callee (N0603, ADR-0051).
     fn effects(&mut self, order: &[usize]) {
+        if self.f.kind == FnKind::Arm {
+            if let Some((op, via)) = self.restricted() {
+                let text = match via {
+                    Some(g) => format!("a defer arm reaches `{}` through @{g}", op.as_str()),
+                    None => format!("a defer arm uses `{}`", op.as_str()),
+                };
+                self.err(9, text);
+            }
+        }
         let mut needed = own_effects(self.f);
         for name in reached(self.m, self.f) {
             if let Some(g) = self.m.functions.iter().find(|g| g.name == name) {
@@ -582,6 +595,28 @@ impl V<'_> {
                 self.err(9, format!("a defer in bb{b} has no `until`"));
             }
         }
+    }
+
+    /// The first operation of [`NOT_IN_RECONCILE`] this function reaches, and the callee it
+    /// is in when not this function.
+    fn restricted(&self) -> Option<(Op, Option<String>)> {
+        let mut seen = BTreeSet::from([self.f.name.clone()]);
+        let mut todo = VecDeque::from([(self.f, None::<String>)]);
+        while let Some((g, via)) = todo.pop_front() {
+            for inst in g.blocks.iter().flat_map(|b| &b.insts) {
+                if NOT_IN_RECONCILE.contains(&inst.op) {
+                    return Some((inst.op, via));
+                }
+            }
+            for name in reached(self.m, g) {
+                if seen.insert(name.clone()) {
+                    if let Some(h) = self.m.functions.iter().find(|h| h.name == name) {
+                        todo.push_back((h, Some(via.clone().unwrap_or(name))));
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// Rule 13 (ADR-0047): the test prelude's externs, `test::…`, are called only from a `test`

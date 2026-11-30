@@ -52,6 +52,7 @@ pub(crate) fn run<'a>(cx: &mut Cx<'a>, job: Job<'a>) -> R<Function> {
             params: Vec::new(),
             ret,
             deadline: job.deadline.clone(),
+            wcet_ms: None,
             effects: BTreeSet::new(),
             durable: false,
             audit: job.audit,

@@ -2745,6 +2745,75 @@ gate's "all examples pass all fault scenarios" had no test behind it.
   `// Warnings:` line yet; decision 5's harness support is in place for when N0110 exists. What
   counts as provable is a spec decision left open.
 
+## ADR-0051 — Effects and budgets (G4): inferred rows, costs, deadlines, and a binding's timeout
+**Status:** Accepted
+**Context:** Prompt 38 implements M5's **Effects + budgets (G4)** item. `03` §7 names the effect
+row and N0601–N0606 but not what an operation costs, how a rail call's lost answer counts, what
+`within D` measures, or how the checker learns a loop's length. Checking the prompt against the
+docs also found that a rail binding's options (`timeout`, `idempotency`, `async`) were parsed and
+then dropped: nothing used them. Decisions D1–D7 and A were approved before any code.
+
+**Decision:**
+- **D1 (scope).** This item is effect inference and N0603, N0604, N0605 and N0606. Session
+  budgets (N0601) and screen length (N0602) move to the Sessions item, where sessions get
+  bodies.
+- **D2 (rail cost).** `lat(R::op(…))` = `2 × t(R)`, where `t(R)` is the binding's own `timeout`
+  if it has one, else its adapter's: the request waits at most `t(R)`, and a lost answer or 5xx
+  gets exactly one lookup (ADR-0039), which waits as long again. `merchant_pay`'s binding gets
+  `timeout = 1500ms` and keeps `within 4s` (the checker's worst case is 3200 ms); with the
+  adapter's 3 s it would be 6200 ms, over the deadline.
+- **D3 (other costs).** Each ledger instruction (`reserve`, `expect`, `post`, `void`, `credit`,
+  `capture`, `hold_funds`, `split_by`, `convert`, `absorb_into`, `escalate`) costs `[ledger]
+  latency` from `nolos.toml` (default 50 ms). `journal.emit` and `sms` cost nothing: they leave
+  after the commit. `p.status()` costs one timeout of its binding; when the checker cannot tell
+  the probe's binding, it charges the largest timeout of the package's bindings, a sound
+  over-approximation. A call to a durable `fn` or flow costs the callee's own worst case.
+  `defer` arms cost nothing to the function that schedules them. `fx::quote` costs the new key
+  `[fx] quote_latency` (default 1 s), documented in `nolos.toml.example`. A malformed latency is
+  N0909.
+- **D4 (loops).** Only a literal list has a known length. A `for` over any other list in a
+  `within` flow whose body costs time is N0605. Bounded list types are possible future spec
+  work, not planned.
+- **D5 (inference).** Effect rows are inferred in `nolos-check`, over each body and its callees,
+  so N0603 and N0606 are ordinary diagnostics with spans. There is no syntax to declare a row.
+  N0603 follows calls: an arm may not call a function that reaches `reserve`, `hold_funds` or
+  `expect`. Verifier rule 9's reconciliation part runs on the IR (an `arm` function may not reach
+  `ledger.reserve`, `ledger.hold_funds` or `ledger.expect`, through any callee), so `DEFERRED`
+  is empty and `tests/ir/pending/rule9_reconcile_context.kir` moved to `tests/ir/verify/`.
+- **D6 (the meter).** The simulator keeps a latency meter per invocation (`World::charged`),
+  charging the same costs: each ledger instruction and `escalate` the ledger latency, `fx.quote`
+  the quote latency, a `rail.call` its binding's timeout plus one more for the lookup after a
+  timeout or 5xx, a `probe.status` one timeout. It never moves the simulator's clock and
+  charges nothing to defer arms. New invariant **deadline**: for every invocation of a `within D`
+  flow in a run with no process fault, charged ≤ `D` and charged ≤ the checker's worst case,
+  which the IR carries as `wcet` on the flow. Crash runs (`crash_after`, `host_retry`) are
+  excluded. The sabotage `wait_twice` (a client that waits out a timeout once more than
+  ADR-0039 allows) proves the check can fail. The soundness generator gives two flows in five a
+  generous `within`. `nolos test` and `nolos sim serve` take the latencies from `nolos.toml`.
+- **D7 (what `within` bounds).** `within D` bounds an uncrashed run from the invocation to its
+  last segment commit. Defer arms and crash recovery are outside it (`01` §10, `03` §7.2).
+- **A (binding timeout).** A binding's `timeout` is real end to end: HIR carries it
+  (`DefKind::Rail { timeout_ms }`), the checker costs it, the IR prints it (`rail … timeout
+  1500ms`), the generated package has `rails/bindings.ts` exporting `timeouts` by binding and
+  each generated `connect` defaults `HttpRail`'s `timeoutMs` to it (a host's `options.timeoutMs`
+  still wins), each generated module exports its own `bindings`, and the simulator charges it.
+  A binding timeout above its adapter's (or above `HttpRail`'s 30 s default when the adapter has
+  none) is **N0918**. A binding's `idempotency` and `async` stay without effect, a drift from
+  `01` §11's example: a value that differs from the adapter's is the warning **N0919**; one that
+  restates it changes nothing and is not warned, so the examples, which all restate their
+  adapter, stay quiet. Giving them an effect or removing them is an open roadmap item.
+
+**Consequences:**
+- Programs that reserved, held or expected in a defer arm no longer compile: the codegen
+  program `tests/codegen/ts/arms.nolos` and the soundness regression `every_construct.nolos` now
+  reserve their spare hold in the flow, and the soundness generator's arms only `sms` after
+  settling. That is the rule ADR-0023 already stated; nothing enforced it.
+- Decimal durations do not lex (`1.5s` is N0020), so the example writes `1500ms`.
+- Ticking this item trips `session_bodies_are_checked_once_m5_starts` (ADR-0026) while N0004
+  remains: the first M5 tick needs session bodies checked, or that test revisited.
+- Generated interface change: `rails/bindings.ts`, a `bindings` export per module, and
+  `connect`'s default timeout (`CHANGELOG`).
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

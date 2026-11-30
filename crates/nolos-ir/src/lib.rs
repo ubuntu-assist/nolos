@@ -74,6 +74,9 @@ pub struct RailDecl {
     pub name: String,
     /// Its adapter.
     pub adapter: String,
+    /// The binding's own `timeout`, in milliseconds, when it tightens the adapter's
+    /// (`timeout 1500ms`, ADR-0051).
+    pub timeout_ms: Option<u64>,
 }
 
 /// A function with no body here.
@@ -162,6 +165,9 @@ pub struct Function {
     pub ret: Ty,
     /// The budget, `within 4s`.
     pub deadline: Option<String>,
+    /// The checker's worst case for a flow with a deadline, in milliseconds (`wcet 3250ms`,
+    /// ADR-0051): what the simulator's latency meter is held to.
+    pub wcet_ms: Option<u64>,
     /// Its effects, computed (ADR-0033 decision 15).
     pub effects: BTreeSet<String>,
     /// Whether it survives a crash (ADR-0033 decision 1).

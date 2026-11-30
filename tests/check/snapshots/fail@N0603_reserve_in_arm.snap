@@ -1,0 +1,56 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0603]: effect `expect` not allowed inside reconcile
+   --> fail/N0603_reserve_in_arm.nolos:35:17
+   |  
+21 |       Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+   | /-------------------'
+22 | |       Committed(r) => {
+23 | |         hold.post(r)
+24 | |         top_up(w)
+   . |
+35 | |         let c = Momo::expect(amt, expires = 2m)
+   | |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ inside a `defer reconcile` arm
+36 | |         c.void("no collection in reconciliation")
+37 | |       }
+38 | |     }
+   | \-----' the `defer reconcile` this arm belongs to
+   |  
+   = help: an arm settles what the flow already holds: post, void or escalate it. Reserve, hold or expect new funds in a flow, not in reconciliation (ADR-0023)
+
+
+error[N0603]: effect `reserve` not allowed inside reconcile
+   --> fail/N0603_reserve_in_arm.nolos:28:15
+   |  
+21 |       Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+   | /-------------------'
+22 | |       Committed(r) => {
+23 | |         hold.post(r)
+24 | |         top_up(w)
+   . |
+28 | |         match w.reserve(amt, expires = 2m) {
+   | |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ inside a `defer reconcile` arm
+   . |
+37 | |       }
+38 | |     }
+   | \-----' the `defer reconcile` this arm belongs to
+   |  
+   = help: an arm settles what the flow already holds: post, void or escalate it. Reserve, hold or expect new funds in a flow, not in reconciliation (ADR-0023)
+
+
+error[N0603]: effect `reserve` not allowed inside reconcile: `top_up` calls it
+   --> fail/N0603_reserve_in_arm.nolos:24:9
+   |  
+21 |       Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+   | /-------------------'
+22 | |       Committed(r) => {
+23 | |         hold.post(r)
+24 | |         top_up(w)
+   | |         ^^^^^^^^^ inside a `defer reconcile` arm
+   . |
+37 | |       }
+38 | |     }
+   | \-----' the `defer reconcile` this arm belongs to
+   |  
+   = help: an arm settles what the flow already holds: post, void or escalate it. Reserve, hold or expect new funds in a flow, not in reconciliation (ADR-0023)

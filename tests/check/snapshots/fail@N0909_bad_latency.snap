@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0909]: `ledger.latency` in nolos.toml must be a duration such as "50ms"
+  --> fail/N0909_bad_latency/nolos.toml:2:11
+  |
+2 | latency = "fast"
+  |           ^^^^^^ here
+  |
+  = help: write a whole number with `ms`, `s` or `m`, e.g. `latency = "50ms"` (ADR-0051)

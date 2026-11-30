@@ -192,8 +192,13 @@ adapter Mojaloop_FSPIOP_v1_1 {
   `reject` alike, recovery is only by the adapter's own `lookup` under the same key. After a
   timeout, a network error or a 5xx it asks `lookup` once, and `p.status()` asks it too; any
   further polling is the program's `defer reconcile`. `idempotency` only says how a duplicate
-  submission reads: under `reject`, a 409 is `Unknown`. Callbacks are M4. `timeout` is kept for
-  G4's budgets (M5).
+  submission reads: under `reject`, a 409 is `Unknown`. Callbacks are M4. `timeout` is the
+  worst-case latency of one call: G4's budgets cost a call `2 × timeout` (the request and its
+  one lookup) and a `status` one timeout (ADR-0051). A binding may tighten it,
+  `rail X : Adapter { timeout = 1500ms }`, never loosen it (N0918). The package's generated
+  `rails/bindings.ts` exports each binding's timeout, and `connect(binding, options)` uses it
+  unless `options.timeoutMs` is given. A binding's `idempotency` and `async` are not used yet
+  (N0919 when they differ from the adapter's).
 
 **Hold identity (ADR-0021, ADR-0022, ADR-0023).** An operation that takes a `Hold` or
 `Collection` borrows it and returns an outcome indexed by it, written with a hold-name

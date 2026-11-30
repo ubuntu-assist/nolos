@@ -34,9 +34,16 @@ impl Resolver<'_> {
                     self.type_decl(m, def, generics, body);
                     continue;
                 }
-                ItemKind::Rail { adapter, .. } => DefKind::Rail {
-                    adapter: self.adapter(m, adapter),
-                },
+                ItemKind::Rail {
+                    adapter, options, ..
+                } => {
+                    let adapter = self.adapter(m, adapter);
+                    let timeout_ms = self.rail_options(m, adapter, options);
+                    DefKind::Rail {
+                        adapter,
+                        timeout_ms,
+                    }
+                }
                 ItemKind::Tariff {
                     input,
                     output,
@@ -203,6 +210,70 @@ impl Resolver<'_> {
         found
     }
 
+    /// The options of `rail X : Adapter { … }` (ADR-0051): `timeout` in milliseconds, which may
+    /// only tighten the adapter's (N0918); `idempotency` and `async` are parsed but have no effect
+    /// yet, and say so (N0919). Other options are left alone.
+    fn rail_options(&mut self, m: ModuleId, adapter: Res, options: &[ast::RailOpt]) -> Option<u64> {
+        let adapter_name = match adapter {
+            Res::Adapter { name, .. } => Some(name),
+            _ => None,
+        };
+        let found = adapter_name.and_then(nolos_rails::find).map(|b| &b.adapter);
+        let mut timeout = None;
+        for opt in options {
+            let name = self.ast(m).text(opt.name.symbol).to_owned();
+            match (name.as_str(), &opt.value) {
+                ("timeout", ast::RailVal::Lit(lit)) => {
+                    let text = self.ast(m).text(lit.text).to_owned();
+                    let Some(ms) = duration_ms(&text) else {
+                        continue;
+                    };
+                    // An adapter without a timeout gets `HttpRail`'s default, 30 s.
+                    let limit = found.and_then(|a| a.timeout_ms).unwrap_or(30_000);
+                    if ms > limit {
+                        let adapter_text = adapter_name.unwrap_or("its adapter");
+                        self.error(
+                            codes::N0918,
+                            format!(
+                                "rail binding timeout {text} is above the timeout of `{adapter_text}`, {limit}ms"
+                            ),
+                            Label::new(lit.span, "a binding may only tighten its adapter's timeout"),
+                            format!(
+                                "the adapter's timeout is the rail's declared worst case; use at most {limit}ms, or leave `timeout` out"
+                            ),
+                        );
+                    }
+                    timeout = Some(ms);
+                }
+                ("idempotency" | "async", value) => {
+                    // A value that restates the adapter's changes nothing; any other is ignored. An
+                    // unknown adapter is N0001 already.
+                    let words: Vec<String> = match value {
+                        ast::RailVal::Idents(ns) => ns
+                            .iter()
+                            .map(|n| self.ast(m).text(n.symbol).to_owned())
+                            .collect(),
+                        ast::RailVal::Lit(lit) => vec![self.ast(m).text(lit.text).to_owned()],
+                    };
+                    if found.map_or(true, |a| adapter_value(a, &name) == words) {
+                        continue;
+                    }
+                    let adapter_text = adapter_name.unwrap_or("the adapter");
+                    self.diagnostics.push(Diagnostic::warning(
+                        codes::N0919,
+                        format!("rail binding option `{name}` has no effect yet; `{adapter_text}`'s value is used"),
+                        Label::new(opt.span, "differs from the adapter, and is ignored"),
+                        format!(
+                            "the adapter declares `{name}` (`08-rails.md` §1); remove the option, or rely on the adapter's value (ADR-0051)"
+                        ),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        timeout
+    }
+
     /// The adapter of `rail X : path` (ADR-0026 decision 6).
     fn adapter(&mut self, m: ModuleId, path: &ast::Path) -> Res {
         let texts: Vec<String> = path
@@ -361,5 +432,40 @@ impl Resolver<'_> {
             .collect();
         names.extend(PreludeType::ALL.iter().map(|t| t.as_str().to_owned()));
         suggest::closest(text, names.iter().map(String::as_str))
+    }
+}
+
+/// Milliseconds of a duration literal: `500ms`, `3s`, `2m`, `1h`, `1d`.
+fn duration_ms(text: &str) -> Option<u64> {
+    let i = text.find(|c: char| !c.is_ascii_digit() && c != '_')?;
+    let (num, unit) = text.split_at(i);
+    let n: u64 = num.replace('_', "").parse().ok()?;
+    let unit_ms = match unit {
+        "ms" => 1,
+        "s" => 1_000,
+        "m" => 60_000,
+        "h" => 3_600_000,
+        "d" => 86_400_000,
+        _ => return None,
+    };
+    n.checked_mul(unit_ms)
+}
+
+/// An adapter's `idempotency` or `async` value, as the words a binding would write.
+fn adapter_value(a: &nolos_rails::Adapter, option: &str) -> Vec<String> {
+    use nolos_rails::{AsyncMode, Idempotency};
+    match option {
+        "idempotency" => vec![match a.idempotency {
+            Idempotency::Replay => "replay".to_owned(),
+            Idempotency::Reject => "reject".to_owned(),
+        }],
+        _ => a
+            .async_modes
+            .iter()
+            .map(|m| match m {
+                AsyncMode::Callback => "callback".to_owned(),
+                AsyncMode::Poll => "poll".to_owned(),
+            })
+            .collect(),
     }
 }

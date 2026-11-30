@@ -132,11 +132,16 @@ impl Cx<'_> {
 
     fn rails(&mut self) {
         for (def, data) in self.p.defs.iter() {
-            if let DefKind::Rail { adapter } = &data.kind {
+            if let DefKind::Rail {
+                adapter,
+                timeout_ms,
+            } = &data.kind
+            {
                 let adapter = word(self.p, *adapter, &[]);
                 self.module.rails.push(RailDecl {
                     name: self.def_name(def),
                     adapter,
+                    timeout_ms: *timeout_ms,
                 });
             }
         }

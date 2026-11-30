@@ -2,10 +2,10 @@
 source: crates/nolos-driver/tests/ir.rs
 ---
 module merchant_pay
-rail merchant_pay::MTN_MoMo : rails::gsma::GsmaMM_v1_2
+rail merchant_pay::MTN_MoMo : rails::gsma::GsmaMM_v1_2 timeout 1500ms
 defer #1 (Merchant, Amount<XAF, 0>, Collection<MTN_MoMo, XAF, ι2>) committed=@merchant_pay::pay$d0$committed, aborted=@merchant_pay::pay$d0$aborted, timeout=@merchant_pay::pay$d0$timeout
 
-flow @merchant_pay::pay(%c: Customer, %m: Merchant, %amt: Amount<XAF, 0>, %key: IdemKey) -> () within 4s effects{journal,ledger,notify,rail(merchant_pay::MTN_MoMo),reconcile} durable audit {
+flow @merchant_pay::pay(%c: Customer, %m: Merchant, %amt: Amount<XAF, 0>, %key: IdemKey) -> () within 4s wcet 3200ms effects{journal,ledger,notify,rail(merchant_pay::MTN_MoMo),reconcile} durable audit {
 bb0:
   %lit: Percent = const.percent "1%"
   %fee: Amount<XAF, 0> = amount.percent %amt, %lit, round=up

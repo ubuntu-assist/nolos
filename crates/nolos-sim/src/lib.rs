@@ -121,6 +121,9 @@ pub struct Sabotage {
     pub retry_from_start: bool,
     /// A resume loses its first journal entry: crash equivalence.
     pub resume_skips_journal: bool,
+    /// Each rail call waits out its timeout once more than ADR-0039 allows, as a client that
+    /// looks up twice would: the deadline invariant (ADR-0051).
+    pub wait_twice: bool,
 }
 
 /// A program and what it runs with: house accounts, tariffs and FX rates.
@@ -139,6 +142,11 @@ pub struct Program {
     pub sabotage: Sabotage,
     /// The most instructions a whole case may execute (ADR-0049), if bounded.
     pub step_limit: Option<u64>,
+    /// What one ledger operation costs the latency meter, in milliseconds (`[ledger] latency`
+    /// in `nolos.toml`, ADR-0051 decision D3).
+    pub ledger_ms: i128,
+    /// What one `fx::quote` costs it (`[fx] quote_latency`).
+    pub fx_quote_ms: i128,
 }
 
 impl Program {
@@ -153,7 +161,21 @@ impl Program {
             rates: BTreeMap::new(),
             sabotage: Sabotage::default(),
             step_limit: None,
+            ledger_ms: 50,
+            fx_quote_ms: 1_000,
         }
+    }
+
+    /// The timeout of rail binding `binding`, in milliseconds: its own `timeout`, else its
+    /// adapter's, else `HttpRail`'s default, 30 s (ADR-0051).
+    pub fn timeout_ms(&self, binding: &str) -> i128 {
+        let decl = self.module.rails.iter().find(|r| r.name == binding);
+        let own = decl.and_then(|r| r.timeout_ms);
+        let adapter = decl.and_then(|r| {
+            let name = r.adapter.rsplit("::").next().unwrap_or(&r.adapter);
+            nolos_rails::find(name).and_then(|b| b.adapter.timeout_ms)
+        });
+        i128::from(own.or(adapter).unwrap_or(30_000))
     }
 }
 

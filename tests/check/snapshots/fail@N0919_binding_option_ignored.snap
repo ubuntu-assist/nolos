@@ -1,0 +1,19 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+warning[N0919]: rail binding option `idempotency` has no effect yet; `Mojaloop_FSPIOP_v1_1`'s value is used
+  --> fail/N0919_binding_option_ignored.nolos:4:38
+  |
+4 | rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = reject, async = poll }
+  |                                      ^^^^^^^^^^^^^^^^^^^^ differs from the adapter, and is ignored
+  |
+  = help: the adapter declares `idempotency` (`08-rails.md` §1); remove the option, or rely on the adapter's value (ADR-0051)
+
+
+warning[N0919]: rail binding option `async` has no effect yet; `Mojaloop_FSPIOP_v1_1`'s value is used
+  --> fail/N0919_binding_option_ignored.nolos:4:60
+  |
+4 | rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = reject, async = poll }
+  |                                                            ^^^^^^^^^^^^ differs from the adapter, and is ignored
+  |
+  = help: the adapter declares `async` (`08-rails.md` §1); remove the option, or rely on the adapter's value (ADR-0051)

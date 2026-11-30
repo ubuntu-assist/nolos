@@ -2,7 +2,7 @@
 source: crates/nolos-driver/tests/ir.rs
 ---
 module cash_out
-rail cash_out::Orange_Money : rails::gsma::GsmaMM_v1_2
+rail cash_out::Orange_Money : rails::gsma::GsmaMM_v1_2 timeout 3000ms
 extern tariff @cash_out::cash_out_fee(Amount<XAF, 0>) -> Amount<XAF, 0>
 defer #0 (Agent, Amount<XAF, 0>, Collection<Orange_Money, XAF, ι1>) committed=@cash_out::cash_out$d0$committed, aborted=@cash_out::cash_out$d0$aborted, timeout=@cash_out::cash_out$d0$timeout
 

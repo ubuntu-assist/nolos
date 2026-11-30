@@ -10,9 +10,11 @@ mod config;
 mod package;
 mod prelude;
 
+use std::collections::BTreeMap;
+
 use nolos_currency::CurrencyTable;
 use nolos_diagnostics::{codes, Diagnostic, Label};
-use nolos_hir::Package;
+use nolos_hir::{DefId, Package};
 use nolos_mir::Mir;
 use nolos_resolve::ModuleInput;
 use nolos_span::{FileId, SourceMap};
@@ -39,8 +41,14 @@ pub fn lower_ir(checked: &Checked, currencies: &CurrencyTable) -> Result<nolos_i
         .mir
         .as_ref()
         .ok_or_else(|| Ice("the IR needs a package with no errors".to_owned()))?;
-    let module =
+    let mut module =
         nolos_ir::lower(&checked.package, mir, &checked.tcx, currencies, "package").map_err(Ice)?;
+    // ADR-0051: the simulator holds each deadline-bound flow to the checker's worst case.
+    for f in &mut module.functions {
+        if f.deadline.is_some() {
+            f.wcet_ms = checked.wcet.get(&f.name).copied();
+        }
+    }
     verify_ir(&module)?;
     Ok(module)
 }
@@ -64,6 +72,9 @@ pub struct Checked {
     pub mir: Option<Mir>,
     /// Every diagnostic of every phase, in phase order, then source order.
     pub diagnostics: Vec<Diagnostic>,
+    /// The checker's worst case of each flow with a `within` deadline, in milliseconds
+    /// (ADR-0051), by the flow's full name; the IR carries it for the simulator.
+    pub wcet: BTreeMap<String, u64>,
 }
 
 /// Lexes, parses, resolves and type-checks `modules`, then checks the house accounts against
@@ -124,6 +135,7 @@ pub fn check_modules(
     }
     let mir = (!diagnostics.iter().any(Diagnostic::is_error))
         .then(|| nolos_mir::build(&resolved.package, &types, &mut tcx));
+    let mut wcet = BTreeMap::new();
     if let Some(mir) = &mir {
         diagnostics.extend(nolos_check::recursion::check(&resolved.package, mir));
         diagnostics.extend(nolos_check::frames::check(&resolved.package, mir));
@@ -146,6 +158,13 @@ pub fn check_modules(
             &mut tcx,
             &report.unsettled,
         ));
+        diagnostics.extend(nolos_check::effects::check(&resolved.package, mir));
+        let latencies = config.map(|c| c.latencies).unwrap_or_default();
+        let budgets = nolos_check::budgets::check(&resolved.package, mir, latencies);
+        diagnostics.extend(budgets.diagnostics);
+        for (def, ms) in budgets.wcet {
+            wcet.insert(full_name(&resolved.package, def), ms);
+        }
     }
     Ok(Checked {
         package: resolved.package,
@@ -153,6 +172,7 @@ pub fn check_modules(
         types,
         mir,
         diagnostics,
+        wcet,
     })
 }
 
@@ -205,4 +225,14 @@ pub fn missing_config_error(file: FileId, dir: &str) -> Diagnostic {
         "create `nolos.toml` at the package root with `[package]` and the `[accounts]` that map \
          its house accounts to ledger ids (ADR-0026)",
     )
+}
+
+/// The full name of a definition, `module::name`, as the IR names it.
+fn full_name(package: &Package, def: DefId) -> String {
+    let d = &package.defs[def];
+    let module = package
+        .modules
+        .get(d.module.index())
+        .map_or("", |m| m.path.as_str());
+    format!("{module}::{}", package.text(d.name.symbol))
 }

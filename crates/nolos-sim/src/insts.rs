@@ -17,6 +17,22 @@ impl Interp<'_> {
         inst: &Inst,
     ) -> Result<(), SimError> {
         let p = |i: usize| self.pos(frame, inst, i);
+        // The latency meter, at the static model's costs (ADR-0051 decision D3).
+        match inst.op {
+            Op::LedgerReserve
+            | Op::LedgerExpect
+            | Op::LedgerPost
+            | Op::LedgerVoid
+            | Op::LedgerCredit
+            | Op::LedgerCapture
+            | Op::LedgerHoldFunds
+            | Op::LedgerSplitBy
+            | Op::LedgerConvert
+            | Op::LedgerAbsorb
+            | Op::Escalate => w.charge(&seg.owner, self.p.ledger_ms),
+            Op::FxQuote => w.charge(&seg.owner, self.p.fx_quote_ms),
+            _ => {}
+        }
         let v = match inst.op {
             Op::ConstInt => p(0)?,
             Op::ConstBool => match inst.items.first() {

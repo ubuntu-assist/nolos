@@ -1,0 +1,15 @@
+// N0604: the flow's worst case exceeds its `within`. A rail call costs twice its binding's
+// timeout (the request, then one lookup, ADR-0039), and the switch's is 2s: 4s, plus the ledger
+// work, is over 3s (`03` §7.2, ADR-0051).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+flow pay(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> within 3s {
+  let hold = w.reserve(amt, expires = 2m)?
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => escalate(hold, p)
+  }
+  Ok(())
+}

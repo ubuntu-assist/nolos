@@ -3,7 +3,7 @@ source: crates/nolos-driver/tests/check.rs
 ---
 (module cash_out
   (import gsma mod:rails::gsma)
-  (rail Orange_Money rails::gsma::GsmaMM_v1_2)
+  (rail Orange_Money rails::gsma::GsmaMM_v1_2 timeout 3000ms)
   (account revenue (prelude:Account cur:XAF))
   (tariff cash_out_fee
     (prelude:Amount cur:XAF int:0)
@@ -49,7 +49,7 @@ source: crates/nolos-driver/tests/check.rs
       (tail (method cash_out::revenue credit commission#4)))))
 (module merchant_pay
   (import gsma mod:rails::gsma)
-  (rail MTN_MoMo rails::gsma::GsmaMM_v1_2)
+  (rail MTN_MoMo rails::gsma::GsmaMM_v1_2 timeout 1500ms)
   (account fees (prelude:Account cur:XAF))
   (session PayMerchant
     (step ask_code prelude:MerchantCode)

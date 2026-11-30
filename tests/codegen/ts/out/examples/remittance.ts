@@ -10,6 +10,11 @@ export interface Rails {
   };
 }
 
+/** This module's rail bindings: each one's timeout in milliseconds, its own `timeout` else its adapter's (ADR-0051). */
+export const bindings: Readonly<Record<string, { readonly timeoutMs: number }>> = {
+  "remittance::MTN_MoMo": { timeoutMs: 3000 },
+};
+
 export async function remit(rt: Runtime<Rails>, s: Sender, r: Msisdn, usd: Amount, key: IdemKey): Promise<Result<void, string>> {
   return rt.run<Result<void, string>>(segments, "remittance::remit", [s, r, usd, key]);
 }

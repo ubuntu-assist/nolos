@@ -1,0 +1,41 @@
+// N0603: a `defer reconcile` arm runs in reconciliation context, where `reserve`, `hold_funds`
+// and `expect` are not allowed, directly or through a callee (ADR-0023, ADR-0051).
+import rails::mojaloop
+import rails::gsma
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+rail Momo : GsmaMM_v1_2 { idempotency = reject }
+account pool: Account<XAF>
+
+fn top_up(w: Wallet) {
+  match w.reserve(100 XAF, expires = 2m) {
+    Ok(h) => h.void("not needed")
+    Err(_) => {}
+  }
+}
+
+flow pay(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 2m)?
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => {
+        hold.post(r)
+        top_up(w)
+      }
+      Aborted(why) => {
+        hold.void(why)
+        match w.reserve(amt, expires = 2m) {
+          Ok(again) => again.void("retry later")
+          Err(_) => sms(to, "no funds")
+        }
+      }
+      Timeout => {
+        escalate(hold)
+        let c = Momo::expect(amt, expires = 2m)
+        c.void("no collection in reconciliation")
+      }
+    }
+  }
+  Ok(())
+}

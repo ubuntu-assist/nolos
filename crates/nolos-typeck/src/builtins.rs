@@ -522,6 +522,7 @@ impl<'p> Checker<'p> {
         let adapter = match &self.p.defs[rail].kind {
             DefKind::Rail {
                 adapter: Res::Adapter { name, .. },
+                ..
             } => *name,
             _ => {
                 for a in args {

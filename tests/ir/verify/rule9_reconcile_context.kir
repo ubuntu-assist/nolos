@@ -1,5 +1,5 @@
-; expect: rule 9 (reconcile)
-; A defer arm may not reserve (N0603, `03` §7.1). Effect sets are checked; this part waits for M5.
+; expect: rule 9
+; A defer arm may not reserve (N0603, `03` §7.1, ADR-0051).
 module t
 
 arm @t::a(%w: Wallet, %amt: Amount<XAF, 0>) -> () effects{ledger} durable {

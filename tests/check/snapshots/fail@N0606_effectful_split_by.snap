@@ -1,0 +1,14 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0606]: the function passed to `split_by` must be pure
+  --> fail/N0606_effectful_split_by.nolos:6:20
+  |  
+6 |     for (e, part) in pool.split_by(staff, e -> {
+  | /--------------------^
+7 | |     sms(e.msisdn, "your pay is on its way")
+8 | |     e.gross
+9 | |   }) {
+  | \----^ its function has an effect (a notification)
+  |  
+  = help: compute each part's amount from the element alone, e.g. `e -> e.salary`; do ledger work, rail calls and messages outside `split_by` (ADR-0023)

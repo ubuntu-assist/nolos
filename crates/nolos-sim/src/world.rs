@@ -254,9 +254,20 @@ pub struct World {
     pub restarts: usize,
     /// Instructions executed so far, across processes (ADR-0049's step bound).
     pub steps: u64,
+    /// The latency meter (ADR-0051 decision D6): what each invocation, by id, has been charged
+    /// at the static model's costs, in milliseconds. It never moves `now`.
+    pub charged: BTreeMap<String, i128>,
 }
 
 impl World {
+    /// Charges `ms` to `owner`'s meter, when it is an invocation: a defer arm runs after the
+    /// deadline's window and is never charged (decision D7).
+    pub fn charge(&mut self, owner: &Owner, ms: i128) {
+        if let Owner::Inv(id) = owner {
+            *self.charged.entry(id.clone()).or_default() += ms;
+        }
+    }
+
     /// The run of `owner`.
     pub fn run_mut(&mut self, owner: &Owner) -> Option<&mut RunRec> {
         match owner {

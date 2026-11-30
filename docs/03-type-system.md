@@ -329,8 +329,11 @@ Each function has an effect row:
 
 - `flow` may have any effects. `fn` effects are inferred and must be a subset of the caller's
   allowed effects. A `fn` that reaches a rail call is durable (ADR-0033).
+- Rows are inferred by `nolos-check` over each body and its callees; there is no syntax to
+  declare one (ADR-0051 decision D5). A `defer`'s arms belong to the function that schedules it.
 - Inside `defer reconcile` arms: `session(_)`, `reserve`, `hold_funds` and `expect` are
-  forbidden (N0603, ADR-0023).
+  forbidden, directly or through a callee (N0603, ADR-0023). Verifier rule 9 re-checks the
+  ledger part on the IR (ADR-0051); `session(_)` is the Sessions item's.
 - The function given to `split_by` must have no effects → **N0606** (ADR-0023).
 - A lambda has no durable frame: a rail call, status request or FX quote in one, a call from one
   to a durable function, and a durable function used as a value → **N0607** (ADR-0033).
@@ -338,15 +341,29 @@ Each function has an effect row:
 
 ### 7.2 Budgets
 
-- Each rail operation has worst-case latency `lat(op)` from its adapter.
-- Ledger ops have a configured latency (default 50 ms, `nolos.toml`).
+- Costs (ADR-0051 decisions D2, D3). Let `t(R)` be binding `R`'s timeout: its own `timeout`,
+  else its adapter's, else `HttpRail`'s default, 30 s.
+  - `lat(R::op(…))` = `2 × t(R)`: the request, then the one lookup a lost answer or 5xx gets
+    (ADR-0039). `R::expect` is a ledger instruction.
+  - `lat(p.status())` = one `t(R)` of the probe's binding; where the binding is not known
+    statically, the largest `t` of the package's bindings.
+  - Each ledger instruction (`reserve`, `expect`, `post`, `void`, `credit`, `capture`,
+    `hold_funds`, `split_by`, `convert`, `absorb_into`, `escalate`) costs `[ledger] latency`
+    (default 50 ms, `nolos.toml`); `fx::quote` costs `[fx] quote_latency` (default 1 s).
+  - `journal.emit` and `sms` cost 0: they are sent after the segment commits.
+  - A call to a durable `fn` or flow costs the callee's own worst case; `map` costs its
+    function's cost times the list's length.
+  - `defer` arms cost nothing to the function that schedules them (decision D7).
 - For a body, compute `WCET(path) = Σ lat(op)` for every CFG path from entry to exit
-  (CFG is acyclic except `for` loops over lists; a loop over a list of static max length `n`
-  multiplies its body by `n`; unknown length → N0605 unless the loop body has zero latency
-  or is inside `defer`).
+  (CFG is acyclic except `for` loops over lists; a loop over a **literal** list of length `n`
+  multiplies its body by `n`; any other list → N0605 unless the loop body has zero latency
+  or is inside `defer`, decision D4. Bounded list types are possible future spec work).
 - Since the CFG is a DAG after loop bounding, compute the longest path with a topological
   pass (linear time).
-- `flow f() within D`: `max WCET > D` → **N0604**.
+- `flow f() within D`: `max WCET > D` → **N0604**. The deadline bounds an uncrashed run from
+  invocation to its last segment commit; crash recovery is outside it (decision D7). The IR
+  carries the result as `wcet` on the flow, and the simulator checks every run against it
+  (`10`, the deadline invariant).
 - `session`: Σ step budgets along each path ≤ session budget → **N0601**; a flow called from
   `step execute within d` must have `WCET ≤ d` → N0604.
 - Screen size: each step's rendered text length is bounded using literal lengths plus

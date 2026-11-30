@@ -117,6 +117,8 @@ enum Arg {
 #[derive(Clone, Debug)]
 struct Case {
     body: Vec<Snip>,
+    /// The flow's `within`, if any: the deadline invariant then applies (ADR-0051).
+    within: Option<&'static str>,
     wallet: u32,
     usd: u32,
     net: u32,
@@ -141,10 +143,12 @@ fn every() -> impl Strategy<Value = u32> {
 }
 
 fn unknown(depth: u32) -> BoxedStrategy<OnUnknown> {
+    // An arm may not reserve, hold or expect (N0603, ADR-0051): of the snips, only `sms` is
+    // allowed after the arm settles.
     let then = if depth == 0 {
         Just(Vec::new()).boxed()
     } else {
-        vec(snip(depth - 1), 0..=1).boxed()
+        vec(Just(Snip::Sms), 0..=1).boxed()
     };
     prop_oneof![
         1 => Just(OnUnknown::Escalate),
@@ -177,8 +181,14 @@ fn snip(depth: u32) -> BoxedStrategy<Snip> {
         ),
         1 => amt().prop_map(|amt| Snip::Durable { amt }),
         2 => (amt(), money_use()).prop_map(|(amt, then)| Snip::Capture { amt, then }),
-        2 => (amt(), unknown(0), money_use())
-            .prop_map(|(amt, unknown, then)| Snip::Collect { amt, unknown, then }),
+        2 => (amt(), unknown(0), money_use()).prop_map(|(amt, unknown, then)| {
+            // A deferred collection uses its money in an arm, where `hold_funds` is N0603.
+            let then = match (&unknown, then) {
+                (OnUnknown::Defer { .. }, Use::HoldFunds(_)) => Use::Credit,
+                (_, then) => then,
+            };
+            Snip::Collect { amt, unknown, then }
+        }),
         1 => (prop_oneof![Just(250u32), Just(1_000), 1u32..2_000], money_use())
             .prop_map(|(cents, then)| Snip::Convert { cents, then }),
         1 => (prop_oneof![Just(1_500u32), Just(2_000), 1u32..4_000], any::<bool>())
@@ -233,7 +243,11 @@ fn process_faults() -> impl Strategy<Value = Vec<Fault>> {
 
 fn case() -> impl Strategy<Value = Case> {
     (
-        vec(snip(2), 1..=4),
+        (
+            vec(snip(2), 1..=4),
+            // Generous budgets: a tight one is mostly N0604, and a fan-out is N0605 under any.
+            prop_oneof![3 => Just(None), 1 => Just(Some("1m")), 1 => Just(Some("10m"))],
+        ),
         prop_oneof![1 => Just(0u32), 1 => Just(1_500), 3 => Just(100_000)],
         prop_oneof![1 => Just(0u32), 3 => Just(10_000)],
         amt(),
@@ -243,8 +257,9 @@ fn case() -> impl Strategy<Value = Case> {
         process_faults(),
     )
         .prop_map(
-            |(body, wallet, usd, net, gross, switch, momo, process)| Case {
+            |((body, within), wallet, usd, net, gross, switch, momo, process)| Case {
                 body,
+                within,
                 wallet,
                 usd,
                 net,
@@ -287,8 +302,11 @@ fn take_fee(m: Money<XAF, 0>, net: Amount<XAF, 0>, w: Wallet) {
   fees.credit(b)
 }
 
-flow gen(w: Wallet, u: Wallet, to: Msisdn, net: Amount<XAF, 0>, staff: [Payee], key: IdemKey) {
 "#;
+
+/// The generated flow's signature, before its `within` and body.
+const FLOW: &str =
+    "flow gen(w: Wallet, u: Wallet, to: Msisdn, net: Amount<XAF, 0>, staff: [Payee], key: IdemKey)";
 
 /// Source lines at an indentation.
 struct Out {
@@ -531,7 +549,10 @@ impl Case {
         for (i, s) in self.body.iter().enumerate() {
             render(&mut o, 1, s, &i.to_string());
         }
-        format!("{PRELUDE}{}\n}}\n", o.lines.join("\n"))
+        let within = self
+            .within
+            .map_or(String::new(), |d| format!(" within {d}"));
+        format!("{PRELUDE}{FLOW}{within} {{\n{}\n}}\n", o.lines.join("\n"))
     }
 
     /// The header a regression file starts with: its arguments and faults.
@@ -801,6 +822,7 @@ fn regressions_hold() {
         let num = |k: &str| field(k).parse::<u32>().unwrap();
         let case = Case {
             body: Vec::new(),
+            within: None,
             wallet: num("wallet"),
             usd: num("usd"),
             net: num("net"),

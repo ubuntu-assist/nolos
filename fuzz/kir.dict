@@ -41,3 +41,6 @@
 "ledger.void %h, %a"
 "escalate %h"
 "extern tariff "
+" timeout 1500ms"
+" within 4s wcet 3200ms"
+"ledger.reserve %w, %a, expires=1m"

@@ -155,10 +155,13 @@ pub enum DefKind {
     Flow(Signature),
     /// `fn name(params) [-> T] { … }`.
     Fn(Signature),
-    /// `rail Name : Adapter { … }`; options are not resolved.
+    /// `rail Name : Adapter { … }`. Of its options only `timeout` has an effect (ADR-0051).
     Rail {
         /// The adapter: `Res::Adapter`, or `Res::Err`.
         adapter: Res,
+        /// The binding's own `timeout`, in milliseconds, if it sets one; never more than the
+        /// adapter's (N0918).
+        timeout_ms: Option<u64>,
     },
     /// `tariff name: T -> U { rows }`.
     Tariff {

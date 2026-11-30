@@ -1,0 +1,123 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module effects_and_budgets
+  (import mojaloop mod:rails::mojaloop)
+  (rail Switch rails::mojaloop::Mojaloop_FSPIOP_v1_1 timeout 1000ms)
+  (account fees (prelude:Account cur:XAF))
+  (record Payee (field msisdn prelude:Msisdn) (field gross (prelude:Amount cur:XAF int:0)))
+  (fn send
+    (params
+      (param hold#0 (prelude:Hold cur:XAF))
+      (param spare#1 (prelude:Hold cur:XAF))
+      (param to#2 prelude:Msisdn)
+      (param key#3 prelude:IdemKey))
+    (block
+      (tail
+        (match
+          (call (path effects_and_budgets::Switch transfer) hold#0 to#2 key#3)
+          (arm
+            (variant prelude:Committed r#4)
+            (block (method hold#0 post r#4) (tail (method spare#1 void (str "not needed")))))
+          (arm
+            (variant prelude:Aborted why#5)
+            (block (method hold#0 void why#5) (tail (method spare#1 void (str "not sent")))))
+          (arm
+            (variant prelude:Unknown p#6)
+            (defer p#6
+              (= every duration:30s)
+              (= until (field hold#0 expiry))
+              (arm
+                (variant prelude:Committed r#7)
+                (block
+                  (method hold#0 post r#7)
+                  (method spare#1 void (str "not needed"))
+                  (tail (call prelude:sms to#2 (str "sent")))))
+              (arm
+                (variant prelude:Aborted why#8)
+                (block
+                  (method hold#0 void why#8)
+                  (tail
+                    (match
+                      (call
+                        (path effects_and_budgets::Switch transfer)
+                        spare#1
+                        to#2
+                        (method key#3 derive (str "retry")))
+                      (arm (variant prelude:Committed r2#9) (method spare#1 post r2#9))
+                      (arm (variant prelude:Aborted no#10) (method spare#1 void no#10))
+                      (arm (variant prelude:Unknown q#11) (escalate spare#1 q#11))))))
+              (arm (variant prelude:Timeout) (block (escalate hold#0) (tail (escalate spare#1))))))))))
+  (flow pay
+    (params
+      (param w#0 prelude:Wallet)
+      (param to#1 prelude:Msisdn)
+      (param amt#2 (prelude:Amount cur:XAF int:0))
+      (param key#3 prelude:IdemKey))
+    (ret (prelude:Result () prelude:Insufficient))
+    (block
+      (let hold#4 (? (method w#0 reserve amt#2 (= expires duration:2m))))
+      (match
+        (method w#0 reserve amt#2 (= expires duration:2m))
+        (arm
+          (variant prelude:Ok spare#5)
+          (call effects_and_budgets::send hold#4 spare#5 to#1 key#3))
+        (arm (variant prelude:Err _) (method hold#4 void (str "no spare"))))
+      (tail (call prelude:Ok ()))))
+  (flow tip
+    (params (param w#0 prelude:Wallet))
+    (ret (prelude:Result () prelude:Insufficient))
+    (block
+      (for n#1
+        (list money:"100 XAF" money:"200 XAF" money:"300 XAF")
+        (block
+          (let h#2 (? (method w#0 reserve n#1 (= expires duration:2m))))
+          (tail (method effects_and_budgets::fees credit (method h#2 capture)))))
+      (tail (call prelude:Ok ()))))
+  (flow payroll
+    (params (param w#0 prelude:Wallet) (param staff#1 (list effects_and_budgets::Payee)))
+    (ret (prelude:Result () prelude:Insufficient))
+    (block
+      (let pool#2 (? (method w#0 reserve money:"5000 XAF" (= expires duration:2h))))
+      (for
+        (tuple e#4 part#5)
+        (method pool#2 split_by staff#1 (lambda e#3 (field e#3 gross)))
+        (block (tail (method w#0 credit (method part#5 capture)))))
+      (tail (call prelude:Ok ())))))
+
+(module effects_and_budgets
+  (fn send
+    (fn(Hold<XAF, ι0>, Hold<XAF, ι1>, Msisdn, IdemKey) -> ())
+    (hold#0 Hold<XAF, ι0>)
+    (spare#1 Hold<XAF, ι1>)
+    (to#2 Msisdn)
+    (key#3 IdemKey)
+    (r#4 Receipt<ι0>)
+    (why#5 Abort<ι0>)
+    (p#6 Probe<ι0>)
+    (r#7 Receipt<ι0>)
+    (why#8 Abort<ι0>)
+    (r2#9 Receipt<ι1>)
+    (no#10 Abort<ι1>)
+    (q#11 Probe<ι1>))
+  (flow pay
+    (fn(Wallet, Msisdn, Amount<XAF, 0>, IdemKey) -> Result<(), Insufficient>)
+    (w#0 Wallet)
+    (to#1 Msisdn)
+    (amt#2 Amount<XAF, 0>)
+    (key#3 IdemKey)
+    (hold#4 Hold<XAF, ι2>)
+    (spare#5 Hold<XAF, ι3>))
+  (flow tip
+    (fn(Wallet) -> Result<(), Insufficient>)
+    (w#0 Wallet)
+    (n#1 Amount<XAF, 0>)
+    (h#2 Hold<XAF, ι4>))
+  (flow payroll
+    (fn(Wallet, [Payee]) -> Result<(), Insufficient>)
+    (w#0 Wallet)
+    (staff#1 [Payee])
+    (pool#2 Hold<XAF, ι5>)
+    (e#3 Payee)
+    (e#4 Payee)
+    (part#5 Hold<XAF, ι6>)))

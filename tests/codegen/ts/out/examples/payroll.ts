@@ -16,6 +16,11 @@ export interface Rails {
   };
 }
 
+/** This module's rail bindings: each one's timeout in milliseconds, its own `timeout` else its adapter's (ADR-0051). */
+export const bindings: Readonly<Record<string, { readonly timeoutMs: number }>> = {
+  "payroll::MTN_MoMo": { timeoutMs: 3000 },
+};
+
 export async function payroll(rt: Runtime<Rails>, company: WalletRef, staff: readonly Employee[], batch: IdemKey): Promise<Result<void, Insufficient>> {
   return rt.run<Result<void, Insufficient>>(segments, "payroll::payroll", [company, staff, batch]);
 }

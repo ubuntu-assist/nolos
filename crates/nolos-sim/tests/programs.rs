@@ -7,7 +7,8 @@
 use std::path::Path;
 
 use nolos_ir::Module;
-use nolos_sim::check::{after, equivalent, Violation};
+use nolos_sim::check::{after, deadlines, equivalent, Violation};
+use nolos_sim::faults::{Answer, FaultSet};
 use nolos_sim::rails::Fate;
 use nolos_sim::world::World;
 use nolos_sim::{Program, Sabotage, Sim, SimError, Value};
@@ -417,7 +418,9 @@ fn every_program_holds_every_invariant_with_no_fault_and_a_crash_at_every_effect
         let p = program((case.module)(), Sabotage::default());
         let clean =
             scenario(case, &p, None, None).unwrap_or_else(|e| panic!("`{}`: {e}", case.name));
-        let v = violations(&clean);
+        let mut v = violations(&clean);
+        // The deadline holds when no process fails (ADR-0051 decision D6).
+        v.extend(deadlines(&p, &clean.world));
         if !v.is_empty() {
             fail(case.name, None, &v);
         }
@@ -842,4 +845,52 @@ fn a_failed_split_stops_the_run_and_escalates_everything_it_owns() {
             );
         }
     }
+}
+
+/// merchant_pay (`within 4s`, a 1500 ms binding timeout) with `answer` on its rail: the latency
+/// meter's charge, and the deadline violations (ADR-0051 decision D6).
+fn merchant_pay_meter(answer: Option<Answer>, sabotage: Sabotage) -> (i128, Vec<Violation>) {
+    let p = program(examples(), sabotage);
+    let mut sim = Sim::new(&p).unwrap();
+    let args = merchant_setup(&mut sim.w);
+    sim.w.rails.faults.insert(
+        "merchant_pay::MTN_MoMo".into(),
+        FaultSet {
+            answer,
+            ..FaultSet::default()
+        },
+    );
+    sim.invoke("merchant_pay::pay", &args, "inv").unwrap();
+    sim.settle().unwrap();
+    let charged = sim.w.charged.get("inv").copied().unwrap_or(0);
+    (charged, deadlines(&p, &sim.w))
+}
+
+#[test]
+fn the_deadline_holds_under_a_lost_answer() {
+    let wcet = examples()
+        .functions
+        .iter()
+        .find(|f| f.name == "merchant_pay::pay")
+        .and_then(|f| f.wcet_ms)
+        .unwrap();
+    let (calm, v) = merchant_pay_meter(None, Sabotage::default());
+    assert!(v.is_empty(), "{v:?}");
+    // A lost answer waits the timeout, then the lookup's: the worst case the checker costs.
+    let (lost, v) = merchant_pay_meter(Some(Answer::Timeout), Sabotage::default());
+    assert!(v.is_empty(), "{v:?}");
+    assert_eq!(lost - calm, 1_500, "the lookup is charged one timeout");
+    assert!(lost <= i128::from(wcet) && wcet <= 4_000, "{lost} {wcet}");
+}
+
+#[test]
+fn deadline_fails_when_a_call_waits_twice() {
+    let (_, v) = merchant_pay_meter(
+        Some(Answer::Timeout),
+        Sabotage {
+            wait_twice: true,
+            ..Sabotage::default()
+        },
+    );
+    assert!(has(&v, "deadline"), "{v:?}");
 }

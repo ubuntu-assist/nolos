@@ -1,0 +1,69 @@
+// G4 (ADR-0051): what effects and budgets accept. A defer arm settles what the flow holds and
+// may send a hold reserved before it; a flow within its deadline; a literal list in a
+// deadline-bound flow; a pure `split_by`; a binding that tightens its adapter's timeout and
+// restates its idempotency (no N0919).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay, timeout = 1s }
+account fees: Account<XAF>
+
+type Payee = { msisdn: Msisdn, gross: Amount<XAF, 0> }
+
+fn send(hold: Hold<XAF>, spare: Hold<XAF>, to: Msisdn, key: IdemKey) {
+  match Switch::transfer(hold, to, key) {
+    Committed(r) => {
+      hold.post(r)
+      spare.void("not needed")
+    }
+    Aborted(why) => {
+      hold.void(why)
+      spare.void("not sent")
+    }
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => {
+        hold.post(r)
+        spare.void("not needed")
+        sms(to, "sent")
+      }
+      Aborted(why) => {
+        hold.void(why)
+        match Switch::transfer(spare, to, key.derive("retry")) {
+          Committed(r2) => spare.post(r2)
+          Aborted(no) => spare.void(no)
+          Unknown(q) => escalate(spare, q)
+        }
+      }
+      Timeout => {
+        escalate(hold)
+        escalate(spare)
+      }
+    }
+  }
+}
+
+// One rail call: 2 × 1s, and a few ledger operations at 50ms each, under 3s.
+flow pay(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> within 3s {
+  let hold = w.reserve(amt, expires = 2m)?
+  match w.reserve(amt, expires = 2m) {
+    Ok(spare) => send(hold, spare, to, key)
+    Err(_) => hold.void("no spare")
+  }
+  Ok(())
+}
+
+// A literal list is bounded: three iterations of one ledger operation.
+flow tip(w: Wallet) -> Result<(), Insufficient> within 1s {
+  for n in [100 XAF, 200 XAF, 300 XAF] {
+    let h = w.reserve(n, expires = 2m)?
+    fees.credit(h.capture())
+  }
+  Ok(())
+}
+
+// A pure `split_by`; no deadline, so the list parameter is fine.
+flow payroll(w: Wallet, staff: [Payee]) -> Result<(), Insufficient> {
+  let pool = w.reserve(5000 XAF, expires = 2h)?
+  for (e, part) in pool.split_by(staff, e -> e.gross) {
+    w.credit(part.capture())
+  }
+  Ok(())
+}

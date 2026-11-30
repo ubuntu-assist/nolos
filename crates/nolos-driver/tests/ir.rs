@@ -453,9 +453,9 @@ fn deferred_rule_10_idempotency() {
 
 /// A rule cannot leave `DEFERRED` by accident: the list is exactly what ADR-0033 deferred,
 /// minus rules a later change implements and removes here too (rule 10, ADR-0039; rule 8,
-/// ADR-0041; rule 4, ADR-0042).
+/// ADR-0041; rule 4, ADR-0042; rule 9, ADR-0051).
 #[test]
 fn the_deferred_rules_are_the_ones_recorded() {
     let rules: Vec<u32> = DEFERRED.iter().map(|(r, _)| *r).collect();
-    assert_eq!(rules, [9]);
+    assert!(rules.is_empty(), "{rules:?}");
 }

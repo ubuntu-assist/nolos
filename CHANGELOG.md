@@ -3,6 +3,31 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M5, effects and budgets (G4, ADR-0051): effect rows are inferred in `nolos-check`; a `defer
+  reconcile` arm that reserves, holds or expects, directly or through a callee, is N0603, and
+  verifier rule 9 re-checks it on the IR (no verifier rule is deferred any more); an effectful
+  `split_by` function is N0606. A `within D` flow's worst case is computed on the costs of
+  ADR-0051 (a rail call twice its binding's timeout, `status` one, ledger work
+  `[ledger] latency`, `fx::quote` the new `[fx] quote_latency`) and checked against `D` (N0604);
+  a loop over a non-literal list in such a flow is N0605. N0601 and N0602 move to the Sessions
+  item. The IR prints a flow's `wcet` and a binding's `timeout`. `nolos-sim` meters each
+  invocation at the same costs, and the new deadline invariant (charged ≤ `D` and ≤ `wcet`, no
+  process fault) runs in every simulator test and the soundness suite, with the sabotage
+  `wait_twice` showing it can fail.
+- A rail binding's `timeout` now has an effect (ADR-0051): above its adapter's it is N0918; the
+  checker, the simulator and the generated client use it. A binding's `idempotency` or `async`
+  that differs from its adapter's is the warning N0919 (still without effect, an open roadmap
+  item).
+- **Generated interface change:** a package with rails gets `rails/bindings.ts`, exporting
+  `timeouts` (each binding's timeout in ms); each generated `connect(binding, options)` passes it
+  to `HttpRail` as `timeoutMs` unless `options.timeoutMs` is set; each generated module exports
+  `bindings`, its own bindings' `timeoutMs`.
+- **Example change:** `merchant_pay`'s binding is `rail MTN_MoMo : GsmaMM_v1_2 { idempotency =
+  reject, timeout = 1500ms }` (it keeps `within 4s`; its worst case is 3200 ms, 6200 ms with the
+  adapter's 3 s). `1500ms`, because a decimal duration does not lex (N0020).
+- Programs that reserve in a defer arm no longer compile, as ADR-0023 said: the codegen program
+  `arms` and the soundness regression `every_construct` reserve their spare hold in the flow, and
+  the soundness generator's arms only `sms` after settling.
 - **M4 done (2026-11-16).** Typestate (G3) and Pending stays local (G1) for holds and
   collections, idempotency (G5) with never-resend and one lookup, atomic segments and durable
   defer arms on memory, PGlite and Postgres, Aggregator_Generic, `nolos-sim` with the full fault

@@ -1,0 +1,10 @@
+// N0605: a deadline-bound flow loops over a list parameter, of unknown length, with a body that
+// costs time; only a literal list is bounded (ADR-0051 decision D4).
+flow refund_all(w: Wallet, to: [Msisdn]) within 10s {
+  for m in to {
+    match w.reserve(100 XAF, expires = 2m) {
+      Ok(h) => h.void("checked")
+      Err(_) => sms(m, "no funds")
+    }
+  }
+}

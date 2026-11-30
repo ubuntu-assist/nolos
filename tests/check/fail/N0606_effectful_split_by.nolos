@@ -1,0 +1,13 @@
+// N0606: the function given to `split_by` must be pure: here it sends an SMS (ADR-0023).
+type Payee = { msisdn: Msisdn, gross: Amount<XAF, 0> }
+
+flow pay(w: Wallet, staff: [Payee]) -> Result<(), Insufficient> {
+  let pool = w.reserve(5000 XAF, expires = 2h)?
+  for (e, part) in pool.split_by(staff, e -> {
+    sms(e.msisdn, "your pay is on its way")
+    e.gross
+  }) {
+    w.credit(part.capture())
+  }
+  Ok(())
+}

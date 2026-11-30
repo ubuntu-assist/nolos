@@ -155,6 +155,7 @@ pub(crate) fn after(f: &Function, p: &Point) -> Function {
         params: p.params.clone(),
         ret: f.ret.clone(),
         deadline: None,
+        wcet_ms: None,
         effects: f.effects.clone(),
         durable: true,
         audit: f.audit,

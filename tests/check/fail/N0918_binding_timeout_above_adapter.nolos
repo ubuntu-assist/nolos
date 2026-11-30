@@ -1,0 +1,4 @@
+// N0918: a binding's `timeout` may only tighten its adapter's: Mojaloop_FSPIOP_v1_1 declares 2s
+// (ADR-0051).
+import rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay, timeout = 5s }

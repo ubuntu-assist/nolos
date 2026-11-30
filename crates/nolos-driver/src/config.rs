@@ -16,6 +16,8 @@ pub struct Config {
     /// `[build] locale`: the locales amounts render in, `["en"]` unless it says otherwise
     /// (ADR-0034). N0602 measures an amount over all of them.
     pub locales: Vec<String>,
+    /// The budget analysis's latencies (ADR-0051): `[ledger] latency` and `[fx] quote_latency`.
+    pub latencies: nolos_check::budgets::Latencies,
 }
 
 /// The locales the runtime renders amounts in (ADR-0034 decision 4).
@@ -99,12 +101,65 @@ impl Config {
             }
         }
         let locales = locales(file, &table)?;
+        let defaults = nolos_check::budgets::Latencies::default();
+        let latencies = nolos_check::budgets::Latencies {
+            ledger_ms: duration_setting(file, &table, "ledger", "latency")?
+                .unwrap_or(defaults.ledger_ms),
+            fx_quote_ms: duration_setting(file, &table, "fx", "quote_latency")?
+                .unwrap_or(defaults.fx_quote_ms),
+        };
         Ok(Config {
             file,
             accounts,
             locales,
+            latencies,
         })
     }
+}
+
+/// `[section] key = "50ms"`, in milliseconds; `None` when it is not set. Anything but a
+/// duration string such as `"50ms"`, `"1s"` or `"2m"` is N0909.
+fn duration_setting(
+    file: FileId,
+    table: &toml::Spanned<DeTable<'_>>,
+    section: &str,
+    key: &str,
+) -> Result<Option<u64>, Box<Diagnostic>> {
+    let Some((_, sec)) = table
+        .get_ref()
+        .iter()
+        .find(|(k, _)| k.get_ref().as_ref() == section)
+    else {
+        return Ok(None);
+    };
+    let DeValue::Table(sec) = sec.get_ref() else {
+        return Ok(None);
+    };
+    let Some((_, value)) = sec.iter().find(|(k, _)| k.get_ref().as_ref() == key) else {
+        return Ok(None);
+    };
+    let bad = || {
+        malformed(
+            file,
+            Some(value.span()),
+            format!("`{section}.{key}` in nolos.toml must be a duration such as \"50ms\""),
+            "write a whole number with `ms`, `s` or `m`, e.g. `latency = \"50ms\"` (ADR-0051)",
+        )
+    };
+    let DeValue::String(text) = value.get_ref() else {
+        return Err(bad());
+    };
+    let text: &str = text.as_ref();
+    let i = text.find(|c: char| !c.is_ascii_digit()).ok_or_else(bad)?;
+    let (num, unit) = text.split_at(i);
+    let n: u64 = num.parse().map_err(|_| bad())?;
+    let unit_ms = match unit {
+        "ms" => 1,
+        "s" => 1_000,
+        "m" => 60_000,
+        _ => return Err(bad()),
+    };
+    Ok(Some(n.saturating_mul(unit_ms)))
 }
 
 /// `[build] locale`: one locale or a list of them, each in [`LOCALES`].

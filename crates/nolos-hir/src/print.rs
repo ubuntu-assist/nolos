@@ -79,7 +79,16 @@ impl Printer<'_> {
         let (head, c) = match &def.kind {
             DefKind::Flow(sig) => ("flow", self.signature(sig)),
             DefKind::Fn(sig) => ("fn", self.signature(sig)),
-            DefKind::Rail { adapter } => ("rail", vec![self.res(*adapter, None)]),
+            DefKind::Rail {
+                adapter,
+                timeout_ms,
+            } => {
+                let mut parts = vec![self.res(*adapter, None)];
+                if let Some(t) = timeout_ms {
+                    parts.push(atom(format!("timeout {t}ms")));
+                }
+                ("rail", parts)
+            }
             DefKind::Tariff {
                 input,
                 output,

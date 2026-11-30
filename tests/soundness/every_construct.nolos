@@ -51,17 +51,18 @@ flow gen(w: Wallet, u: Wallet, to: Msisdn, net: Amount<XAF, 0>, staff: [Payee], 
       Unknown(p0) => defer reconcile(p0, every = 30s, until = h0.expiry) {
         Committed(r0) => {
           h0.post(r0)
-          match w.reserve(50 XAF, expires = 2m) {
-            Ok(h2) => {
-              let m2 = h2.capture()
-              take_fee(m2, net, w)
-            }
-            Err(_) => sms(to, "no funds")
-          }
+          sms(to, "settled")
         }
         Aborted(why0) => h0.void(why0)
         Timeout => escalate(h0)
       }
+    }
+    Err(_) => sms(to, "no funds")
+  }
+  match w.reserve(50 XAF, expires = 2m) {
+    Ok(h2) => {
+      let m2 = h2.capture()
+      take_fee(m2, net, w)
     }
     Err(_) => sms(to, "no funds")
   }

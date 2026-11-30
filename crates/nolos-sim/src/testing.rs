@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::check::{after, equivalent, Violation};
+use crate::check::{after, deadlines, equivalent, Violation};
 use crate::faults::FaultSet;
 use crate::interp::{Exit, Interp, Seg};
 use crate::run::Sim;
@@ -286,6 +286,9 @@ pub fn run_test(p: &Program, name: &str, extra: &FaultSet, label: Option<&str>) 
     };
     let ended = sim.run_test_body(name, extra, false);
     out.violations = after(&sim.w);
+    if calm_process(extra) {
+        out.violations.extend(deadlines(p, &sim.w));
+    }
     for (n, d) in &sim.found {
         out.violations.push(Violation {
             invariant: "conservation",
@@ -444,6 +447,11 @@ impl Sim<'_> {
     }
 }
 
+/// Whether `f` has no process fault, so the deadline invariant applies (ADR-0051 decision D7).
+fn calm_process(f: &FaultSet) -> bool {
+    f.crash_after.is_none() && f.host_retry.is_none()
+}
+
 /// Every violation `sim` found: after each commit, and once it is done.
 fn violations(sim: &Sim<'_>) -> Vec<Violation> {
     let mut out = after(&sim.w);
@@ -491,6 +499,9 @@ pub fn run_case(
     };
     let ended = sim.run_case_body(flow, args, faults, process, false);
     out.violations = violations(&sim);
+    if calm_process(process) {
+        out.violations.extend(deadlines(p, &sim.w));
+    }
     match ended {
         Ok(true) => {
             let calm = start(p).and_then(|(mut s, args)| {
@@ -529,6 +540,9 @@ pub fn run_flow(p: &Program, flow: &str, extra: &FaultSet, label: Option<&str>) 
     let ended = sim.run_flow_body(flow, extra, false);
     // Conservation after each commit too, as `run_test` reports it.
     out.violations = violations(&sim);
+    if calm_process(extra) {
+        out.violations.extend(deadlines(p, &sim.w));
+    }
     match ended {
         Ok(true) => {
             let calm = Sim::with_fixtures(p)
