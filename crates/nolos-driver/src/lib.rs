@@ -41,8 +41,15 @@ pub fn lower_ir(checked: &Checked, currencies: &CurrencyTable) -> Result<nolos_i
         .mir
         .as_ref()
         .ok_or_else(|| Ice("the IR needs a package with no errors".to_owned()))?;
-    let mut module =
-        nolos_ir::lower(&checked.package, mir, &checked.tcx, currencies, "package").map_err(Ice)?;
+    let mut module = nolos_ir::lower(
+        &checked.package,
+        mir,
+        &checked.tcx,
+        &checked.types.steps,
+        currencies,
+        "package",
+    )
+    .map_err(Ice)?;
     // ADR-0051: the simulator holds each deadline-bound flow to the checker's worst case.
     for f in &mut module.functions {
         if f.deadline.is_some() {
@@ -125,6 +132,7 @@ pub fn check_modules(
     let mut tcx = TyCtxt::new();
     let mut types = nolos_typeck::typeck(&resolved.package, &prelude, &mut tcx, currencies);
     diagnostics.append(&mut types.diagnostics);
+    diagnostics.extend(nolos_check::tariffs::check(&resolved.package, currencies));
     if let Some(config) = config {
         diagnostics.extend(check_accounts(
             &resolved.package,
@@ -159,6 +167,19 @@ pub fn check_modules(
             &report.unsettled,
         ));
         diagnostics.extend(nolos_check::effects::check(&resolved.package, mir));
+        let screens = config.map_or_else(nolos_check::sessions::ScreenConfig::default, |c| {
+            nolos_check::sessions::ScreenConfig {
+                locales: c.locales.clone(),
+                max: c.amount_max.clone(),
+            }
+        });
+        diagnostics.extend(nolos_check::sessions::check(
+            &resolved.package,
+            &types,
+            &tcx,
+            &screens,
+        ));
+        diagnostics.extend(nolos_check::sessions::pins(&resolved.package, mir));
         let latencies = config.map(|c| c.latencies).unwrap_or_default();
         let budgets = nolos_check::budgets::check(&resolved.package, mir, latencies);
         diagnostics.extend(budgets.diagnostics);

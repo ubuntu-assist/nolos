@@ -100,8 +100,8 @@ keywords = "en"          # or "fr"
 backend = "postgres"     # postgres | tigerbeetle | formance
 latency = "50ms"
 
-[currencies]             # planned (M5): default scale overrides (`01` §3.1)
-XAF = { scale = 0 }
+[currencies]             # `max`: the largest amount in minor units, for N0602 (ADR-0052);
+XAF = { scale = 0, max = "10000000" }   # `scale` overrides are planned (`01` §3.1)
 
 [rails]                  # planned: user adapters (ADR-0037); `collection_account` is optional
 mtn = { path = "rails/mtn_momo.rail.nolos", collection_account = "acct:mtn-collection" }

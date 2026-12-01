@@ -48,7 +48,7 @@ pub struct ModuleInput<'a> {
 pub struct Resolved {
     /// The HIR of every module.
     pub package: Package,
-    /// Errors (N0001, N0002, N0003, N0005, N0702) and notes (N0004), in the order found.
+    /// Errors (N0001, N0002, N0003, N0005, N0702), in the order found.
     pub diagnostics: Vec<Diagnostic>,
     /// Every `account` declaration of the package, for the `nolos.toml` check (N0907, N0908).
     pub accounts: Vec<DefId>,

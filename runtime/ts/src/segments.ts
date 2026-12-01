@@ -29,6 +29,7 @@ import {
 } from "./invocations.js";
 import { canonicalize, JsonValue } from "./jcs.js";
 import { journalValue } from "./journal-value.js";
+import { Pin } from "./pin.js";
 import { escalateOwned, FlowStop, FlowStopped } from "./stop.js";
 import type { StopEscalation } from "./stop.js";
 import { issueAbort, issueHoldProbe } from "./internal.js";
@@ -505,7 +506,9 @@ export class Dispatcher<Rails> {
   async invoke<T>(name: string, args: readonly unknown[], id: string): Promise<InvocationResult<T>> {
     invariant(this.d.store !== undefined, "`invoke` needs a durable store (`createRuntime({ durable })`)");
     this.fn(name);
-    const argsHash = createHash("sha256").update(canonicalize(journalValue(args))).digest("hex");
+    // A session's PIN is passed in memory only, never recorded or hashed (ADR-0052 S7).
+    const recorded = args.map((a) => (a instanceof Pin ? "<pin>" : a));
+    const argsHash = createHash("sha256").update(canonicalize(journalValue(recorded))).digest("hex");
     const live = this.inflight.get(id);
     if (live !== undefined) {
       if (live.argsHash !== argsHash) {

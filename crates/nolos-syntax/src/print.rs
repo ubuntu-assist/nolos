@@ -292,6 +292,12 @@ impl Printer<'_> {
 
     fn step(&self, s: &Step) -> Sexp {
         let mut c = vec![self.name(s.name), self.scalar(&s.within)];
+        if let Some(screen) = s.screen {
+            c.push(Sexp::List(vec![
+                Sexp::Atom("screen".into()),
+                self.expr(screen),
+            ]));
+        }
         if let Some(ret) = s.ret {
             c.push(Sexp::List(vec![Sexp::Atom("->".into()), self.ty(ret)]));
         }

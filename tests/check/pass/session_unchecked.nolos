@@ -1,6 +1,0 @@
-// Session step bodies are not resolved until M5: each one gets the N0004 note (ADR-0026).
-session ussd Pay(60s, 182 chars) {
-  step ask_code within 20s -> MerchantCode
-  step confirm within 30s -> Pin
-  step execute within 4s { undefined_name(anything) }
-}

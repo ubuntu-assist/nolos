@@ -71,6 +71,9 @@ pub struct Typeck {
     pub bodies: ArenaMap<BodyId, BodyTypes>,
     /// The type of each item that has one (flows, fns, tariffs, accounts).
     pub items: HashMap<DefId, TyId>,
+    /// The input type of each session step that waits for one, by session and step index
+    /// (ADR-0052).
+    pub steps: HashMap<(DefId, usize), TyId>,
     /// Errors and notes, in the order found.
     pub diagnostics: Vec<Diagnostic>,
 }

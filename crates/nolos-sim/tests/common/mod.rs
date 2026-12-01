@@ -112,8 +112,6 @@ pub fn program(module: Module, sabotage: Sabotage) -> Program {
     ] {
         p.accounts.insert(name.into(), (id.into(), c.into()));
     }
-    p.tariffs
-        .insert("cash_out::cash_out_fee".into(), Box::new(|_| Ok(xaf(100))));
     p.rates
         .insert(("USD".into(), "XAF".into()), Decimal::parse("600").unwrap());
     p.sabotage = sabotage;

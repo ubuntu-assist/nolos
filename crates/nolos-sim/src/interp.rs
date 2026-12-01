@@ -222,9 +222,6 @@ impl<'a> Interp<'a> {
         name: &str,
         args: &[Value],
     ) -> Result<Value, SimError> {
-        if let Some(t) = self.p.tariffs.get(name) {
-            return t(args);
-        }
         let mut f = self.frame(name, args)?;
         match self.exec(w, seg, &mut f)? {
             Exit::Return(v) => Ok(v),

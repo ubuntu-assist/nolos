@@ -1,0 +1,40 @@
+// Sessions (ADR-0052): step bodies are checked like flows, screens fit the screen size, the steps'
+// budgets fit the session's, and the PIN is verified on every path before anything moves.
+import rails::gsma
+rail Momo : GsmaMM_v1_2 { idempotency = reject, timeout = 1500ms }
+
+session ussd Pay(120s, 160 chars) {
+  step ask_code   within 20s screen "Shop code for {customer.msisdn}:" -> MerchantCode
+  step ask_amount within 20s screen "Amount for {ask_code}:" -> Amount<XAF,0>
+  step confirm    within 30s screen "Pay {ask_amount} to {ask_code}? PIN:" -> Pin
+  step execute    within 4s  screen "Done. An SMS follows." {
+    match customer.verify_pin(confirm) {
+      Ok(_) => match Merchant::find(ask_code) {
+        Some(m) => charge(customer, m, ask_amount, key)
+        None    => sms(customer.msisdn, "No shop {ask_code}")
+      }
+      Err(_) => sms(customer.msisdn, "Wrong PIN")
+    }
+  }
+}
+
+// A PIN goes to the first body after its step; a step may also have no screen and no body.
+session ussd Check(60s, 182 chars) {
+  step pin within 30s -> Pin
+  step look within 4s {
+    match customer.verify_pin(pin) {
+      Ok(_)  => sms(customer.msisdn, "PIN ok")
+      Err(_) => sms(customer.msisdn, "Wrong PIN")
+    }
+  }
+  step bye within 1s
+}
+
+flow charge(c: Customer, m: Merchant, amt: Amount<XAF,0>, key: IdemKey) within 4s {
+  let hold = Momo::expect(amt, expires = 90s)
+  match Momo::debit(hold, c.msisdn, key) {
+    Committed(r) => m.wallet.credit(hold.post(r))
+    Aborted(why) => hold.void(why)
+    Unknown(p)   => escalate(hold, p)
+  }
+}

@@ -48,6 +48,8 @@ pub const LEDGER_METHODS: &[&str] = &[
     "split_by",
     "hold_funds",
     "absorb_into",
+    // `customer.verify_pin`: an internal check, one ledger latency (ADR-0052 S4).
+    "verify_pin",
 ];
 
 /// A worst case: a number of milliseconds, or no bound because of the loop at a span.
@@ -259,6 +261,8 @@ impl Analysis<'_> {
                 each.times(n, at)
             }
             Callee::Prelude(f) if f == "convert" => Cost::Ms(l),
+            // `Merchant::find`: an internal lookup, one ledger latency (ADR-0052 S3).
+            Callee::Static(t, f) if t == "Merchant" && f == "find" => Cost::Ms(l),
             Callee::Builtin(f) if f == "fx::quote" => Cost::Ms(self.lat.fx_quote_ms),
             Callee::Escalate => Cost::Ms(l),
             Callee::Def(d) => self.def_cost(*d),
@@ -369,7 +373,22 @@ pub fn check(package: &Package, mir: &Mir, lat: Latencies) -> Report {
         .collect();
     flows.sort_by_key(|(d, _)| *d);
     for (def, within) in flows {
-        let name = package.text(package.defs[def].name.symbol).to_owned();
+        // A step body's synthetic flow is named after its step (ADR-0052 S1).
+        let name = match &package.defs[def].kind {
+            DefKind::Flow(nolos_hir::Signature {
+                origin: Some(o), ..
+            }) => match &package.defs[o.session].kind {
+                DefKind::Session { steps, .. } => format!(
+                    "step `{}` of session `{}`",
+                    steps
+                        .get(o.step)
+                        .map_or("?", |s| package.text(s.name.symbol)),
+                    package.text(package.defs[o.session].name.symbol)
+                ),
+                _ => String::new(),
+            },
+            _ => format!("flow `{}`", package.text(package.defs[def].name.symbol)),
+        };
         let text = package.text(within.text).to_owned();
         let Some(deadline) = duration_ms(&text) else {
             continue;
@@ -380,7 +399,7 @@ pub fn check(package: &Package, mir: &Mir, lat: Latencies) -> Report {
                 if w > deadline {
                     report.diagnostics.push(Diagnostic::error(
                         codes::N0604,
-                        format!("flow `{name}` worst case {w}ms exceeds deadline {text}"),
+                        format!("{name} worst case {w}ms exceeds deadline {text}"),
                         Label::new(within.span, format!("the worst case is {w}ms")),
                         "a rail call costs twice its binding's timeout (the request and its one \
                          lookup), a status request one timeout, each ledger instruction the \
@@ -393,9 +412,7 @@ pub fn check(package: &Package, mir: &Mir, lat: Latencies) -> Report {
             Cost::Unbounded(at) => {
                 report.diagnostics.push(Diagnostic::error(
                     codes::N0605,
-                    format!(
-                        "loop over a list of unknown length in deadline-bound flow `{name}` ({text})"
-                    ),
+                    format!("loop over a list of unknown length in deadline-bound {name} ({text})"),
                     Label::new(at, "each iteration costs time, and the list has no bound"),
                     "only a literal list has a known length; move the loop into a `defer`, \
                      loop in a flow without a deadline, or make the loop body cost nothing \

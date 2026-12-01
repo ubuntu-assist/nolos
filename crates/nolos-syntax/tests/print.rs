@@ -408,6 +408,7 @@ fn every_node_kind() {
         Step {
             name: b.name("ask"),
             within: b.lit(LitKind::Duration, "20s"),
+            screen: None,
             ret: Some(pin),
             body: None,
             span: b.sp(),
@@ -415,6 +416,7 @@ fn every_node_kind() {
         Step {
             name: b.name("go"),
             within: b.lit(LitKind::Duration, "4s"),
+            screen: None,
             ret: None,
             body: Some(go_body),
             span: b.sp(),

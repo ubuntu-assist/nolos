@@ -517,6 +517,19 @@ impl V<'_> {
                 self.arg(inst, 0)?;
                 self.result_is(inst, "IdemKey")
             }
+            Op::DirectoryVerifyPin => {
+                let (c, pin) = (self.arg(inst, 0)?, self.arg(inst, 1)?);
+                want(is(&c, &["Customer"]), || format!("verifies a PIN of `{c}`"))?;
+                want(is(&pin, &["Pin"]), || format!("verifies `{pin}`"))?;
+                self.result_is(inst, "Result")
+            }
+            Op::DirectoryFindMerchant => {
+                let code = self.arg(inst, 0)?;
+                want(is(&code, &["MerchantCode"]), || {
+                    format!("finds by `{code}`")
+                })?;
+                self.result_is(inst, "Option")
+            }
             Op::IdemDerive => {
                 let k = self.arg(inst, 0)?;
                 want(is(&k, &["IdemKey"]), || format!("derives from `{k}`"))?;

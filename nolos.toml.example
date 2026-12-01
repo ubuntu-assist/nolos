@@ -15,7 +15,7 @@ latency = "50ms"         # what each ledger instruction costs G4's budgets (ADR-
 quote_latency = "1s"     # what each fx::quote costs G4's budgets (ADR-0051)
 
 [currencies]
-XAF = { scale = 0 }
+XAF = { scale = 0, max = "10000000" }   # max: the largest amount in minor units, for N0602 (ADR-0052)
 
 [rails]
 mtn = { path = "rails/mtn_momo.rail.nolos" }

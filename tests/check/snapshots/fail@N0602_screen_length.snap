@@ -1,0 +1,40 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0602]: screen text at step `confirm` may be 47 chars (max 40)
+  --> fail/N0602_screen_length.nolos:7:37
+  |
+5 | session ussd Long(60s, 40 chars) {
+  |                        -------- the screen size
+6 |   step ask_amount within 20s screen "How much do you want to send today?" -> Amount<XAF,0>
+7 |   step confirm    within 20s screen "Send {ask_amount} to the shop?" -> Pin
+  |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ up to 47 chars
+  |
+  = help: a screen holds the session's `chars` in GSM-7 (half that if any text is outside GSM-7); shorten the text, give each `String` field an `@max_len(n)`, or set a currency's `max` in `nolos.toml` `[currencies]` (ADR-0052)
+
+
+error[N0602]: screen text at step `execute` may be 23 chars (max 20), which is UCS-2: the screen holds 20 of its 40 chars
+  --> fail/N0602_screen_length.nolos:8:37
+  |
+5 | session ussd Long(60s, 40 chars) {
+  |                        -------- the screen size
+  .
+8 |   step execute    within 4s  screen "Sent → {customer.msisdn}" {
+  |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ up to 23 chars
+  |
+  = help: a screen holds the session's `chars` in GSM-7 (half that if any text is outside GSM-7); shorten the text, give each `String` field an `@max_len(n)`, or set a currency's `max` in `nolos.toml` `[currencies]` (ADR-0052)
+
+
+error[N0602]: screen text at step `show` has no maximum length (max 182)
+   --> fail/N0602_screen_length.nolos:18:43
+   |
+16 | session ussd Name(60s, 182 chars) {
+   |                        --------- the screen size
+17 |   step ask_code within 20s screen "Code:" -> MerchantCode
+18 |   step show     within 4s  screen "Shop: {shop_name(ask_code)}"
+   |                                   --------^^^^^^^^^^^^^^^^^^^--
+   |                                   |       |
+   |                                   |       this value has no maximum length
+   |                                   the screen
+   |
+   = help: a screen holds the session's `chars` in GSM-7 (half that if any text is outside GSM-7); shorten the text, give each `String` field an `@max_len(n)`, or set a currency's `max` in `nolos.toml` `[currencies]` (ADR-0052)

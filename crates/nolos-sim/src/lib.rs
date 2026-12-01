@@ -102,9 +102,6 @@ pub struct SplitStop {
     pub owned: Vec<Value>,
 }
 
-/// A tariff: the function a program's tariff names (no IR until M5).
-pub type Tariff = Box<dyn Fn(&[Value]) -> Result<Value, SimError>>;
-
 /// Deliberate bugs, each breaking one invariant, so the simulator's own tests can show that
 /// every check can fail (ADR-0046 decision 8). All off by default.
 #[derive(Clone, Copy, Debug, Default)]
@@ -126,7 +123,8 @@ pub struct Sabotage {
     pub wait_twice: bool,
 }
 
-/// A program and what it runs with: house accounts, tariffs and FX rates.
+/// A program and what it runs with: house accounts and FX rates. Tariffs are functions of the
+/// IR (ADR-0052).
 pub struct Program {
     /// The verified IR.
     pub module: nolos_ir::Module,
@@ -134,8 +132,6 @@ pub struct Program {
     pub ir_hash: String,
     /// House accounts by name (`remittance::fx_dust`): their ledger id and currency.
     pub accounts: BTreeMap<String, (String, String)>,
-    /// Tariffs by name.
-    pub tariffs: BTreeMap<String, Tariff>,
     /// FX rates: `(from, to)` to units of `to` per unit of `from`.
     pub rates: BTreeMap<(String, String), Decimal>,
     /// Deliberate bugs, for the simulator's own tests.
@@ -150,14 +146,13 @@ pub struct Program {
 }
 
 impl Program {
-    /// `module`, with no accounts, tariffs or rates.
+    /// `module`, with no accounts or rates.
     pub fn new(module: nolos_ir::Module) -> Self {
         let ir_hash = format!("{:x}", sha2_hex(&nolos_ir::print(&module)));
         Program {
             module,
             ir_hash,
             accounts: BTreeMap::new(),
-            tariffs: BTreeMap::new(),
             rates: BTreeMap::new(),
             sabotage: Sabotage::default(),
             step_limit: None,

@@ -107,6 +107,23 @@ pub fn fixture_args(p: &Program, flow: &str) -> Result<Vec<Value>, SimError> {
         .collect()
 }
 
+/// The fixture arguments of `flow`, typed for a host to rebuild; a `Pin` is `{"pin": …}`, so the
+/// host can make one (ADR-0052).
+pub fn typed_args(p: &Program, flow: &str) -> Result<Vec<Json>, SimError> {
+    let f = Interp { p }.func(flow)?;
+    let args = fixture_args(p, flow)?;
+    f.params
+        .iter()
+        .zip(&args)
+        .map(|(&v, a)| match (f.value_ty(v), a) {
+            (Some(nolos_ir::Ty::Con(name, _)), Value::Str(t)) if name == "Pin" => {
+                Ok(obj(vec![("pin", s(t))]))
+            }
+            _ => typed(a),
+        })
+        .collect()
+}
+
 /// `v` in the typed form of `tests/vectors/idemkey.json`, for a host to rebuild.
 pub fn typed(v: &Value) -> Result<Json, SimError> {
     Ok(match v {

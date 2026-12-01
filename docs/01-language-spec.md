@@ -563,8 +563,9 @@ session ussd PayMerchant(180s, 182 chars) {
 - Parameters: the total session budget and the screen size, in characters (ADR-0052).
 - A session is a sequence of steps. Each `step` has a worst-case `within` budget, and the
   sum of the steps' budgets must be ≤ the session budget (**N0601**).
-- A step `s … -> T` waits for an input of type `T` and binds it as `s` for the bodies and
-  screens of the steps after it. Every session also binds `customer: Customer`, the subscriber
+- A step `s … -> T` waits for an input of type `T`, which must be one the runtime reads from the
+  subscriber's text (`MerchantCode`, `Pin`, `Msisdn`, `Int`, `String` or `Amount<C, S>`; else
+  N0312), and binds it as `s` for the bodies and screens of the steps after it. Every session also binds `customer: Customer`, the subscriber
   who dialled, and `key: IdemKey`, fresh per USSD session. A step body sees nothing else.
 - A step may have a body, checked like the body of `flow … within d` with `d` the step's
   budget: types, linearity, typestate, outcomes, idempotency, effects, and its worst case
@@ -579,7 +580,8 @@ session ussd PayMerchant(180s, 182 chars) {
   up to its currency's `max` (§3.1).
 - A `Pin` a step collects must be consumed, by `customer.verify_pin`, on every path (**N0609**).
 - When a step exceeds its budget the USSD session ends. A body that has started runs to the end,
-  or defers, exactly as a flow would, and its screen goes to the customer by SMS instead.
+  or defers, exactly as a flow would, and its screen goes to the customer by SMS instead
+  (deduplicated by an id, as the outbox's are).
   An input step that times out ends the session with nothing done.
 
 ## 10. Deadlines and effects

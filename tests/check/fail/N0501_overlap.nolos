@@ -1,0 +1,12 @@
+// N0501: two bands share an amount, so its fee would depend on the order of the bands. 5000 XAF
+// is in both of the first two (ADR-0052 S8).
+tariff fee: Amount<XAF,0> -> Amount<XAF,0> {
+  0 XAF ..= 5000 XAF     => 100 XAF
+  5000 XAF ..= 50000 XAF => 1.5% round up
+  50001 XAF ..           => 750 XAF
+}
+
+tariff open_twice: Amount<USD,2> -> Amount<USD,2> {
+  0 USD ..        => 0.50 USD
+  100.00 USD ..   => 1.00 USD
+}

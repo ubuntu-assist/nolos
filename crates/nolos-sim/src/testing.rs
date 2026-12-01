@@ -13,6 +13,10 @@ use crate::{Program, SimError};
 
 /// The fixtures' MSISDNs and opening balances (ADR-0047 decision 10).
 pub const CUSTOMER: &str = "+237670000100";
+/// The PIN the simulated directory refuses (ADR-0052).
+pub const WRONG_PIN: &str = "0000";
+/// The merchant code the simulated directory does not know (ADR-0052).
+pub const UNKNOWN_MERCHANT: &str = "0";
 const AGENT: &str = "+237670000101";
 const MERCHANT: &str = "+237670000102";
 const OPENING: i128 = 100_000;
@@ -371,6 +375,9 @@ impl Sim<'_> {
                 "Msisdn" => Value::Str(CUSTOMER.to_owned()),
                 "IdemKey" => Value::Str(format!("k-{flow}")),
                 "String" => Value::Str(format!("s{n}")),
+                // A session's inputs (ADR-0052): a PIN the directory accepts, a known code.
+                "Pin" => Value::Str("1234".to_owned()),
+                "MerchantCode" => Value::Str("M1".to_owned()),
                 "Amount" => {
                     let (Some(TyArg::Ty(Ty::Con(c, _))), Some(TyArg::Int(s))) =
                         (args.first(), args.get(1))
@@ -557,4 +564,215 @@ pub fn run_flow(p: &Program, flow: &str, extra: &FaultSet, label: Option<&str>) 
     }
     out.world = Some(Box::new(sim.w));
     out
+}
+
+/// How a simulated session ended (ADR-0052 S7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionEnd {
+    /// Every step ran.
+    Done,
+    /// An input step got no answer: nothing was done.
+    NoAnswer(String),
+    /// The body of this step outlived the USSD session: it ran on, and its screen went by SMS.
+    TimedOut(String),
+}
+
+/// A simulated session: the run's invariants, the screens shown, and how it ended.
+pub struct SessionRun {
+    /// The run, as a test's.
+    pub run: TestRun,
+    /// The screens the gateway showed, in order, the last one included.
+    pub screens: Vec<String>,
+    /// How it ended, if it did.
+    pub end: Option<SessionEnd>,
+}
+
+/// The subscriber's `text` as a step's input of type `t`, or `None` if it is not one (the
+/// runtime's `parseInput`).
+fn parse_input(t: &nolos_ir::Ty, text: &str) -> Option<Value> {
+    use nolos_ir::{Ty, TyArg};
+    let t_ = text.trim();
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    match t {
+        Ty::Con(name, args) if args.is_empty() => match name.as_str() {
+            "MerchantCode" => {
+                (t_.len() <= 12 && !t_.is_empty() && t_.bytes().all(|b| b.is_ascii_alphanumeric()))
+                    .then(|| Value::Str(t_.to_owned()))
+            }
+            "Pin" => {
+                ((4..=12).contains(&t_.len()) && digits(t_)).then(|| Value::Str(t_.to_owned()))
+            }
+            "Msisdn" | "String" => Some(Value::Str(t_.to_owned())),
+            "Int" => t_.parse::<i128>().ok().map(Value::Int),
+            _ => None,
+        },
+        Ty::Con(name, args) if name == "Amount" => {
+            let (Some(TyArg::Ty(Ty::Con(c, _))), Some(TyArg::Int(s))) = (args.first(), args.get(1))
+            else {
+                return None;
+            };
+            let scale = u8::try_from(*s).ok()?;
+            let (int, frac) = t_.split_once('.').unwrap_or((t_, ""));
+            if !digits(int)
+                || (!frac.is_empty() && !digits(frac))
+                || frac.len() > usize::from(scale)
+            {
+                return None;
+            }
+            let minor: i128 = format!("{int}{frac:0<w$}", w = usize::from(scale))
+                .parse()
+                .ok()?;
+            Amount::of(minor, c, scale).ok().map(Value::Amount)
+        }
+        _ => None,
+    }
+}
+
+/// Plays session `session` of `p` (ADR-0052 S7): `inputs` are the subscriber's answers, in
+/// order, a bad one asked again; `extra` is on every binding, as `run_flow` sets it; and the
+/// gateway ends the USSD session once a body's latency meter passes `drop_after_ms`, or its
+/// step's `within`. A body that outlives the session runs on, and its screen goes by SMS. Every
+/// invariant of ADR-0046 is checked at the end.
+pub fn run_session(
+    p: &Program,
+    session: &str,
+    inputs: &[&str],
+    extra: &FaultSet,
+    drop_after_ms: Option<i128>,
+    label: Option<&str>,
+) -> SessionRun {
+    let mut out = SessionRun {
+        run: TestRun {
+            name: session.to_owned(),
+            fault: label.map(str::to_owned),
+            result: Ok(()),
+            violations: Vec::new(),
+            world: None,
+        },
+        screens: Vec::new(),
+        end: None,
+    };
+    let mut sim = match Sim::with_fixtures(p) {
+        Ok(s) => s,
+        Err(e) => {
+            out.run.result = Err(e);
+            return out;
+        }
+    };
+    match sim.session_body(session, inputs, extra, drop_after_ms, &mut out.screens) {
+        Ok(end) => out.end = Some(end),
+        Err(e) => out.run.result = Err(e),
+    }
+    out.run.violations = violations(&sim);
+    if calm_process(extra) {
+        out.run.violations.extend(deadlines(p, &sim.w));
+    }
+    out.run.world = Some(Box::new(sim.w));
+    out
+}
+
+impl Sim<'_> {
+    fn session_body(
+        &mut self,
+        session: &str,
+        inputs: &[&str],
+        extra: &FaultSet,
+        drop_after_ms: Option<i128>,
+        screens: &mut Vec<String>,
+    ) -> Result<SessionEnd, SimError> {
+        let s = self
+            .p
+            .module
+            .sessions
+            .iter()
+            .find(|s| s.name == session)
+            .ok_or_else(|| SimError::Ir(format!("no session @{session}")))?
+            .clone();
+        for r in &self.p.module.rails {
+            self.w.rails.faults.insert(r.name.clone(), extra.clone());
+        }
+        let mut host = Host {
+            crash_after: extra.crash_after,
+            host_retry: extra.host_retry,
+            reuse_key: extra.reuse_key,
+            ..Host::default()
+        };
+        let sid = format!("ussd-{}", session.rsplit("::").next().unwrap_or(session));
+        let customer = self
+            .w
+            .fixtures
+            .get("test_customer")
+            .cloned()
+            .ok_or_else(|| SimError::Runtime("no fixture `test_customer`".into()))?;
+        let mut names: BTreeMap<String, Value> = BTreeMap::new();
+        names.insert("customer".into(), customer.clone());
+        names.insert(
+            "key".into(),
+            Value::Str(crate::idem_from(&Value::Str(sid.clone()))),
+        );
+        let args = |names: &BTreeMap<String, Value>, c: &nolos_ir::StepCall| {
+            c.args
+                .iter()
+                .map(|a| {
+                    names
+                        .get(a)
+                        .cloned()
+                        .ok_or_else(|| SimError::Ir(format!("session name `{a}` is not bound")))
+                })
+                .collect::<Result<Vec<Value>, SimError>>()
+        };
+        let mut answers = inputs.iter();
+        for st in &s.steps {
+            let screen = match &st.screen {
+                Some(c) => {
+                    let a = args(&names, c)?;
+                    let id = format!("ussd:{sid}:{}:screen", st.name);
+                    match self.hosted(&mut host, &mut |s| s.invoke(&c.fun, &a, &id))? {
+                        Value::Str(text) => Some(text),
+                        other => {
+                            return Err(SimError::Ir(format!("a screen rendered {other:?}")));
+                        }
+                    }
+                }
+                None => None,
+            };
+            if let Some(t) = &st.input {
+                screens.extend(screen.clone());
+                let value = loop {
+                    let Some(text) = answers.next() else {
+                        return Ok(SessionEnd::NoAnswer(st.name.clone()));
+                    };
+                    if let Some(v) = parse_input(t, text) {
+                        break v;
+                    }
+                    screens.extend(screen.clone());
+                };
+                names.insert(st.name.clone(), value);
+                continue;
+            }
+            if let Some(b) = &st.body {
+                let a = args(&names, b)?;
+                let id = format!("ussd:{sid}:{}", st.name);
+                self.hosted(&mut host, &mut |s| s.invoke(&b.fun, &a, &id))?;
+                let charged = self.w.charged.get(&id).copied().unwrap_or(0);
+                let limit = drop_after_ms.map_or(i128::from(st.within_ms), |d| {
+                    d.min(i128::from(st.within_ms))
+                });
+                if charged > limit {
+                    // The USSD session is over; the body ran on. Its screen goes by SMS.
+                    self.hosted(&mut host, &mut |s| s.settle())?;
+                    if let Some(text) = &screen {
+                        self.w.sent.push(format!("{id}:screen|{text}"));
+                    }
+                    return Ok(SessionEnd::TimedOut(st.name.clone()));
+                }
+            }
+            if let Some(text) = screen {
+                screens.push(text);
+                break;
+            }
+        }
+        self.hosted(&mut host, &mut |s| s.settle())?;
+        Ok(SessionEnd::Done)
+    }
 }

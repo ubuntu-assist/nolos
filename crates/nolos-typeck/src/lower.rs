@@ -92,7 +92,7 @@ impl Checker<'_> {
                         Some(t) => self.lower(t, Holds::Rigid, &[], &mut holds_out),
                         None => self.unit(),
                     };
-                    if matches!(self.p.defs[id].kind, DefKind::Flow(_)) {
+                    if matches!(self.p.defs[id].kind, DefKind::Flow(_)) && sig.origin.is_none() {
                         // N0309: the host has no linearity checker (ADR-0023 H4).
                         let mut written: Vec<(nolos_hir::TyId, TyId)> = sig
                             .params
@@ -142,6 +142,7 @@ impl Checker<'_> {
                     input,
                     output,
                     rows,
+                    ..
                 } => {
                     let (input, output) = (*input, *output);
                     let i = self.lower(input, Holds::Var, &[], &mut Vec::new());
@@ -161,6 +162,38 @@ impl Checker<'_> {
                         effects: Vec::new(),
                     });
                     self.out.items.insert(id, f);
+                }
+                DefKind::Session { steps, .. } => {
+                    for (i, step) in steps.clone().iter().enumerate() {
+                        if let Some(t) = step.ret {
+                            let ty = self.lower(t, Holds::Var, &[], &mut Vec::new());
+                            // The runtime reads a step's input from the subscriber's text
+                            // (ADR-0052 S7).
+                            let readable = matches!(
+                                self.tcx.get(ty),
+                                Ty::MerchantCode
+                                    | Ty::Pin
+                                    | Ty::Msisdn
+                                    | Ty::Int
+                                    | Ty::String
+                                    | Ty::Error
+                                    | Ty::Amount(
+                                        nolos_types::Cur::Const(_),
+                                        nolos_types::Scale::Const(_)
+                                    )
+                            );
+                            if !readable {
+                                let found = self.show(ty);
+                                self.mismatch(
+                                    self.p.types[t].span,
+                                    "an input a step can read: MerchantCode, Pin, Msisdn, Int, \
+                                     String or Amount<C, S>",
+                                    &found,
+                                );
+                            }
+                            self.out.steps.insert((id, i), ty);
+                        }
+                    }
                 }
                 _ => {}
             }

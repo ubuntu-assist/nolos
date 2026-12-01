@@ -108,6 +108,8 @@ ops! {
     LedgerConvert "ledger.convert" Ledger,
     LedgerAbsorb "ledger.absorb" Ledger,
     FxQuote "fx.quote" Ledger,
+    DirectoryVerifyPin "directory.verify_pin" Ledger,
+    DirectoryFindMerchant "directory.find_merchant" Ledger,
     Escalate "escalate" Ledger,
     Checkpoint "checkpoint" Durability,
     RailCall "rail.call" Rail,

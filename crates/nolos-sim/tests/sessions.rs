@@ -1,0 +1,207 @@
+//! Sessions on the simulator (ADR-0052 S7, `docs/10-testing.md` §1): `merchant_pay`'s
+//! `PayMerchant` played with scripted answers, with no fault and with each fault of `08` §3 on its
+//! binding, holds every invariant of ADR-0046; a wrong PIN or an unknown merchant moves nothing;
+//! and a session that ends after the rail request was sent still settles the hold, its last screen
+//! sent by SMS.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use nolos_sim::faults::FaultSet;
+use nolos_sim::testing::{run_session, SessionEnd, SessionRun};
+use nolos_sim::{Sabotage, Value};
+
+mod common;
+use common::*;
+
+const SESSION: &str = "merchant_pay::PayMerchant";
+const ANSWERS: &[&str] = &["M1", "5000", "1234"];
+
+fn ms(n: i128) -> Value {
+    Value::Int(n * 1_000)
+}
+
+fn play(
+    inputs: &[&str],
+    fault: Option<(&str, Vec<Value>)>,
+    drop_after_ms: Option<i128>,
+) -> SessionRun {
+    let p = program(examples(), Sabotage::default());
+    let mut set = FaultSet::default();
+    let label = fault.as_ref().map(|(f, _)| f.to_string());
+    if let Some((f, args)) = &fault {
+        set.add(f, args).unwrap();
+    }
+    run_session(&p, SESSION, inputs, &set, drop_after_ms, label.as_deref())
+}
+
+fn sent(r: &SessionRun) -> Vec<String> {
+    r.run
+        .world
+        .as_deref()
+        .map(|w| w.sent.clone())
+        .unwrap_or_default()
+}
+
+fn posts(r: &SessionRun) -> usize {
+    r.run.world.as_deref().map_or(0, |w| w.rails.posts.len())
+}
+
+#[test]
+fn the_session_shows_its_screens_and_pays() {
+    let r = play(ANSWERS, None, None);
+    assert!(r.run.passed(), "{:?} {:?}", r.run.result, r.run.violations);
+    assert_eq!(r.end, Some(SessionEnd::Done));
+    assert_eq!(
+        r.screens,
+        [
+            "Merchant code:",
+            "Amount to pay merchant M1:",
+            "Pay 5,000 XAF + 1% fee to M1? PIN:",
+            "Request received. You will get an SMS.",
+        ]
+    );
+    assert_eq!(posts(&r), 1, "one debit");
+    assert!(
+        sent(&r)
+            .iter()
+            .any(|s| s.ends_with("|Paid 5,000 XAF to Test Merchant")),
+        "{:?}",
+        sent(&r)
+    );
+}
+
+#[test]
+fn a_bad_answer_is_asked_again() {
+    let r = play(&["M1", "five", "5000", "1234"], None, None);
+    assert!(r.run.passed(), "{:?} {:?}", r.run.result, r.run.violations);
+    let asked = r
+        .screens
+        .iter()
+        .filter(|s| *s == "Amount to pay merchant M1:")
+        .count();
+    assert_eq!(asked, 2, "{:?}", r.screens);
+}
+
+#[test]
+fn no_answer_ends_the_session_with_nothing_done() {
+    let r = play(&["M1"], None, None);
+    assert!(r.run.passed(), "{:?} {:?}", r.run.result, r.run.violations);
+    assert_eq!(r.end, Some(SessionEnd::NoAnswer("ask_amount".into())));
+    assert_eq!(posts(&r), 0);
+}
+
+#[test]
+fn a_wrong_pin_or_an_unknown_merchant_moves_nothing() {
+    for (inputs, text) in [
+        (["M1", "5000", "0000"], "|Wrong PIN, nothing was paid"),
+        (["0", "5000", "1234"], "|Unknown merchant 0"),
+    ] {
+        let r = play(&inputs, None, None);
+        assert!(r.run.passed(), "{:?} {:?}", r.run.result, r.run.violations);
+        assert_eq!(posts(&r), 0, "{inputs:?}");
+        assert!(sent(&r).iter().any(|s| s.ends_with(text)), "{:?}", sent(&r));
+    }
+}
+
+/// The step body outlives the USSD session once the debit was sent (the gateway drops the session
+/// after 100 ms of the body), and the MNO commits late. The body runs on, its defer settles the
+/// collection, and the last screen goes by SMS, once.
+#[test]
+fn a_session_that_ends_after_the_request_still_settles_the_hold() {
+    for fault in [
+        None,
+        Some(("late_success", vec![ms(30)])),
+        Some(("timeout", vec![])),
+    ] {
+        let r = play(ANSWERS, fault.clone(), Some(100));
+        assert!(
+            r.run.passed(),
+            "{fault:?}: {:?} {:?}",
+            r.run.result,
+            r.run.violations
+        );
+        assert_eq!(
+            r.end,
+            Some(SessionEnd::TimedOut("execute".into())),
+            "{fault:?}"
+        );
+        assert_eq!(posts(&r), 1, "{fault:?}: the request was sent");
+        let all = sent(&r);
+        let screens = all
+            .iter()
+            .filter(|s| s.ends_with("|Request received. You will get an SMS."))
+            .count();
+        assert_eq!(screens, 1, "{fault:?}: {all:?}");
+        assert!(
+            !r.screens
+                .contains(&"Request received. You will get an SMS.".to_owned()),
+            "{fault:?}: the last screen was not shown"
+        );
+        let w = r.run.world.as_deref().expect("a world");
+        let open = w
+            .ledger
+            .holds
+            .values()
+            .filter(|h| {
+                matches!(
+                    h.state,
+                    nolos_sim::ledger::HoldState::Reserved | nolos_sim::ledger::HoldState::Pending
+                )
+            })
+            .count();
+        assert_eq!(open, 0, "{fault:?}: the hold settled");
+    }
+}
+
+#[test]
+fn the_session_holds_every_invariant_under_every_fault() {
+    let xaf = |n: i128| Value::Amount(nolos_sim::Amount::of(n, "XAF", 0).unwrap());
+    let mut faults: Vec<(&str, Vec<Value>)> = vec![
+        ("ok", vec![]),
+        ("fail", vec![Value::Str("declined".into())]),
+        ("timeout", vec![]),
+        ("late_success", vec![ms(30)]),
+        ("late_failure", vec![ms(30)]),
+        ("duplicate_callback", vec![]),
+        ("lost_callback", vec![]),
+        ("stuck_pending", vec![]),
+        ("http_5xx_but_done", vec![]),
+        ("excess_deposit", vec![xaf(50)]),
+        ("reuse_key", vec![]),
+        ("host_retry", vec![Value::Int(2)]),
+        ("not_found", vec![ms(45)]),
+        ("duplicate_rejected", vec![]),
+        ("deposit_mismatch", vec![xaf(10)]),
+        ("late_success_after_abort", vec![ms(60)]),
+        ("commit_amount", vec![xaf(1)]),
+    ];
+    for n in 1..=6 {
+        faults.push(("crash_after", vec![Value::Int(n)]));
+    }
+    for name in nolos_sim::faults::ALL {
+        assert!(faults.iter().any(|(f, _)| f == name), "`{name}` is not run");
+    }
+    let mut failed = Vec::new();
+    for (fault, args) in faults {
+        let r = play(ANSWERS, Some((fault, args.clone())), None);
+        // `late_success_after_abort` is the rail breaking A1, which the run must report.
+        let others: Vec<_> = r
+            .run
+            .violations
+            .iter()
+            .filter(|v| v.invariant != "rail honesty (A1)")
+            .collect();
+        if r.run.result.is_err() || !others.is_empty() || r.end.is_none() {
+            failed.push(format!(
+                "{fault}{args:?}: {:?} {:?}",
+                r.run.result, r.run.violations
+            ));
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} failed:\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+}

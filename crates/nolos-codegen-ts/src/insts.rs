@@ -602,15 +602,10 @@ impl FnGen<'_> {
                 for a in args.clone() {
                     parts.push(self.ex(&a)?);
                 }
-                let tariff = self.m.externs.iter().any(|e| e.name == name && e.tariff);
-                let e = if tariff {
-                    format!("rt.tariffs[{}]!({})", json(&name), parts.join(", "))
-                } else {
-                    let callee = self.callee(&name)?;
-                    let mut all = vec!["rt".to_owned()];
-                    all.extend(parts);
-                    format!("await {callee}({})", all.join(", "))
-                };
+                let callee = self.callee(&name)?;
+                let mut all = vec!["rt".to_owned()];
+                all.extend(parts);
+                let e = format!("await {callee}({})", all.join(", "));
                 // A callee a failed split can stop: what this caller owns goes with the stop
                 // (ADR-0048).
                 match inst.get("owned") {
@@ -793,6 +788,18 @@ impl FnGen<'_> {
                 };
                 let e =
                     format!("await rt.fx.quote({from}, {to}, {{ validMs: {valid}, max: {max} }})");
+                self.set(inst, &e);
+            }
+            Op::DirectoryVerifyPin => {
+                let e = format!(
+                    "await rt.directory.verifyPin({}, {})",
+                    p(self, 0)?,
+                    p(self, 1)?
+                );
+                self.set(inst, &e);
+            }
+            Op::DirectoryFindMerchant => {
+                let e = format!("await rt.directory.findMerchant({})", p(self, 0)?);
                 self.set(inst, &e);
             }
             Op::Escalate => {

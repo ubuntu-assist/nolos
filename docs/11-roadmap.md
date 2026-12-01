@@ -158,19 +158,18 @@ sensible diagnostics and a full module.
 ## M5 — Sessions, budgets, tariffs, incrementality, LSP (≈6 weeks)
 
 - [ ] Default scale overrides in `nolos.toml` `[currencies]` (`01` §3.1: planned)
-- [ ] Effects + budgets (G4): N0603–N0606 (ADR-0051): inferred effect rows, verifier rule 9's
+- [x] Effects + budgets (G4): N0603–N0606 (ADR-0051): inferred effect rows, verifier rule 9's
       reconciliation part, worst cases on the costs of decisions D2–D3, a binding's `timeout`
-      end to end (N0918), and the simulator's latency meter and deadline invariant.
-      *Status:* effects, N0603–N0606 and binding timeouts done (ee6fc9a, ADR-0051); remaining
-      N0601–N0602 with session bodies — tick together with the Sessions item, which also
-      removes N0004
-- [ ] Session declarations, screen-length checks; resolve and check step bodies, remove N0004
-      (ADR-0026: a test fails once any M5 box is ticked while N0004 remains); session budgets
-      N0601 and screen length N0602 (moved from G4, ADR-0051 decision D1)
+      end to end (N0918), and the simulator's latency meter and deadline invariant; with the
+      Sessions item, N0601 and N0602 (ADR-0052)
+- [x] Session declarations, screen-length checks; resolve and check step bodies, N0004 retired
+      (ADR-0052); session budgets N0601, screen length N0602 and the collected PIN N0609; step
+      bodies as synthetic flows, the IR `session` item (rule 14), `rt.session` over a
+      `UssdGateway`, and sessions on the simulator; corpus 7 and 8
 - [ ] Rail binding `idempotency` and `async`: give them an effect (client, simulator, checker)
       or remove them from the grammar; until then a value that differs from the adapter's is
       warning N0919 (ADR-0051)
-- [ ] Tariffs: N0501, N0502
+- [x] Tariffs: N0501, N0502; a tariff is a pure IR function (ADR-0052)
 - [ ] Migrate driver to `salsa`
 - [ ] `nolos-lsp`: diagnostics, hover (types + hold state), go-to-definition
 - [ ] `nolos fmt`

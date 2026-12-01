@@ -34,12 +34,16 @@ sig Account<C> {
 
 sig Customer {
   @copy msisdn: Msisdn
+  // Checks the customer's PIN against the host's `Directory`, consuming it (ADR-0052 S4).
+  @borrow fn verify_pin(pin: Pin) -> Result<(), Reason>
 }
 
 sig Merchant {
   @copy msisdn: Msisdn
   @copy wallet: Wallet
   @copy name: String
+  // Finds a merchant by the code a customer typed (ADR-0052 S3).
+  @static fn find(code: MerchantCode) -> Option<Merchant>
 }
 
 sig Agent {

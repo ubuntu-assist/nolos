@@ -1,0 +1,48 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module tariffs
+  (tariff cash_out_fee
+    (prelude:Amount cur:XAF int:0)
+    (prelude:Amount cur:XAF int:0)
+    (row money:"50001 XAF" money:"750 XAF")
+    (row money:"0 XAF" money:"5000 XAF" money:"100 XAF")
+    (row money:"5001 XAF" money:"50000 XAF" pct:1.5% round:up))
+  (tariff card_fee
+    (prelude:Amount cur:USD int:2)
+    (prelude:Amount cur:USD int:2)
+    (row money:"0 USD" money:"9.99 USD" money:"0.25 USD")
+    (row money:"10.00 USD" pct:2.5% round:half_even))
+  (fn fees
+    (params (param a#0 (prelude:Amount cur:XAF int:0)) (param b#1 (prelude:Amount cur:USD int:2)))
+    (ret (tuple (prelude:Amount cur:XAF int:0) (prelude:Amount cur:USD int:2)))
+    (block (tail (tuple (call tariffs::cash_out_fee a#0) (call tariffs::card_fee b#1)))))
+  (fn cash_out_fee$fee
+    (params (param amount#0 (prelude:Amount cur:XAF int:0)))
+    (ret (prelude:Amount cur:XAF int:0))
+    (block
+      (tail
+        (if
+          (<= amount#0 money:"5000 XAF")
+          (block (tail money:"100 XAF"))
+          (if
+            (<= amount#0 money:"50000 XAF")
+            (block (tail (method amount#0 percent pct:1.5% (= round round:up))))
+            money:"750 XAF")))))
+  (fn card_fee$fee
+    (params (param amount#0 (prelude:Amount cur:USD int:2)))
+    (ret (prelude:Amount cur:USD int:2))
+    (block
+      (tail
+        (if
+          (<= amount#0 money:"9.99 USD")
+          (block (tail money:"0.25 USD"))
+          (method amount#0 percent pct:2.5% (= round round:half_even)))))))
+
+(module tariffs
+  (fn fees
+    (fn(Amount<XAF, 0>, Amount<USD, 2>) -> (Amount<XAF, 0>, Amount<USD, 2>))
+    (a#0 Amount<XAF, 0>)
+    (b#1 Amount<USD, 2>))
+  (fn cash_out_fee$fee (fn(Amount<XAF, 0>) -> Amount<XAF, 0>) (amount#0 Amount<XAF, 0>))
+  (fn card_fee$fee (fn(Amount<USD, 2>) -> Amount<USD, 2>) (amount#0 Amount<USD, 2>)))

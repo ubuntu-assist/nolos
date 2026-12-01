@@ -290,12 +290,24 @@ impl Parser<'_> {
         })
     }
 
-    /// `step = "step" IDENT "within" DURATION [ "->" type ] [ block ]`.
+    /// `step = "step" IDENT "within" DURATION [ "screen" STRING ] [ "->" type ] [ block ]`.
     fn step(&mut self) -> Option<Step> {
         let start = self.bump().span.start;
         let name = self.ident("a step name")?;
         self.expect_kw(Kw::Within)?;
         let within = self.scalar(TokenKind::Duration, "a duration such as `20s`")?;
+        let screen = if self.at_kw(Kw::Screen) {
+            self.bump();
+            if self.kind() != TokenKind::StringStart {
+                self.error_expected("the screen's text, a string");
+                return None;
+            }
+            let at = self.current().span.start;
+            let lit = self.string_lit();
+            Some(self.alloc_expr(ExprKind::Lit(lit), at))
+        } else {
+            None
+        };
         let ret = match self.eat_p(P::Arrow) {
             Some(_) => Some(self.ty_ok()?),
             None => None,
@@ -308,6 +320,7 @@ impl Parser<'_> {
         Some(Step {
             name,
             within,
+            screen,
             ret,
             body,
             span: self.span_from(start),

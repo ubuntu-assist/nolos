@@ -1,0 +1,33 @@
+// Corpus 7 — a USSD flow exceeding 180 s with four prompts and a slow MNO.
+// Incident: a merchant-payment menu asked for four inputs, each with a generous timeout, then
+// called an MNO whose debit API took its whole 3 s timeout, then a lookup of 3 s more.
+// The gateway closed the session at 180 s, the customer saw "connection error" and paid again,
+// while the first payment went through.
+// Expected: N0601 (the steps' budgets add up to 190 s, over the session's 180 s).
+import rails::gsma
+rail Slow_MNO : GsmaMM_v1_2 { idempotency = reject }
+
+session ussd PayMerchant(180s, 182 chars) {
+  step ask_code   within 40s screen "Merchant code:" -> MerchantCode
+  step ask_amount within 40s screen "Amount:" -> Amount<XAF,0>
+  step ask_ref    within 40s screen "Reference:" -> MerchantCode
+  step confirm    within 40s screen "Pay {ask_amount} to {ask_code}? PIN:" -> Pin
+  step execute    within 30s screen "Request received. You will get an SMS." {
+    match customer.verify_pin(confirm) {
+      Ok(_) => match Merchant::find(ask_code) {
+        Some(m) => pay(customer, m, ask_amount, key)
+        None    => sms(customer.msisdn, "Unknown merchant {ask_code}")
+      }
+      Err(_) => sms(customer.msisdn, "Wrong PIN, nothing was paid")
+    }
+  }
+}
+
+flow pay(c: Customer, m: Merchant, amt: Amount<XAF,0>, key: IdemKey) within 30s {
+  let hold = Slow_MNO::expect(amt, expires = 120s)
+  match Slow_MNO::debit(hold, c.msisdn, key) {
+    Committed(r) => m.wallet.credit(hold.post(r))
+    Aborted(why) => hold.void(why)
+    Unknown(p)   => escalate(hold, p)
+  }
+}

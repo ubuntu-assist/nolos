@@ -25,9 +25,14 @@ import {
   Journal,
   ManualClock,
   msisdn,
-  Percent,
+  none,
+  ok,
+  err,
+  Pin,
+  some,
 } from "../src/index.js";
-import type { AccountRef, Fetch, JsonValue, Rounding, Runtime, SegmentTable } from "../src/index.js";
+import type { AccountRef, Fetch, JsonValue, Merchant, Runtime, SegmentTable } from "../src/index.js";
+import { revealPin } from "../src/pin.js";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const BIN = process.env["NOLOS_BIN"];
@@ -91,6 +96,16 @@ class Server {
 }
 
 /** The runtime value generated code holds for a typed fixture. */
+/** `Msisdn` and `IdemKey` are branded strings. */
+function withBrands(v: unknown): unknown {
+  if (typeof v === "string") return v.startsWith("+") ? msisdn(v) : v.startsWith("k-") ? idemKey(v) : v;
+  if (Array.isArray(v)) return v.map(withBrands);
+  if (v !== null && typeof v === "object" && !(v instanceof Amount) && !(v instanceof Pin) && !("kind" in v)) {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withBrands(x)]));
+  }
+  return v;
+}
+
 function native(t: Typed): unknown {
   const [[kind, v]] = Object.entries(t) as [[string, any]];
   switch (kind) {
@@ -98,6 +113,8 @@ function native(t: Typed): unknown {
       return BigInt(v as string);
     case "str":
       return v as string;
+    case "pin":
+      return new Pin(v as string);
     case "bool":
       return v as boolean;
     case "unit":
@@ -126,18 +143,6 @@ function walletsIn(t: unknown, out: Set<string>): void {
 }
 
 /** A tariff's rows as a function, as `nolos test` evaluates them. */
-function tariff(t: { currency: string; scale: number; rows: [string, string | null, any][] }): (a: Amount) => Amount {
-  return (a) => {
-    for (const [lo, hi, fee] of t.rows) {
-      if (a.minor >= BigInt(lo) && (hi === null || a.minor <= BigInt(hi))) {
-        if (fee.fee !== undefined) return Amount.of(BigInt(fee.fee as string), t.currency, Number(t.scale));
-        return a.percent(Percent.parse(fee.percent as string), fee.round as Rounding);
-      }
-    }
-    throw new Error(`no tariff row for ${a.toString()}`);
-  };
-}
-
 /** Renames every id (`h3`, `c4`, `e7`, `d1`, inside `defer:d1:…`) by first appearance. */
 function renamed(trace: unknown): unknown {
   const seen = new Map<string, string>();
@@ -219,8 +224,6 @@ async function scenario(server: Server, program: Program, flow: string, fault: F
   for (const [name, [id, c]] of Object.entries(sc.accounts as Record<string, [string, string]>)) {
     accounts[name] = ledger.openAccount(id, c);
   }
-  const tariffs: Record<string, (a: Amount) => Amount> = {};
-  for (const [name, t] of Object.entries(sc.tariffs as Record<string, any>)) tariffs[name] = tariff(t);
   const record = async (deps: any[]) => {
     for (const d of deps) {
       await ledger.recordDeposit(d.binding, d.railRef, Amount.of(BigInt(d.minor), d.currency, Number(d.scale)), d.key);
@@ -267,19 +270,21 @@ async function scenario(server: Server, program: Program, flow: string, fault: F
     notify: { sms: async (_to, text, id) => void sent.push(`${id ?? "?"}|${text}`) },
     fx: { quote: async () => ({ tag: "Err", error: "no_rate" }) },
     accounts,
-    tariffs,
+    // The simulated directory (`08` §3, ADR-0052): any PIN but 0000, any merchant code but 0.
+    directory: {
+      findMerchant: async (code) => (code === "0" || sc.merchant === null ? none : some(withBrands(native(sc.merchant)) as Merchant)),
+      verifyPin: async (_c, pin) => (revealPin(pin) === "0000" ? err("wrong_pin") : ok(undefined)),
+    },
     segments,
     durable,
     leaseMs: INVOCATION_LEASE,
     pollMs: 1,
     owner: "p",
   }) as Runtime<never>;
-  // `Msisdn` and `IdemKey` are branded strings.
-  const args = (sc.args as Typed[])
-    .map(native)
-    .map((v) => (typeof v === "string" && v.startsWith("+") ? msisdn(v) : typeof v === "string" && v.startsWith("k-") ? idemKey(v) : v));
-  await rt.invoke(flow, args, { invocationId: "test-1" });
-  if (fault?.name === "reuse_key") await rt.invoke(flow, args, { invocationId: "test-1-reused" });
+  // Fresh each time: a `Pin` is read once.
+  const args = () => (sc.args as Typed[]).map(native).map(withBrands);
+  await rt.invoke(flow, args(), { invocationId: "test-1" });
+  if (fault?.name === "reuse_key") await rt.invoke(flow, args(), { invocationId: "test-1-reused" });
   // As the simulator's `settle`: the scheduler until no row is open and the rails are idle.
   const rows = (store as unknown as { rows: Map<string, any> }).rows;
   for (let i = 0; i < 10_000; i += 1) {

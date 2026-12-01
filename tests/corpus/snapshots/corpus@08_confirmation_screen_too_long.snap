@@ -1,0 +1,13 @@
+---
+source: crates/nolos-driver/tests/corpus.rs
+---
+error[N0602]: screen text at step `confirm` may be 191 chars (max 182)
+   --> tests/corpus/08_confirmation_screen_too_long.nolos:10:37
+   |
+ 6 | session ussd SendMoney(180s, 182 chars) {
+   |                              --------- the screen size
+   .
+10 |   step confirm    within 40s screen "You are sending {ask_amount} to {ask_to}. The fee is {ask_fee}, taken from your wallet with the amount. Enter your PIN to confirm, or 0 to cancel:" -> Pin
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ up to 191 chars
+   |
+   = help: a screen holds the session's `chars` in GSM-7 (half that if any text is outside GSM-7); shorten the text, give each `String` field an `@max_len(n)`, or set a currency's `max` in `nolos.toml` `[currencies]` (ADR-0052)

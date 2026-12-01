@@ -6,8 +6,8 @@ use la_arena::Arena;
 use nolos_diagnostics::{codes, Label};
 use nolos_hir::{
     Arg, Arm, Availability, Block, BlockId, Body, DefId, DefKind, Expr, ExprId, ExprKind, Local,
-    LocalId, ModRef, ModuleId, Name, Pat, PatId, PatKind, PreludeType, PreludeValue, Res,
-    ScalarLit, Signature, Stmt, StmtId, StmtKind, StrPart,
+    LocalId, ModRef, ModuleId, Name, Origin, Pat, PatId, PatKind, PreludeType, PreludeValue, Res,
+    ScalarLit, Signature, Stmt, StmtId, StmtKind, StrPart, TariffValue, TyId,
 };
 use nolos_span::Span;
 use nolos_syntax::ast::{self, Lit};
@@ -15,6 +15,23 @@ use nolos_syntax::Symbol;
 
 use crate::items::Generics;
 use crate::{suggest, Resolver};
+
+/// The signature of a synthetic flow or fn: its parameters (the session's names), its result,
+/// its budget and where it comes from.
+pub(crate) struct SyntheticSig {
+    pub(crate) params: Vec<(Name, TyId)>,
+    pub(crate) ret: Option<TyId>,
+    pub(crate) within: Option<ScalarLit>,
+    pub(crate) origin: Origin,
+}
+
+/// What a synthetic body is made of.
+pub(crate) enum SyntheticRoot {
+    /// A step's block.
+    Block(ast::BlockId),
+    /// A screen's string expression, and the span to give its block.
+    Expr(ast::ExprId, Span),
+}
 
 /// The state of one body being lowered.
 struct Cx {
@@ -109,6 +126,217 @@ impl Resolver<'_> {
             ret,
             within,
             body,
+            origin: None,
+        }
+    }
+
+    /// The signature and body of tariff `owner`'s function (ADR-0052 S8): `fn (amount: input)
+    /// -> output`, whose body is `if amount <= hi₁ { fee₁ } else if … else { feeₙ }` over `bands`,
+    /// sorted by their lower bound. The bands are contiguous (N0501, N0502), so the upper bounds
+    /// alone choose the band.
+    pub(crate) fn tariff_fn(
+        &mut self,
+        m: ModuleId,
+        owner: DefId,
+        input: TyId,
+        output: TyId,
+        bands: &[(Option<ScalarLit>, TariffValue)],
+        span: Span,
+    ) -> Signature {
+        let mut cx = Cx {
+            m,
+            in_test: false,
+            reconcile_arms: 0,
+            scopes: vec![Vec::new()],
+            locals: Arena::new(),
+            exprs: Arena::new(),
+            stmts: Arena::new(),
+            pats: Arena::new(),
+            blocks: Arena::new(),
+        };
+        let name = Name {
+            symbol: self.package.symbols.intern("amount"),
+            span,
+        };
+        let amount = cx.bind(name);
+        let percent = self.package.symbols.intern("percent");
+        let round = self.package.symbols.intern("round");
+        let fee = |cx: &mut Cx, v: &TariffValue| -> ExprId {
+            match v {
+                TariffValue::Money(lit) => cx.exprs.alloc(Expr {
+                    kind: ExprKind::Lit(*lit),
+                    span: lit.span,
+                }),
+                TariffValue::Percent(pct, r) => {
+                    let receiver = cx.exprs.alloc(Expr {
+                        kind: ExprKind::Path {
+                            res: Res::Local(amount),
+                            tail: Vec::new(),
+                        },
+                        span: pct.span,
+                    });
+                    let value = cx.exprs.alloc(Expr {
+                        kind: ExprKind::Lit(*pct),
+                        span: pct.span,
+                    });
+                    let mode = cx.exprs.alloc(Expr {
+                        kind: ExprKind::Path {
+                            res: r.map_or(Res::Err, Res::Rounding),
+                            tail: Vec::new(),
+                        },
+                        span: pct.span,
+                    });
+                    cx.exprs.alloc(Expr {
+                        kind: ExprKind::Method {
+                            receiver,
+                            method: Name {
+                                symbol: percent,
+                                span: pct.span,
+                            },
+                            args: vec![
+                                Arg { name: None, value },
+                                Arg {
+                                    name: Some(Name {
+                                        symbol: round,
+                                        span: pct.span,
+                                    }),
+                                    value: mode,
+                                },
+                            ],
+                        },
+                        span: pct.span,
+                    })
+                }
+            }
+        };
+        // Built from the last band up: each band's test wraps the chain after it.
+        let mut chain: Option<ExprId> = None;
+        for (hi, value) in bands.iter().rev() {
+            let value = fee(&mut cx, value);
+            chain = Some(match (hi, chain) {
+                (Some(hi), Some(rest)) => {
+                    let lhs = cx.exprs.alloc(Expr {
+                        kind: ExprKind::Path {
+                            res: Res::Local(amount),
+                            tail: Vec::new(),
+                        },
+                        span: hi.span,
+                    });
+                    let rhs = cx.exprs.alloc(Expr {
+                        kind: ExprKind::Lit(*hi),
+                        span: hi.span,
+                    });
+                    let cond = cx.exprs.alloc(Expr {
+                        kind: ExprKind::Binary {
+                            op: ast::BinOp::Le,
+                            lhs,
+                            rhs,
+                        },
+                        span: hi.span,
+                    });
+                    let then = cx.blocks.alloc(Block {
+                        stmts: Vec::new(),
+                        tail: Some(value),
+                        span: hi.span,
+                    });
+                    cx.exprs.alloc(Expr {
+                        kind: ExprKind::If {
+                            cond,
+                            then,
+                            otherwise: Some(rest),
+                        },
+                        span,
+                    })
+                }
+                // The last band, or one with no upper bound, ends the chain.
+                _ => value,
+            });
+        }
+        let tail = chain.unwrap_or_else(|| {
+            cx.exprs.alloc(Expr {
+                kind: ExprKind::Error,
+                span,
+            })
+        });
+        let root = cx.blocks.alloc(Block {
+            stmts: Vec::new(),
+            tail: Some(tail),
+            span,
+        });
+        let body = self.package.bodies.alloc(Body {
+            owner,
+            params: vec![amount],
+            root,
+            locals: cx.locals,
+            exprs: cx.exprs,
+            stmts: cx.stmts,
+            pats: cx.pats,
+            blocks: cx.blocks,
+        });
+        Signature {
+            params: vec![input],
+            ret: Some(output),
+            within: None,
+            body,
+            origin: None,
+        }
+    }
+
+    /// The signature and body of a synthetic flow or fn made from a session step (ADR-0052
+    /// S7): its parameters are the session's names in scope, and its body is the step's block
+    /// or, for a screen, the screen's string as the tail of an empty block.
+    pub(crate) fn synthetic(
+        &mut self,
+        m: ModuleId,
+        owner: DefId,
+        root: SyntheticRoot,
+        sig: SyntheticSig,
+    ) -> Signature {
+        let mut cx = Cx {
+            m,
+            in_test: false,
+            reconcile_arms: 0,
+            scopes: vec![Vec::new()],
+            locals: Arena::new(),
+            exprs: Arena::new(),
+            stmts: Arena::new(),
+            pats: Arena::new(),
+            blocks: Arena::new(),
+        };
+        let SyntheticSig {
+            params,
+            ret,
+            within,
+            origin,
+        } = sig;
+        let locals = params.iter().map(|&(name, _)| cx.bind(name)).collect();
+        let root = match root {
+            SyntheticRoot::Block(b) => self.block(&mut cx, b),
+            SyntheticRoot::Expr(e, span) => {
+                let tail = Some(self.expr(&mut cx, e));
+                cx.blocks.alloc(Block {
+                    stmts: Vec::new(),
+                    tail,
+                    span,
+                })
+            }
+        };
+        let body = self.package.bodies.alloc(Body {
+            owner,
+            params: locals,
+            root,
+            locals: cx.locals,
+            exprs: cx.exprs,
+            stmts: cx.stmts,
+            pats: cx.pats,
+            blocks: cx.blocks,
+        });
+        Signature {
+            params: params.iter().map(|&(_, t)| t).collect(),
+            ret,
+            within,
+            body,
+            origin: Some(origin),
         }
     }
 

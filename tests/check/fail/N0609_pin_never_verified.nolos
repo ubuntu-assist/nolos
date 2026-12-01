@@ -1,0 +1,21 @@
+// N0609: a PIN a step collects goes to the first step body after it, which must verify it on
+// every path (ADR-0052 S4). Here one path skips the check, and the second session has no body
+// after its PIN step at all.
+session ussd Skips(60s, 182 chars) {
+  step ask_amount within 20s -> Amount<XAF,0>
+  step confirm    within 20s -> Pin
+  step execute    within 4s {
+    if ask_amount > 100 XAF {
+      match customer.verify_pin(confirm) {
+        Ok(_)  => sms(customer.msisdn, "ok")
+        Err(_) => sms(customer.msisdn, "wrong PIN")
+      }
+    } else {
+      sms(customer.msisdn, "small amounts need no PIN")
+    }
+  }
+}
+
+session ussd Drops(60s, 182 chars) {
+  step confirm within 20s -> Pin
+}

@@ -1,0 +1,28 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0502]: tariff ranges leave a gap at 5001 XAF
+  --> fail/N0502_gap.nolos:5:3
+  |
+5 |   5002 XAF ..= 50000 XAF  => 1.5% round up
+  |   ^^^^^^^^^^^^^^^^^^^^^^ the band before this one ends lower
+  |
+  = help: every amount from 0 up must fall in exactly one band of `fee`: start the first band at 0, make each band start right after the previous one ends, and leave the last one open (`a ..`) (ADR-0052)
+
+
+error[N0502]: tariff ranges leave a gap at 50001 XAF
+  --> fail/N0502_gap.nolos:5:3
+  |
+5 |   5002 XAF ..= 50000 XAF  => 1.5% round up
+  |   ^^^^^^^^^^^^^^^^^^^^^^ the last band is closed
+  |
+  = help: every amount from 0 up must fall in exactly one band of `fee`: start the first band at 0, make each band start right after the previous one ends, and leave the last one open (`a ..`) (ADR-0052)
+
+
+error[N0502]: tariff ranges leave a gap at 0.00 USD
+  --> fail/N0502_gap.nolos:9:3
+  |
+9 |   0.01 USD .. => 0.50 USD
+  |   ^^^^^^^^ the first band starts above 0
+  |
+  = help: every amount from 0 up must fall in exactly one band of `from_one`: start the first band at 0, make each band start right after the previous one ends, and leave the last one open (`a ..`) (ADR-0052)

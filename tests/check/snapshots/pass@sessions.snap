@@ -1,0 +1,140 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module sessions
+  (import gsma mod:rails::gsma)
+  (rail Momo rails::gsma::GsmaMM_v1_2 timeout 1500ms)
+  (session Pay 120s 160 chars
+    (step ask_code 20s prelude:MerchantCode screen:Pay$ask_code$screen)
+    (step ask_amount 20s (prelude:Amount cur:XAF int:0) screen:Pay$ask_amount$screen)
+    (step confirm 30s prelude:Pin screen:Pay$confirm$screen)
+    (step execute 4s screen:Pay$execute$screen body:Pay$execute))
+  (session Check 60s 182 chars
+    (step pin 30s prelude:Pin)
+    (step look 4s body:Check$look)
+    (step bye 1s))
+  (flow charge
+    (params
+      (param c#0 prelude:Customer)
+      (param m#1 prelude:Merchant)
+      (param amt#2 (prelude:Amount cur:XAF int:0))
+      (param key#3 prelude:IdemKey))
+    (block
+      (let hold#4 (call (path sessions::Momo expect) amt#2 (= expires duration:90s)))
+      (tail
+        (match
+          (call (path sessions::Momo debit) hold#4 (field c#0 msisdn) key#3)
+          (arm
+            (variant prelude:Committed r#5)
+            (method (field m#1 wallet) credit (method hold#4 post r#5)))
+          (arm (variant prelude:Aborted why#6) (method hold#4 void why#6))
+          (arm (variant prelude:Unknown p#7) (escalate hold#4 p#7))))))
+  (fn Pay$ask_code$screen
+    (params (param customer#0 prelude:Customer) (param key#1 prelude:IdemKey))
+    (ret prelude:String)
+    (block (tail (str "Shop code for " (interp (field customer#0 msisdn)) ":"))))
+  (fn Pay$ask_amount$screen
+    (params
+      (param customer#0 prelude:Customer)
+      (param key#1 prelude:IdemKey)
+      (param ask_code#2 prelude:MerchantCode))
+    (ret prelude:String)
+    (block (tail (str "Amount for " (interp ask_code#2) ":"))))
+  (fn Pay$confirm$screen
+    (params
+      (param customer#0 prelude:Customer)
+      (param key#1 prelude:IdemKey)
+      (param ask_code#2 prelude:MerchantCode)
+      (param ask_amount#3 (prelude:Amount cur:XAF int:0)))
+    (ret prelude:String)
+    (block (tail (str "Pay " (interp ask_amount#3) " to " (interp ask_code#2) "? PIN:"))))
+  (fn Pay$execute$screen
+    (params
+      (param customer#0 prelude:Customer)
+      (param key#1 prelude:IdemKey)
+      (param ask_code#2 prelude:MerchantCode)
+      (param ask_amount#3 (prelude:Amount cur:XAF int:0))
+      (param confirm#4 prelude:Pin))
+    (ret prelude:String)
+    (block (tail (str "Done. An SMS follows."))))
+  (flow Pay$execute
+    (params
+      (param customer#0 prelude:Customer)
+      (param key#1 prelude:IdemKey)
+      (param ask_code#2 prelude:MerchantCode)
+      (param ask_amount#3 (prelude:Amount cur:XAF int:0))
+      (param confirm#4 prelude:Pin))
+    (block
+      (tail
+        (match
+          (method customer#0 verify_pin confirm#4)
+          (arm
+            (variant prelude:Ok _)
+            (match
+              (call (path prelude:Merchant find) ask_code#2)
+              (arm
+                (variant prelude:Some m#5)
+                (call sessions::charge customer#0 m#5 ask_amount#3 key#1))
+              (arm
+                (variant prelude:None)
+                (call prelude:sms (field customer#0 msisdn) (str "No shop " (interp ask_code#2))))))
+          (arm
+            (variant prelude:Err _)
+            (call prelude:sms (field customer#0 msisdn) (str "Wrong PIN")))))))
+  (flow Check$look
+    (params
+      (param customer#0 prelude:Customer)
+      (param key#1 prelude:IdemKey)
+      (param pin#2 prelude:Pin))
+    (block
+      (tail
+        (match
+          (method customer#0 verify_pin pin#2)
+          (arm (variant prelude:Ok _) (call prelude:sms (field customer#0 msisdn) (str "PIN ok")))
+          (arm
+            (variant prelude:Err _)
+            (call prelude:sms (field customer#0 msisdn) (str "Wrong PIN"))))))))
+
+(module sessions
+  (flow charge
+    (fn(Customer, Merchant, Amount<XAF, 0>, IdemKey) -> ())
+    (c#0 Customer)
+    (m#1 Merchant)
+    (amt#2 Amount<XAF, 0>)
+    (key#3 IdemKey)
+    (hold#4 Collection<Momo, XAF, ι0>)
+    (r#5 Receipt<ι0>)
+    (why#6 Abort<ι0>)
+    (p#7 Probe<ι0>))
+  (fn Pay$ask_code$screen (fn(Customer, IdemKey) -> String) (customer#0 Customer) (key#1 IdemKey))
+  (fn Pay$ask_amount$screen
+    (fn(Customer, IdemKey, MerchantCode) -> String)
+    (customer#0 Customer)
+    (key#1 IdemKey)
+    (ask_code#2 MerchantCode))
+  (fn Pay$confirm$screen
+    (fn(Customer, IdemKey, MerchantCode, Amount<XAF, 0>) -> String)
+    (customer#0 Customer)
+    (key#1 IdemKey)
+    (ask_code#2 MerchantCode)
+    (ask_amount#3 Amount<XAF, 0>))
+  (fn Pay$execute$screen
+    (fn(Customer, IdemKey, MerchantCode, Amount<XAF, 0>, Pin) -> String)
+    (customer#0 Customer)
+    (key#1 IdemKey)
+    (ask_code#2 MerchantCode)
+    (ask_amount#3 Amount<XAF, 0>)
+    (confirm#4 Pin))
+  (flow Pay$execute
+    (fn(Customer, IdemKey, MerchantCode, Amount<XAF, 0>, Pin) -> ())
+    (customer#0 Customer)
+    (key#1 IdemKey)
+    (ask_code#2 MerchantCode)
+    (ask_amount#3 Amount<XAF, 0>)
+    (confirm#4 Pin)
+    (m#5 Merchant))
+  (flow Check$look
+    (fn(Customer, IdemKey, Pin) -> ())
+    (customer#0 Customer)
+    (key#1 IdemKey)
+    (pin#2 Pin)))

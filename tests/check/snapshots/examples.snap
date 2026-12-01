@@ -46,16 +46,28 @@ source: crates/nolos-driver/tests/check.rs
     (block
       (let (tuple to_agent#3 commission#4) (call prelude:split funds#0 (list amt#2)))
       (method (field a#1 float) credit to_agent#3)
-      (tail (method cash_out::revenue credit commission#4)))))
+      (tail (method cash_out::revenue credit commission#4))))
+  (fn cash_out_fee$fee
+    (params (param amount#0 (prelude:Amount cur:XAF int:0)))
+    (ret (prelude:Amount cur:XAF int:0))
+    (block
+      (tail
+        (if
+          (<= amount#0 money:"5000 XAF")
+          (block (tail money:"100 XAF"))
+          (if
+            (<= amount#0 money:"50000 XAF")
+            (block (tail (method amount#0 percent pct:1.5% (= round round:up))))
+            money:"750 XAF"))))))
 (module merchant_pay
   (import gsma mod:rails::gsma)
   (rail MTN_MoMo rails::gsma::GsmaMM_v1_2 timeout 1500ms)
   (account fees (prelude:Account cur:XAF))
-  (session PayMerchant
-    (step ask_code prelude:MerchantCode)
-    (step ask_amount (prelude:Amount cur:XAF int:0))
-    (step confirm prelude:Pin)
-    (step execute unchecked-until-M5))
+  (session PayMerchant 180s 182 chars
+    (step ask_code 20s prelude:MerchantCode screen:PayMerchant$ask_code$screen)
+    (step ask_amount 20s (prelude:Amount cur:XAF int:0) screen:PayMerchant$ask_amount$screen)
+    (step confirm 30s prelude:Pin screen:PayMerchant$confirm$screen)
+    (step execute 4s screen:PayMerchant$execute$screen body:PayMerchant$execute))
   (flow pay
     (params
       (param c#0 prelude:Customer)
@@ -96,7 +108,61 @@ source: crates/nolos-driver/tests/check.rs
     (block
       (let (tuple to_m#3 fee#4) (call prelude:split funds#0 (list amt#2)))
       (method (field m#1 wallet) credit to_m#3)
-      (tail (method merchant_pay::fees credit fee#4)))))
+      (tail (method merchant_pay::fees credit fee#4))))
+  (fn PayMerchant$ask_code$screen
+    (params (param customer#0 prelude:Customer) (param key#1 prelude:IdemKey))
+    (ret prelude:String)
+    (block (tail (str "Merchant code:"))))
+  (fn PayMerchant$ask_amount$screen
+    (params
+      (param customer#0 prelude:Customer)
+      (param key#1 prelude:IdemKey)
+      (param ask_code#2 prelude:MerchantCode))
+    (ret prelude:String)
+    (block (tail (str "Amount to pay merchant " (interp ask_code#2) ":"))))
+  (fn PayMerchant$confirm$screen
+    (params
+      (param customer#0 prelude:Customer)
+      (param key#1 prelude:IdemKey)
+      (param ask_code#2 prelude:MerchantCode)
+      (param ask_amount#3 (prelude:Amount cur:XAF int:0)))
+    (ret prelude:String)
+    (block (tail (str "Pay " (interp ask_amount#3) " + 1% fee to " (interp ask_code#2) "? PIN:"))))
+  (fn PayMerchant$execute$screen
+    (params
+      (param customer#0 prelude:Customer)
+      (param key#1 prelude:IdemKey)
+      (param ask_code#2 prelude:MerchantCode)
+      (param ask_amount#3 (prelude:Amount cur:XAF int:0))
+      (param confirm#4 prelude:Pin))
+    (ret prelude:String)
+    (block (tail (str "Request received. You will get an SMS."))))
+  (flow PayMerchant$execute
+    (params
+      (param customer#0 prelude:Customer)
+      (param key#1 prelude:IdemKey)
+      (param ask_code#2 prelude:MerchantCode)
+      (param ask_amount#3 (prelude:Amount cur:XAF int:0))
+      (param confirm#4 prelude:Pin))
+    (block
+      (tail
+        (match
+          (method customer#0 verify_pin confirm#4)
+          (arm
+            (variant prelude:Ok _)
+            (match
+              (call (path prelude:Merchant find) ask_code#2)
+              (arm
+                (variant prelude:Some m#5)
+                (call merchant_pay::pay customer#0 m#5 ask_amount#3 key#1))
+              (arm
+                (variant prelude:None)
+                (call prelude:sms
+                  (field customer#0 msisdn)
+                  (str "Unknown merchant " (interp ask_code#2))))))
+          (arm
+            (variant prelude:Err _)
+            (call prelude:sms (field customer#0 msisdn) (str "Wrong PIN, nothing was paid"))))))))
 (module p2p
   (import mojaloop mod:rails::mojaloop)
   (rail Switch rails::mojaloop::Mojaloop_FSPIOP_v1_1)
@@ -242,7 +308,8 @@ source: crates/nolos-driver/tests/check.rs
     (a#1 Agent)
     (amt#2 Amount<XAF, 0>)
     (to_agent#3 Money<XAF, 0>)
-    (commission#4 Remainder<XAF>)))
+    (commission#4 Remainder<XAF>))
+  (fn cash_out_fee$fee (fn(Amount<XAF, 0>) -> Amount<XAF, 0>) (amount#0 Amount<XAF, 0>)))
 (module merchant_pay
   (flow pay
     (fn(Customer, Merchant, Amount<XAF, 0>, IdemKey) -> ())
@@ -263,7 +330,37 @@ source: crates/nolos-driver/tests/check.rs
     (m#1 Merchant)
     (amt#2 Amount<XAF, 0>)
     (to_m#3 Money<XAF, 0>)
-    (fee#4 Remainder<XAF>)))
+    (fee#4 Remainder<XAF>))
+  (fn PayMerchant$ask_code$screen
+    (fn(Customer, IdemKey) -> String)
+    (customer#0 Customer)
+    (key#1 IdemKey))
+  (fn PayMerchant$ask_amount$screen
+    (fn(Customer, IdemKey, MerchantCode) -> String)
+    (customer#0 Customer)
+    (key#1 IdemKey)
+    (ask_code#2 MerchantCode))
+  (fn PayMerchant$confirm$screen
+    (fn(Customer, IdemKey, MerchantCode, Amount<XAF, 0>) -> String)
+    (customer#0 Customer)
+    (key#1 IdemKey)
+    (ask_code#2 MerchantCode)
+    (ask_amount#3 Amount<XAF, 0>))
+  (fn PayMerchant$execute$screen
+    (fn(Customer, IdemKey, MerchantCode, Amount<XAF, 0>, Pin) -> String)
+    (customer#0 Customer)
+    (key#1 IdemKey)
+    (ask_code#2 MerchantCode)
+    (ask_amount#3 Amount<XAF, 0>)
+    (confirm#4 Pin))
+  (flow PayMerchant$execute
+    (fn(Customer, IdemKey, MerchantCode, Amount<XAF, 0>, Pin) -> ())
+    (customer#0 Customer)
+    (key#1 IdemKey)
+    (ask_code#2 MerchantCode)
+    (ask_amount#3 Amount<XAF, 0>)
+    (confirm#4 Pin)
+    (m#5 Merchant)))
 (module p2p
   (flow p2p
     (fn(Wallet, Msisdn, Amount<XAF, 0>, IdemKey) -> Result<(), Insufficient>)
@@ -323,18 +420,3 @@ source: crates/nolos-driver/tests/check.rs
     (rc#17 Abort<ι7>)))
 (module tests
   (fn cash_out_survives_late_success (fn() -> ()) (sim#0 Sim) (before#1 Amount<XAF, 0>)))
-
-note[N0004]: the body of session step `execute` is not checked until M5
-   --> merchant_pay.nolos:9:29
-   |  
- 9 |     step execute    within 4s {
-   | /-----------------------------^
-10 | |     match customer.verify_pin(confirm) {
-11 | |       Ok(_)  => match Merchant::find(ask_code) {
-12 | |         Some(m) => pay(customer, m, ask_amount, key)
-   . |
-16 | |     }
-17 | |   }
-   | \---^ names in this body are not resolved
-   |  
-   = help: session step bodies are resolved and type-checked from milestone M5 (ADR-0026); until then, errors in them are not reported

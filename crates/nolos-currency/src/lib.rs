@@ -137,6 +137,64 @@ impl Default for CurrencyTable {
     }
 }
 
+/// The text of `minor` minor units of `currency` at `scale` in `locale` (`en`: `1,234.50 USD`;
+/// `fr`: `1 234,50 EUR`), exactly as the runtime's `formatMinor` renders it (ADR-0034 decision
+/// 4). `None` for an unknown locale.
+pub fn format_minor(minor: u128, currency: &str, scale: u8, locale: &str) -> Option<String> {
+    let (group, decimal) = match locale {
+        "en" => (',', '.'),
+        "fr" => (' ', ','),
+        _ => return None,
+    };
+    let scale = usize::from(scale);
+    let digits = format!("{minor:0>width$}", width = scale + 1);
+    let (int, frac) = digits.split_at(digits.len() - scale);
+    let mut grouped = String::new();
+    for (i, c) in int.chars().enumerate() {
+        if i > 0 && (int.len() - i) % 3 == 0 {
+            grouped.push(group);
+        }
+        grouped.push(c);
+    }
+    if !frac.is_empty() {
+        grouped.push(decimal);
+        grouped.push_str(frac);
+    }
+    Some(format!("{grouped} {currency}"))
+}
+
+/// The most characters an amount of at most `max_minor` renders to in any of `locales`, for
+/// N0602 (ADR-0034 decision 4, ADR-0052 S6): the runtime's `maxRenderedLength`. Rendering only
+/// grows with the amount, so the largest one is the longest. `None` for an unknown locale.
+pub fn max_rendered_length(
+    currency: &str,
+    scale: u8,
+    max_minor: u128,
+    locales: &[String],
+) -> Option<usize> {
+    locales
+        .iter()
+        .map(|l| format_minor(max_minor, currency, scale, l).map(|t| t.chars().count()))
+        .try_fold(0, |best, n| n.map(|n| best.max(n)))
+}
+
+/// `5000 XAF`, `5_000 XAF` or `12.50 USD` in minor units of its currency, with the code and
+/// scale. `None` if it is not a money literal of a known currency, or has too many decimals
+/// (which the lexer already reported).
+pub fn minor_units(text: &str, currencies: &CurrencyTable) -> Option<(u128, String, u8)> {
+    let at = text.find(|c: char| c.is_ascii_alphabetic())?;
+    let (num, code) = text.split_at(at);
+    let code = code.trim();
+    let scale = currencies.scale(code)?;
+    let num: String = num.trim().chars().filter(|c| *c != '_').collect();
+    let (int, frac) = num.split_once('.').unwrap_or((&num, ""));
+    if frac.len() > usize::from(scale) || int.is_empty() {
+        return None;
+    }
+    let digits = format!("{int}{frac:0<width$}", width = usize::from(scale));
+    Some((digits.parse().ok()?, code.to_owned(), scale))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,5 +270,29 @@ mod tests {
             // Every row is reachable through the binary search.
             assert_eq!(table.lookup(row.code), Some(*row));
         }
+    }
+
+    #[test]
+    fn amounts_render_as_the_runtime_does() {
+        assert_eq!(
+            format_minor(123_450, "USD", 2, "en").as_deref(),
+            Some("1,234.50 USD")
+        );
+        assert_eq!(
+            format_minor(123_450, "EUR", 2, "fr").as_deref(),
+            Some("1 234,50 EUR")
+        );
+        assert_eq!(
+            format_minor(1_234, "XAF", 0, "fr").as_deref(),
+            Some("1 234 XAF")
+        );
+        assert_eq!(format_minor(5, "USD", 2, "en").as_deref(), Some("0.05 USD"));
+        assert_eq!(format_minor(0, "XAF", 0, "en").as_deref(), Some("0 XAF"));
+        let both = ["en".to_owned(), "fr".to_owned()];
+        // i64::MAX XAF: 19 digits, 6 separators, a space and the code.
+        let max = u128::try_from(i64::MAX).unwrap_or(0);
+        assert_eq!(max_rendered_length("XAF", 0, max, &both), Some(29));
+        assert_eq!(max_rendered_length("XAF", 0, 10_000_000, &both), Some(14));
+        assert_eq!(max_rendered_length("XAF", 0, 1, &["de".to_owned()]), None);
     }
 }

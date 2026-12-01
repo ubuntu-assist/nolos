@@ -2893,6 +2893,14 @@ Decisions S1–S9 were approved before any code.
   characters, N0602) join `tests/corpus/`.
 - Generated interface change: a `UssdGateway` in the runtime, a session export per module, and
   tariffs as generated functions instead of `rt.tariffs` (`CHANGELOG`).
+- Implementation notes (prompt 39's second commit): a step's input must be a type the runtime reads
+  from text (`MerchantCode`, `Pin`, `Msisdn`, `Int`, `String`, `Amount<C, S>`), else N0312. A
+  `Pin` in an invocation's arguments is hashed as `<pin>`. The screen of a body that outlived its
+  step is sent through the `Notifier` with id `ussd:<session id>:<step>:screen`, deduplicated
+  as the outbox's entries are, since the body's own segments have already committed. The IR gains
+  a `session` item and verifier rule 14; `extern tariff` is gone. `nolos sim serve` gives a
+  `Pin` argument as `{"pin": …}` and the directory's merchant, so the differential test covers
+  step bodies.
 
 ## Open questions
 

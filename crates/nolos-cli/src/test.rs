@@ -8,12 +8,11 @@ use std::path::{Path, PathBuf};
 
 use nolos_currency::CurrencyTable;
 use nolos_driver::{discover, Config, SourceModule};
-use nolos_hir::{DefKind, TariffValue};
+use nolos_hir::DefKind;
 use nolos_sim::faults::FaultSet;
-use nolos_sim::json::Json;
 use nolos_sim::testing::{run_flow, run_test, TestRun};
-use nolos_sim::value::{Decimal, Rounding};
-use nolos_sim::{Amount, Program, SimError, Value};
+use nolos_sim::value::Decimal;
+use nolos_sim::{Amount, Program, Value};
 use nolos_span::SourceMap;
 use nolos_types::Ty;
 
@@ -82,50 +81,12 @@ fn imports(text: &str, modules: &[(String, PathBuf)]) -> Vec<String> {
     out
 }
 
-/// A tariff row: from, up to (inclusive, or open), and a fixed fee or a rounded percentage.
-type Row = (i128, Option<i128>, Result<i128, (Decimal, Rounding)>);
-
-/// A tariff table as a function, from its rows: the fee of the first row the amount falls in.
-fn tariff(rows: Vec<Row>, currency: String, scale: u8) -> nolos_sim::Tariff {
-    Box::new(move |args: &[Value]| {
-        let Some(Value::Amount(a)) = args.first() else {
-            return Err(SimError::Runtime("a tariff takes an amount".into()));
-        };
-        for (lo, hi, fee) in &rows {
-            if a.minor >= *lo && hi.map_or(true, |h| a.minor <= h) {
-                let minor = match fee {
-                    Ok(m) => *m,
-                    Err((p, round)) => a.percent(p, *round)?.minor,
-                };
-                return Ok(Value::Amount(Amount::of(minor, &currency, scale)?));
-            }
-        }
-        Err(SimError::Runtime(format!("no tariff row for {}", a.show())))
-    })
-}
-
-/// `5000 XAF` in minor units.
-fn money(text: &str, currencies: &CurrencyTable) -> Option<(i128, String, u8)> {
-    let (n, c) = text.rsplit_once(' ')?;
-    let scale = currencies.scale(c)?;
-    let d = Decimal::parse(n).ok()?;
-    Some((
-        d.digits * 10i128.pow(u32::from(scale).saturating_sub(d.exp)),
-        c.to_owned(),
-        scale,
-    ))
-}
-
 /// A checked package as the simulator runs it: its program, and the modules asked for.
 pub(crate) struct Loaded {
-    /// Verified IR with the package's accounts and tariffs.
+    /// Verified IR with the package's accounts; tariffs are functions of the IR (ADR-0052).
     pub program: Program,
     /// The modules named on the command line.
     pub requested: Vec<String>,
-    /// Each tariff's rows, for a host that evaluates them itself (`nolos sim serve`):
-    /// `[from, to or null, {"fee": minor} or {"percent": "1.5", "round": "up"}]`, in minor units
-    /// of the tariff's currency.
-    pub tariffs: Vec<(String, Json)>,
 }
 
 /// Runs `nolos test`.
@@ -322,7 +283,6 @@ pub(crate) fn load(paths: &[PathBuf]) -> Result<Loaded, u8> {
         program.ledger_ms = i128::from(c.latencies.ledger_ms);
         program.fx_quote_ms = i128::from(c.latencies.fx_quote_ms);
     }
-    let mut tariffs = Vec::new();
     let p = &checked.package;
     for (id, def) in p.defs.iter() {
         let module = p
@@ -330,94 +290,24 @@ pub(crate) fn load(paths: &[PathBuf]) -> Result<Loaded, u8> {
             .get(def.module.index())
             .map_or("", |m| m.path.as_str());
         let name = p.text(def.name.symbol).to_owned();
-        match &def.kind {
-            DefKind::Account { .. } => {
-                let Some(ty) = checked.types.items.get(&id) else {
-                    continue;
-                };
-                let currency = match checked.tcx.get(*ty) {
-                    Ty::Account(nolos_types::Cur::Const(c)) => c.as_str().to_owned(),
-                    _ => continue,
-                };
-                let ledger = config
-                    .as_ref()
-                    .and_then(|c| c.accounts.iter().find(|a| a.name == name))
-                    .map_or_else(|| name.clone(), |a| a.ledger.clone());
-                program
-                    .accounts
-                    .insert(format!("{module}::{name}"), (ledger, currency));
-            }
-            DefKind::Tariff { rows, .. } => {
-                let mut table = Vec::new();
-                let mut shown = Vec::new();
-                let (mut currency, mut scale) = ("XAF".to_owned(), 0u8);
-                for row in rows {
-                    let lo = money(p.text(row.lo.text), &currencies);
-                    let hi = row
-                        .hi
-                        .as_ref()
-                        .and_then(|h| money(p.text(h.text), &currencies));
-                    let Some((lo, c, s)) = lo else { continue };
-                    (currency, scale) = (c, s);
-                    let fee = match &row.value {
-                        TariffValue::Money(m) => match money(p.text(m.text), &currencies) {
-                            Some((m, _, _)) => Ok(m),
-                            None => continue,
-                        },
-                        TariffValue::Percent(lit, round) => {
-                            let Ok(d) = Decimal::parse(p.text(lit.text)) else {
-                                continue;
-                            };
-                            let round = round
-                                .and_then(|r| Rounding::parse(r.as_str()).ok())
-                                .unwrap_or(Rounding::Up);
-                            Err((d, round))
-                        }
-                    };
-                    let fee_json = match &fee {
-                        Ok(m) => Json::Obj(vec![("fee".into(), Json::Str(m.to_string()))]),
-                        Err((d, r)) => Json::Obj(vec![
-                            ("percent".into(), Json::Str(d.show())),
-                            ("round".into(), Json::Str(rounding_name(*r).into())),
-                        ]),
-                    };
-                    shown.push(Json::Arr(vec![
-                        Json::Str(lo.to_string()),
-                        hi.as_ref()
-                            .map_or(Json::Null, |h| Json::Str(h.0.to_string())),
-                        fee_json,
-                    ]));
-                    table.push((lo, hi.map(|h| h.0), fee));
-                }
-                tariffs.push((
-                    format!("{module}::{name}"),
-                    Json::Obj(vec![
-                        ("currency".into(), Json::Str(currency.clone())),
-                        ("scale".into(), Json::Num(scale.to_string())),
-                        ("rows".into(), Json::Arr(shown)),
-                    ]),
-                ));
-                program
-                    .tariffs
-                    .insert(format!("{module}::{name}"), tariff(table, currency, scale));
-            }
-            _ => {}
+        if let DefKind::Account { .. } = &def.kind {
+            let Some(ty) = checked.types.items.get(&id) else {
+                continue;
+            };
+            let currency = match checked.tcx.get(*ty) {
+                Ty::Account(nolos_types::Cur::Const(c)) => c.as_str().to_owned(),
+                _ => continue,
+            };
+            let ledger = config
+                .as_ref()
+                .and_then(|c| c.accounts.iter().find(|a| a.name == name))
+                .map_or_else(|| name.clone(), |a| a.ledger.clone());
+            program
+                .accounts
+                .insert(format!("{module}::{name}"), (ledger, currency));
         }
     }
-    Ok(Loaded {
-        program,
-        requested,
-        tariffs,
-    })
-}
-
-fn rounding_name(r: Rounding) -> &'static str {
-    match r {
-        Rounding::Down => "down",
-        Rounding::Up => "up",
-        Rounding::HalfUp => "half_up",
-        Rounding::HalfEven => "half_even",
-    }
+    Ok(Loaded { program, requested })
 }
 
 fn read_config(path: &Path, sources: &mut SourceMap) -> Result<Config, ()> {

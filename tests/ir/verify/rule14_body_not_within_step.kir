@@ -1,0 +1,11 @@
+; expect: rule 14
+; A body flow's deadline must be its step's budget (ADR-0052).
+module t
+session @t::S within 60000ms chars 182 {
+  step go within 4000ms body=@t::S$go(customer, key)
+}
+
+flow @t::S$go(%customer: Customer, %key: IdemKey) -> () within 10s effects{} {
+bb0:
+  return ()
+}

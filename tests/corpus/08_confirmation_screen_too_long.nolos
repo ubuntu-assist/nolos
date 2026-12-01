@@ -1,0 +1,17 @@
+// Corpus 8 — a confirmation screen too long for 182 characters.
+// Incident: a remittance menu showed the recipient's number, the amount, the fee and the total
+// on one confirmation screen. For large amounts the gateway cut the text after 182 characters,
+// the customer confirmed without seeing the total, and disputed the charge.
+// Expected: N0602 (the screen may be longer than the session's 182 characters).
+session ussd SendMoney(180s, 182 chars) {
+  step ask_to     within 30s screen "Recipient number:" -> Msisdn
+  step ask_amount within 30s screen "Amount to send:" -> Amount<XAF,0>
+  step ask_fee    within 30s screen "Fee you agree to pay:" -> Amount<XAF,0>
+  step confirm    within 40s screen "You are sending {ask_amount} to {ask_to}. The fee is {ask_fee}, taken from your wallet with the amount. Enter your PIN to confirm, or 0 to cancel:" -> Pin
+  step execute    within 4s {
+    match customer.verify_pin(confirm) {
+      Ok(_)  => sms(customer.msisdn, "Sent {ask_amount} to {ask_to}")
+      Err(_) => sms(customer.msisdn, "Wrong PIN, nothing was sent")
+    }
+  }
+}

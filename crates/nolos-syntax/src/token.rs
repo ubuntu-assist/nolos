@@ -144,6 +144,7 @@ spelled_enum! {
         Rail => "rail",
         Session => "session",
         Step => "step",
+        Screen => "screen",
         Let => "let",
         Type => "type",
         Fn => "fn",
@@ -221,7 +222,7 @@ mod tests {
     #[test]
     fn every_keyword_from_the_grammar_round_trips() {
         let grammar =
-            "flow rail session step let type fn import tariff account match if else return \
+            "flow rail session step screen let type fn import tariff account match if else return \
                        for in defer reconcile escalate within true false";
         let words: Vec<&str> = grammar.split_whitespace().collect();
         assert_eq!(words.len(), Kw::ALL.len());

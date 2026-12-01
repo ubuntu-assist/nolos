@@ -178,12 +178,27 @@ pub fn print(m: &Module) -> String {
     for e in &m.externs {
         let params = list(e.params.iter().map(ToString::to_string));
         let durable = if e.durable { " durable" } else { "" };
-        let tariff = if e.tariff { "tariff " } else { "" };
+        let _ = writeln!(out, "extern @{}({params}) -> {}{durable}", e.name, e.ret);
+    }
+    for s in &m.sessions {
         let _ = writeln!(
             out,
-            "extern {tariff}@{}({params}) -> {}{durable}",
-            e.name, e.ret
+            "session @{} within {}ms chars {} {{",
+            s.name, s.budget_ms, s.chars
         );
+        for st in &s.steps {
+            let mut line = format!("  step {} within {}ms", st.name, st.within_ms);
+            if let Some(t) = &st.input {
+                let _ = write!(line, " input {t}");
+            }
+            for (what, call) in [("screen", &st.screen), ("body", &st.body)] {
+                if let Some(c) = call {
+                    let _ = write!(line, " {what}=@{}({})", c.fun, c.args.join(", "));
+                }
+            }
+            let _ = writeln!(out, "{line}");
+        }
+        let _ = writeln!(out, "}}");
     }
     for d in &m.defers {
         let captured = list(d.captured.iter().map(ToString::to_string));

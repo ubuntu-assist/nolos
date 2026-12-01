@@ -1,0 +1,13 @@
+// N0601: a step counts for its `within`, and the steps run one after the other, so their budgets
+// must add up to at most the session's: 20s + 20s + 30s + 40s = 110s is over 90s (ADR-0052 S1).
+session ussd Slow(90s, 182 chars) {
+  step ask_code   within 20s screen "Code:" -> MerchantCode
+  step ask_amount within 20s screen "Amount:" -> Amount<XAF,0>
+  step confirm    within 30s screen "PIN:" -> Pin
+  step execute    within 40s {
+    match customer.verify_pin(confirm) {
+      Ok(_)  => sms(customer.msisdn, "ok")
+      Err(_) => sms(customer.msisdn, "wrong PIN")
+    }
+  }
+}

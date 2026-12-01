@@ -39,7 +39,7 @@ pub mod codes {
     pub const N0002: Code = Code::new(2);
     /// Name private to another module.
     pub const N0003: Code = Code::new(3);
-    /// Session step body not checked until M5 (note, ADR-0026).
+    /// Retired (ADR-0052): was "session step body not checked until M5"; never reused.
     pub const N0004: Code = Code::new(4);
     /// A currency code bound as a name (ADR-0026).
     pub const N0005: Code = Code::new(5);
@@ -146,6 +146,14 @@ pub mod codes {
     pub const N0402: Code = Code::new(402);
     /// A rail call without its `IdemKey` (`03` §8, ADR-0039).
     pub const N0403: Code = Code::new(403);
+    /// Two tariff bands share an amount (ADR-0052).
+    pub const N0501: Code = Code::new(501);
+    /// An amount no tariff band covers (ADR-0052).
+    pub const N0502: Code = Code::new(502);
+    /// A session's step budgets add up to more than its budget (ADR-0052).
+    pub const N0601: Code = Code::new(601);
+    /// A screen may be longer than the session's screen size (ADR-0052).
+    pub const N0602: Code = Code::new(602);
     /// An effect a `defer reconcile` arm may not have (ADR-0023, ADR-0051).
     pub const N0603: Code = Code::new(603);
     /// A flow's worst case exceeds its `within` deadline (ADR-0051).
@@ -158,6 +166,8 @@ pub mod codes {
     pub const N0607: Code = Code::new(607);
     /// A `Pin` live across a checkpoint, which would persist it (ADR-0043).
     pub const N0608: Code = Code::new(608);
+    /// A `Pin` a session collects is never verified (ADR-0052).
+    pub const N0609: Code = Code::new(609);
     /// A cycle in the call graph (ADR-0006, ADR-0033).
     pub const N0701: Code = Code::new(701);
     /// `assert` outside a `@test` function.
@@ -232,8 +242,7 @@ pub enum Severity {
     Error,
     /// The program is accepted, but something deserves attention (e.g. N0110).
     Warning,
-    /// Information that does not judge the program, e.g. a part the compiler does not check
-    /// yet (N0004).
+    /// Information that does not judge the program, e.g. a check that did not run (N0916).
     Note,
 }
 

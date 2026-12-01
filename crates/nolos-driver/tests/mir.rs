@@ -50,11 +50,9 @@ fn check(modules: &[(String, PathBuf)]) -> Checked {
     for (_, file) in modules {
         want.extend(expected(&fs::read_to_string(file).unwrap()));
     }
-    let notes = |code: &str| code == "N0004";
     let mut found: Vec<(String, u32)> = checked
         .diagnostics
         .iter()
-        .filter(|d| !notes(&d.code.to_string()))
         .map(|d| {
             let span = d.primary.span;
             let line = sources.line_col(span.file, span.start).unwrap().line;

@@ -93,6 +93,7 @@ impl Printer<'_> {
                 input,
                 output,
                 rows,
+                ..
             } => {
                 let mut c = vec![self.ty(*input), self.ty(*output)];
                 c.extend(rows.iter().map(|row| {
@@ -112,20 +113,25 @@ impl Printer<'_> {
                 }));
                 ("tariff", c)
             }
-            DefKind::Session { steps } => (
-                "session",
-                steps
-                    .iter()
-                    .map(|s| {
-                        let mut c = vec![atom(self.text(s.name))];
-                        c.extend(s.ret.map(|t| self.ty(t)));
-                        if s.unchecked_body.is_some() {
-                            c.push(atom("unchecked-until-M5"));
-                        }
-                        list("step", c)
-                    })
-                    .collect(),
-            ),
+            DefKind::Session {
+                budget,
+                size,
+                steps,
+            } => {
+                let mut c = vec![atom(self.p.text(budget.text)), atom(self.p.text(size.text))];
+                c.extend(steps.iter().map(|s| {
+                    let mut c = vec![atom(self.text(s.name)), atom(self.p.text(s.within.text))];
+                    c.extend(s.ret.map(|t| self.ty(t)));
+                    if let Some(d) = s.screen {
+                        c.push(atom(format!("screen:{}", self.text(self.p.defs[d].name))));
+                    }
+                    if let Some(d) = s.body {
+                        c.push(atom(format!("body:{}", self.text(self.p.defs[d].name))));
+                    }
+                    list("step", c)
+                }));
+                ("session", c)
+            }
             DefKind::Account { ty } => ("account", vec![self.ty(*ty)]),
             DefKind::Record { generics, fields } => {
                 let mut c = self.generics(generics);

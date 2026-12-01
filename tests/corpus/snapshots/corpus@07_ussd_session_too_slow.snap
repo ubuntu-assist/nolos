@@ -1,0 +1,20 @@
+---
+source: crates/nolos-driver/tests/corpus.rs
+---
+error[N0601]: session `PayMerchant` worst case 190s exceeds budget 180s
+   --> tests/corpus/07_ussd_session_too_slow.nolos:10:26
+   |
+10 | session ussd PayMerchant(180s, 182 chars) {
+   |                          ^^^^ its steps' budgets add up to 190s
+11 |   step ask_code   within 40s screen "Merchant code:" -> MerchantCode
+   |                          --- `ask_code`
+12 |   step ask_amount within 40s screen "Amount:" -> Amount<XAF,0>
+   |                          --- `ask_amount`
+13 |   step ask_ref    within 40s screen "Reference:" -> MerchantCode
+   |                          --- `ask_ref`
+14 |   step confirm    within 40s screen "Pay {ask_amount} to {ask_code}? PIN:" -> Pin
+   |                          --- `confirm`
+15 |   step execute    within 30s screen "Request received. You will get an SMS." {
+   |                          --- `execute`
+   |
+   = help: a step counts for its `within`, and the steps run one after the other; shorten the steps' budgets, drop a step, or raise the session's budget if the channel allows it (ADR-0052)

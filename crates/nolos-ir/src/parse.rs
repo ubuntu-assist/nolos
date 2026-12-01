@@ -732,7 +732,6 @@ impl Parser {
                     });
                 }
                 "extern" => {
-                    let tariff = self.eat_word("tariff");
                     let name = self.fun()?;
                     self.expect('(')?;
                     let params = self.comma_list(')', |p| p.ty(0))?;
@@ -746,10 +745,10 @@ impl Parser {
                         params,
                         ret,
                         durable,
-                        tariff,
                     });
                 }
                 "defer" => m.defers.push(self.defer_decl()?),
+                "session" => m.sessions.push(self.session_decl()?),
                 "flow" => m.functions.push(self.function(FnKind::Flow)?),
                 "fn" => m.functions.push(self.function(FnKind::Fn)?),
                 "arm" => m.functions.push(self.function(FnKind::Arm)?),
@@ -759,6 +758,64 @@ impl Parser {
             }
         }
         Ok(m)
+    }
+
+    /// `session @Name within 180000ms chars 182 { step … }` (ADR-0052).
+    fn session_decl(&mut self) -> P<Session> {
+        let name = self.fun()?;
+        if !self.eat_word("within") {
+            return Err("expected `within`".to_owned());
+        }
+        let budget_ms = Self::ms(&self.word()?)?;
+        if !self.eat_word("chars") {
+            return Err("expected `chars`".to_owned());
+        }
+        let chars = self
+            .word()?
+            .parse()
+            .map_err(|_| "expected a number of chars".to_owned())?;
+        self.expect('{')?;
+        let mut steps = Vec::new();
+        while !self.eat('}') {
+            if !self.eat_word("step") {
+                return Err(format!("expected `step` or `}}`, found {:?}", self.peek()));
+            }
+            let step = self.word()?;
+            if !self.eat_word("within") {
+                return Err("expected `within`".to_owned());
+            }
+            let within_ms = Self::ms(&self.word()?)?;
+            let input = if self.eat_word("input") {
+                Some(self.ty(0)?)
+            } else {
+                None
+            };
+            let call = |p: &mut Self, what: &str| -> P<Option<StepCall>> {
+                if !p.eat_word(what) {
+                    return Ok(None);
+                }
+                p.expect('=')?;
+                let fun = p.fun()?;
+                p.expect('(')?;
+                let args = p.comma_list(')', Self::word)?;
+                Ok(Some(StepCall { fun, args }))
+            };
+            let screen = call(self, "screen")?;
+            let body = call(self, "body")?;
+            steps.push(SessionStep {
+                name: step,
+                within_ms,
+                input,
+                screen,
+                body,
+            });
+        }
+        Ok(Session {
+            name,
+            budget_ms,
+            chars,
+            steps,
+        })
     }
 
     fn defer_decl(&mut self) -> P<Defer> {

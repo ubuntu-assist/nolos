@@ -102,3 +102,29 @@ fn settle(_1: Money<XAF, 0>, _2: Agent, _3: Amount<XAF, 0>) -> () {
     dead _1
     return
 }
+
+fn cash_out_fee$fee(_1: Amount<XAF, 0>) -> Amount<XAF, 0> {
+  let _0: Amount<XAF, 0>
+  let _2: Bool
+  let _3: Bool
+  bb0:
+    _2 = copy _1 <= "5000 XAF"
+    branch copy _2 [true: bb1, false: bb2]
+  bb1:
+    _0 = "100 XAF"
+    goto bb3
+  bb2:
+    _3 = copy _1 <= "50000 XAF"
+    branch copy _3 [true: bb4, false: bb5]
+  bb3:
+    return
+  bb4:
+    call method percent(copy _1, 1.5%, round = round:up) -> _0, bb7
+  bb5:
+    _0 = "750 XAF"
+    goto bb6
+  bb6:
+    goto bb3
+  bb7:
+    goto bb6
+}

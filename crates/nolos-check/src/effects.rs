@@ -121,6 +121,9 @@ impl Infer<'_> {
             Callee::Prelude(f) if f == "convert" => {
                 row.effects.insert(Effect::Ledger);
             }
+            Callee::Static(t, f) if t == "Merchant" && f == "find" => {
+                row.effects.insert(Effect::Ledger);
+            }
             Callee::Prelude(f) if f == "sms" => {
                 row.effects.insert(Effect::Notify);
             }

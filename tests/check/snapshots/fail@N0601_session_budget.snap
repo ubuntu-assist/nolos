@@ -1,0 +1,18 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0601]: session `Slow` worst case 110s exceeds budget 90s
+  --> fail/N0601_session_budget.nolos:3:19
+  |
+3 | session ussd Slow(90s, 182 chars) {
+  |                   ^^^ its steps' budgets add up to 110s
+4 |   step ask_code   within 20s screen "Code:" -> MerchantCode
+  |                          --- `ask_code`
+5 |   step ask_amount within 20s screen "Amount:" -> Amount<XAF,0>
+  |                          --- `ask_amount`
+6 |   step confirm    within 30s screen "PIN:" -> Pin
+  |                          --- `confirm`
+7 |   step execute    within 40s {
+  |                          --- `execute`
+  |
+  = help: a step counts for its `within`, and the steps run one after the other; shorten the steps' budgets, drop a step, or raise the session's budget if the channel allows it (ADR-0052)

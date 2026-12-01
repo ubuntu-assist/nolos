@@ -1,0 +1,16 @@
+// Tariffs (ADR-0052 S8): the bands cover every amount from 0 up exactly once, in any order; a
+// fee is a fixed amount or a rounded percentage of the input, and a tariff is a pure function.
+tariff cash_out_fee: Amount<XAF,0> -> Amount<XAF,0> {
+  50001 XAF ..           => 750 XAF
+  0 XAF ..= 5000 XAF     => 100 XAF
+  5001 XAF ..= 50000 XAF => 1.5% round up
+}
+
+tariff card_fee: Amount<USD,2> -> Amount<USD,2> {
+  0 USD ..= 9.99 USD => 0.25 USD
+  10.00 USD ..       => 2.5% round half_even
+}
+
+fn fees(a: Amount<XAF,0>, b: Amount<USD,2>) -> (Amount<XAF,0>, Amount<USD,2>) {
+  (cash_out_fee(a), card_fee(b))
+}

@@ -253,7 +253,6 @@ function process(
       },
     },
     accounts,
-    tariffs: { "cash_out::cash_out_fee": () => xaf(100n) },
     segments: ex.table,
     durable: s.durable,
     leaseMs: LEASE,

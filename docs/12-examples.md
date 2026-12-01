@@ -163,10 +163,10 @@ rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject, timeout = 1500ms }
 account fees: Account<XAF>
 
 session ussd PayMerchant(180s, 182 chars) {
-  step ask_code   within 20s -> MerchantCode
-  step ask_amount within 20s -> Amount<XAF,0>
-  step confirm    within 30s -> Pin
-  step execute    within 4s {
+  step ask_code   within 20s screen "Merchant code:" -> MerchantCode
+  step ask_amount within 20s screen "Amount to pay merchant {ask_code}:" -> Amount<XAF,0>
+  step confirm    within 30s screen "Pay {ask_amount} + 1% fee to {ask_code}? PIN:" -> Pin
+  step execute    within 4s  screen "Request received. You will get an SMS." {
     match customer.verify_pin(confirm) {
       Ok(_)  => match Merchant::find(ask_code) {
         Some(m) => pay(customer, m, ask_amount, key)

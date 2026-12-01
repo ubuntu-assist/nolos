@@ -82,20 +82,6 @@ impl Cx<'_> {
                 params,
                 ret,
                 durable: false,
-                tariff: false,
-            });
-        }
-    }
-
-    /// Records the signature of an extern, the first time it is called.
-    pub fn declare_extern(&mut self, name: &str, params: Vec<Ty>, ret: Ty) {
-        if !self.module.externs.iter().any(|e| e.name == name) {
-            self.module.externs.push(Extern {
-                name: name.to_owned(),
-                params,
-                ret,
-                durable: false,
-                tariff: true,
             });
         }
     }
@@ -190,12 +176,14 @@ pub(crate) fn word(p: &Package, res: Res, tail: &[String]) -> String {
     text
 }
 
-/// Lowers every flow and fn of a checked package, `@test` functions as `test` (ADR-0047).
-/// Session bodies have no IR until M5 (ADR-0033 decision 17). An `Err` is a compiler bug.
+/// Lowers every flow and fn of a checked package, `@test` functions as `test` (ADR-0047), and
+/// its sessions, whose steps' screens and bodies are synthetic fns and flows (ADR-0052);
+/// `steps` holds each input step's type. An `Err` is a compiler bug.
 pub fn lower(
     package: &Package,
     mir: &Mir,
     tcx: &TyCtxt,
+    steps: &HashMap<(nolos_hir::DefId, usize), nolos_types::TyId>,
     currencies: &CurrencyTable,
     name: &str,
 ) -> Result<Module, String> {
@@ -239,7 +227,94 @@ pub fn lower(
         let function = run(&mut cx, job).map_err(|e| format!("lowering `{name}`: {e}"))?;
         cx.module.functions.push(function);
     }
+    cx.sessions(steps)?;
     let mut module = cx.module;
     crate::finish::finish(&mut module);
     Ok(module)
+}
+
+impl Cx<'_> {
+    /// Each session, with its steps' input types, screen fns and body flows (ADR-0052 S7).
+    fn sessions(
+        &mut self,
+        types: &HashMap<(nolos_hir::DefId, usize), nolos_types::TyId>,
+    ) -> Result<(), String> {
+        let ms = |p: &Package, lit: &nolos_hir::ScalarLit| -> Result<u64, String> {
+            let text = p.text(lit.text);
+            let i = text
+                .find(|c: char| !c.is_ascii_digit() && c != '_')
+                .ok_or_else(|| format!("bad duration `{text}`"))?;
+            let n: u64 = text[..i]
+                .replace('_', "")
+                .parse()
+                .map_err(|_| format!("bad duration `{text}`"))?;
+            let unit = match &text[i..] {
+                "ms" => 1,
+                "s" => 1_000,
+                "m" => 60_000,
+                "h" => 3_600_000,
+                _ => return Err(format!("bad duration `{text}`")),
+            };
+            Ok(n * unit)
+        };
+        for (def, data) in self.p.defs.iter() {
+            let DefKind::Session {
+                budget,
+                size,
+                steps,
+            } = &data.kind
+            else {
+                continue;
+            };
+            let chars: String = self
+                .p
+                .text(size.text)
+                .chars()
+                .filter(char::is_ascii_digit)
+                .collect();
+            let mut out = Vec::new();
+            for (i, s) in steps.iter().enumerate() {
+                let input = match types.get(&(def, i)) {
+                    Some(&t) => Some(self.ty(t)?),
+                    None => None,
+                };
+                let call = |cx: &Self, d: Option<nolos_hir::DefId>| -> Option<StepCall> {
+                    let d = d?;
+                    let (DefKind::Fn(sig) | DefKind::Flow(sig)) = &cx.p.defs[d].kind else {
+                        return None;
+                    };
+                    let origin = sig.origin.as_ref()?;
+                    let args = origin
+                        .inputs
+                        .iter()
+                        .map(|x| match x {
+                            nolos_hir::SessionInput::Customer => "customer".to_owned(),
+                            nolos_hir::SessionInput::Key => "key".to_owned(),
+                            nolos_hir::SessionInput::Step(k) => steps
+                                .get(*k)
+                                .map_or_else(String::new, |s| cx.p.text(s.name.symbol).to_owned()),
+                        })
+                        .collect();
+                    Some(StepCall {
+                        fun: cx.def_name(d),
+                        args,
+                    })
+                };
+                out.push(SessionStep {
+                    name: self.p.text(s.name.symbol).to_owned(),
+                    within_ms: ms(self.p, &s.within)?,
+                    input,
+                    screen: call(self, s.screen),
+                    body: call(self, s.body),
+                });
+            }
+            self.module.sessions.push(Session {
+                name: self.def_name(def),
+                budget_ms: ms(self.p, budget)?,
+                chars: chars.parse().map_err(|_| "bad screen size".to_owned())?,
+                steps: out,
+            });
+        }
+        Ok(())
+    }
 }

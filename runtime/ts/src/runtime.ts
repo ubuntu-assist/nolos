@@ -14,7 +14,9 @@ import { journalValue } from "./journal-value.js";
 import { Ledger } from "./ledger.js";
 import { Outcome, Result } from "./outcome.js";
 import { Quote } from "./quote.js";
-import { Msisdn } from "./values.js";
+import { Customer, Msisdn } from "./values.js";
+import { Directory } from "./directory.js";
+import { runSession, SessionEnd, SessionSpec, UssdGateway } from "./session.js";
 
 /** A rail binding, as its adapter exposes it. Generated code declares each operation it calls. */
 export interface RailClient {
@@ -117,8 +119,8 @@ export interface Runtime<Rails = Record<string, RailClient>> {
   readonly checkpoints: Checkpoints;
   /** House accounts by their full name, `module::name`, as `nolos.toml` maps them. */
   readonly accounts: Readonly<Record<string, AccountRef>>;
-  /** Tariffs by their full name, until the compiler generates them (M5). */
-  readonly tariffs: Readonly<Record<string, (input: Amount) => Amount>>;
+  /** `Merchant::find` and `customer.verify_pin` (ADR-0052). */
+  readonly directory: Directory;
   readonly locale: Locale;
   /** `p.status()`: asks the binding the probe came from. */
   status(probe: HoldProbe | Probe<unknown>): Promise<Outcome<Receipt | unknown, Abort | Reason, HoldProbe | Probe<unknown>>>;
@@ -147,6 +149,15 @@ export interface Runtime<Rails = Record<string, RailClient>> {
     args: readonly unknown[],
     opts: { readonly invocationId: string },
   ): Promise<InvocationResult<T>>;
+  /**
+   * Plays session `name` of the `sessions` tables over `gateway` for `customer` (ADR-0052):
+   * each step body an invocation when the runtime has a durable store.
+   */
+  session(
+    name: string,
+    gateway: UssdGateway,
+    opts: { readonly sessionId: string; readonly customer: Customer },
+  ): Promise<SessionEnd>;
 }
 
 /** What `createRuntime` takes. */
@@ -160,7 +171,9 @@ export interface RuntimeOptions<Rails> {
   readonly notify?: Notifier;
   readonly checkpoints?: Checkpoints;
   readonly accounts?: Readonly<Record<string, AccountRef>>;
-  readonly tariffs?: Readonly<Record<string, (input: Amount) => Amount>>;
+  readonly directory?: Directory;
+  /** The generated modules' `sessions` tables, for `rt.session` (ADR-0052). */
+  readonly sessions?: Readonly<Record<string, SessionSpec<Rails>>>;
   readonly locale?: Locale;
   /** The durable functions `invoke` can run: the generated modules' `segments` tables. */
   readonly segments?: SegmentTable<Rails>;
@@ -252,7 +265,7 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
       defers,
       checkpoints: o.checkpoints ?? new CheckpointLog(),
       accounts: o.accounts ?? {},
-      tariffs: o.tariffs ?? {},
+      directory: o.directory ?? { findMerchant: missing("directory"), verifyPin: missing("directory") },
       locale: o.locale ?? "en",
       async status(probe) {
         const client = (o.rails as Record<string, RailClient | undefined>)[probe.binding];
@@ -273,6 +286,13 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
           return Promise.reject(new NolosInternalError("this runtime has no `segments` table to invoke"));
         }
         return dispatcher(o.segments).invoke(flow, args, opts.invocationId);
+      },
+      session(name, gateway, opts) {
+        const spec = o.sessions?.[name];
+        if (spec === undefined) {
+          return Promise.reject(new NolosInternalError(`no session \`${name}\``));
+        }
+        return runSession(rt, spec, gateway, { ...opts, durable: o.segments !== undefined && o.durable !== undefined });
       },
     };
     return rt;

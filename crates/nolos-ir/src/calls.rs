@@ -407,6 +407,7 @@ impl<'a> Lower<'_, 'a> {
             "checked_sub" => Op::AmountCheckedSub,
             "into_money" => Op::RemainderIntoMoney,
             "derive" => Op::IdemDerive,
+            "verify_pin" => Op::DirectoryVerifyPin,
             "apply" => Op::QuoteApply,
             "map" => Op::ListMap,
             "len" => Op::ListLen,
@@ -424,17 +425,14 @@ impl<'a> Lower<'_, 'a> {
         let (mut items, named) = self.call_args(args, span)?;
         match callee {
             Callee::Def(d) => {
-                let name = self.cx.def_name(*d);
-                if matches!(self.cx.p.defs[*d].kind, DefKind::Tariff { .. }) {
-                    let mut params = Vec::new();
-                    for item in &items {
-                        if let Item::Val(v) = item {
-                            params.push(self.value_ty(*v)?);
-                        }
+                // A tariff is its pure fn (ADR-0052 S8).
+                let target = match &self.cx.p.defs[*d].kind {
+                    DefKind::Tariff { func, .. } => {
+                        func.ok_or_else(|| "a tariff without its function".to_owned())?
                     }
-                    let ret = self.local_ty(dest.local)?;
-                    self.cx.declare_extern(&name, params, ret);
-                }
+                    _ => *d,
+                };
+                let name = self.cx.def_name(target);
                 items.extend(named.into_iter().map(|(_, i)| i));
                 self.call_def(name, items, dest, span)
             }
@@ -460,6 +458,7 @@ impl<'a> Lower<'_, 'a> {
                 let op = match (ty.as_str(), f.as_str()) {
                     ("IdemKey", "new") => Op::IdemNew,
                     ("IdemKey", "from") => Op::IdemFrom,
+                    ("Merchant", "find") => Op::DirectoryFindMerchant,
                     _ => return Err(format!("no IR for `{ty}::{f}`")),
                 };
                 self.op(op, items, named, dest, span)

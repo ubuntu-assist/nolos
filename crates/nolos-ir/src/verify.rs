@@ -718,9 +718,71 @@ pub fn verify(m: &Module) -> Result<(), Vec<String>> {
     errors.extend(crate::idem::check(m));
     errors.extend(crate::pending::check(m));
     errors.extend(crate::typestate::check(m));
+    errors.extend(sessions(m));
     if errors.is_empty() {
         Ok(())
     } else {
         Err(errors)
     }
+}
+
+/// Rule 14 (ADR-0052): a session step's screen is a `fn` returning `String`, its body a `flow`
+/// whose deadline is the step's budget, and each takes, one per parameter, `customer`, `key` or
+/// the name of an earlier step that waits for an input.
+fn sessions(m: &Module) -> Vec<String> {
+    let mut errors = Vec::new();
+    for s in &m.sessions {
+        let mut known = vec!["customer".to_owned(), "key".to_owned()];
+        for st in &s.steps {
+            let mut err = |e: String| {
+                errors.push(format!("rule 14: @{}: step {}: {e}", s.name, st.name));
+            };
+            for (screen, call) in [(true, &st.screen), (false, &st.body)] {
+                let Some(c) = call else { continue };
+                let Some(f) = m.functions.iter().find(|f| f.name == c.fun) else {
+                    err(format!("no function @{}", c.fun));
+                    continue;
+                };
+                if screen {
+                    let string = Ty::Con("String".to_owned(), Vec::new());
+                    if f.kind != FnKind::Fn || f.ret != string || !f.effects.is_empty() {
+                        err(format!("@{} is not a pure fn returning String", c.fun));
+                    }
+                } else {
+                    let within = format!("{}ms", st.within_ms);
+                    let deadline_ms = f.deadline.as_deref().and_then(|d| {
+                        let i = d.find(|ch: char| !ch.is_ascii_digit())?;
+                        let n: u64 = d[..i].parse().ok()?;
+                        Some(match &d[i..] {
+                            "ms" => n,
+                            "s" => n * 1_000,
+                            "m" => n * 60_000,
+                            "h" => n * 3_600_000,
+                            _ => return None,
+                        })
+                    });
+                    if f.kind != FnKind::Flow || deadline_ms != Some(st.within_ms) {
+                        err(format!("@{} is not a flow within {within}", c.fun));
+                    }
+                }
+                if f.params.len() != c.args.len() {
+                    err(format!(
+                        "@{} takes {} values, given {}",
+                        c.fun,
+                        f.params.len(),
+                        c.args.len()
+                    ));
+                }
+                for a in &c.args {
+                    if !known.contains(a) {
+                        err(format!("`{a}` is not a name of the session here"));
+                    }
+                }
+            }
+            if st.input.is_some() {
+                known.push(st.name.clone());
+            }
+        }
+    }
+    errors
 }

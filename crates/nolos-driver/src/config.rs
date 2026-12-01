@@ -18,6 +18,9 @@ pub struct Config {
     pub locales: Vec<String>,
     /// The budget analysis's latencies (ADR-0051): `[ledger] latency` and `[fx] quote_latency`.
     pub latencies: nolos_check::budgets::Latencies,
+    /// `[currencies] C = { max = "…" }`: each currency's largest amount in minor units, which
+    /// only N0602 reads (ADR-0052 S6).
+    pub amount_max: std::collections::BTreeMap<String, u128>,
 }
 
 /// The locales the runtime renders amounts in (ADR-0034 decision 4).
@@ -108,11 +111,13 @@ impl Config {
             fx_quote_ms: duration_setting(file, &table, "fx", "quote_latency")?
                 .unwrap_or(defaults.fx_quote_ms),
         };
+        let amount_max = amount_max(file, &table)?;
         Ok(Config {
             file,
             accounts,
             locales,
             latencies,
+            amount_max,
         })
     }
 }
@@ -160,6 +165,54 @@ fn duration_setting(
         _ => return Err(bad()),
     };
     Ok(Some(n.saturating_mul(unit_ms)))
+}
+
+/// `[currencies] C = { …, max = "10000000" }`: the largest amount of `C` in minor units, a string
+/// of digits (ADR-0052 S6). Other keys, such as the planned `scale`, are not read here. A `max`
+/// that is not a string of digits is N0909.
+fn amount_max(
+    file: FileId,
+    table: &toml::Spanned<DeTable<'_>>,
+) -> Result<std::collections::BTreeMap<String, u128>, Box<Diagnostic>> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some((_, sec)) = table
+        .get_ref()
+        .iter()
+        .find(|(k, _)| k.get_ref().as_ref() == "currencies")
+    else {
+        return Ok(out);
+    };
+    let DeValue::Table(sec) = sec.get_ref() else {
+        return Ok(out);
+    };
+    for (code, entry) in sec {
+        let DeValue::Table(entry) = entry.get_ref() else {
+            continue;
+        };
+        let Some((_, value)) = entry.iter().find(|(k, _)| k.get_ref().as_ref() == "max") else {
+            continue;
+        };
+        let parsed = match value.get_ref() {
+            DeValue::String(t) if !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) => {
+                t.parse::<u128>().ok()
+            }
+            _ => None,
+        };
+        let Some(n) = parsed else {
+            return Err(malformed(
+                file,
+                Some(value.span()),
+                format!(
+                    "`currencies.{}.max` in nolos.toml must be a string of digits",
+                    code.get_ref()
+                ),
+                "give the largest amount in minor units, e.g. `XAF = { max = \"10000000\" }` \
+                 (ADR-0052)",
+            ));
+        };
+        out.insert(code.get_ref().to_string(), n);
+    }
+    Ok(out)
 }
 
 /// `[build] locale`: one locale or a list of them, each in [`LOCALES`].

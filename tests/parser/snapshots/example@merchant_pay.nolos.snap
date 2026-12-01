@@ -7,10 +7,15 @@ input_file: examples/merchant_pay.nolos
   (rail MTN_MoMo GsmaMM_v1_2 (opt idempotency reject) (opt timeout duration:1500ms))
   (account fees (Account XAF))
   (session ussd PayMerchant duration:180s size:"182 chars"
-    (step ask_code duration:20s (-> MerchantCode))
-    (step ask_amount duration:20s (-> (Amount XAF int:0)))
-    (step confirm duration:30s (-> Pin))
+    (step ask_code duration:20s (screen (str "Merchant code:")) (-> MerchantCode))
+    (step ask_amount duration:20s
+      (screen (str "Amount to pay merchant " (interp ask_code) ":"))
+      (-> (Amount XAF int:0)))
+    (step confirm duration:30s
+      (screen (str "Pay " (interp ask_amount) " + 1% fee to " (interp ask_code) "? PIN:"))
+      (-> Pin))
     (step execute duration:4s
+      (screen (str "Request received. You will get an SMS."))
       (block
         (tail
           (match

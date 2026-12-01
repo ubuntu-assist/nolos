@@ -422,11 +422,13 @@ name = "nolos-check"
 version = "0.0.0"
 dependencies = [
  "la-arena",
+ "nolos-currency",
  "nolos-diagnostics",
  "nolos-hir",
  "nolos-mir",
  "nolos-rails",
  "nolos-span",
+ "nolos-syntax",
  "nolos-typeck",
  "nolos-types",
 ]

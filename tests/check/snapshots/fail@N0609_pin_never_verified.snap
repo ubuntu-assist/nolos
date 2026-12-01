@@ -1,0 +1,31 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0609]: PIN `confirm` is collected but never verified
+   --> fail/N0609_pin_never_verified.nolos:7:29
+   |  
+ 6 |     step confirm    within 20s -> Pin
+   |     --------------------------------- session `Skips` asks for it here
+ 7 |     step execute    within 4s {
+   | /-----------------------------^
+ 8 | |     if ask_amount > 100 XAF {
+ 9 | |       match customer.verify_pin(confirm) {
+10 | |         Ok(_)  => sms(customer.msisdn, "ok")
+   . |
+15 | |     }
+16 | |   }
+   | \---^ on this path the PIN is never verified
+   |  
+   = help: pass it to `customer.verify_pin(…)` in the first step body after it, on every path, before moving money; a PIN that is asked for and dropped protects nothing (ADR-0052)
+
+
+error[N0609]: PIN `confirm` is collected but never verified
+   --> fail/N0609_pin_never_verified.nolos:20:3
+   |
+20 |   step confirm within 20s -> Pin
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |   |
+   |   on this path the PIN is never verified
+   |   session `Drops` asks for it here
+   |
+   = help: pass it to `customer.verify_pin(…)` in the first step body after it, on every path, before moving money; a PIN that is asked for and dropped protects nothing (ADR-0052)

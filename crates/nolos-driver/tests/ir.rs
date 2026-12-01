@@ -257,6 +257,14 @@ fn rule_2_checks_every_instruction() {
         ),
         ("ledger.absorb", "ledger.absorb %m, %w"),
         ("fx.quote", "%v: Int = fx.quote USD, XAF, valid=1m, max=%u"),
+        (
+            "directory.verify_pin",
+            "%v: Result<(), Reason> = directory.verify_pin %i, %s",
+        ),
+        (
+            "directory.find_merchant",
+            "%v: Int = directory.find_merchant %s",
+        ),
         ("escalate", "escalate %i"),
         ("checkpoint", "checkpoint %i"),
         ("rail.call", "%v: Int = rail.call t::Nope::send(%h), key=%k"),

@@ -1,0 +1,174 @@
+import { Amount } from "./amount.js";
+import { NolosInternalError } from "./errors.js";
+import type { InvocationResult } from "./invocations.js";
+import { Pin } from "./pin.js";
+import type { Runtime } from "./runtime.js";
+import { idemFrom, msisdn } from "./values.js";
+import type { Customer, MerchantCode } from "./values.js";
+
+/**
+ * A USSD gateway as a session sees it (ADR-0052 S7). The host adapts its operator's API to it.
+ */
+export interface UssdGateway {
+  /** Shows `screen` and waits for the subscriber's answer: their text, or `undefined` after `timeoutMs`. */
+  ask(screen: string, timeoutMs: number): Promise<string | undefined>;
+  /** Ends the USSD session, with a last screen if there is one. */
+  end(screen?: string): Promise<void>;
+}
+
+/** What a step asks for, as the runtime reads it from the subscriber's text. */
+export type StepInput =
+  | { readonly type: "MerchantCode" }
+  | { readonly type: "Pin" }
+  | { readonly type: "Msisdn" }
+  | { readonly type: "Int" }
+  | { readonly type: "String" }
+  | { readonly type: "Amount"; readonly currency: string; readonly scale: number };
+
+/** A step's screen fn or body, and the session names it takes, in order. */
+export interface StepCall<R> {
+  readonly args: readonly string[];
+  readonly run: (rt: Runtime<R>, args: readonly unknown[]) => Promise<unknown>;
+}
+
+/** One step of a generated session. */
+export interface SessionStepSpec<R> {
+  readonly name: string;
+  readonly withinMs: number;
+  readonly input?: StepInput;
+  readonly screen?: StepCall<R>;
+  /** The body's synthetic flow: invoked by `flow` when the runtime can, else run directly. */
+  readonly body?: StepCall<R> & { readonly flow: string };
+}
+
+/** A generated session: its budget, screen size and steps (ADR-0052). */
+export interface SessionSpec<R> {
+  readonly budgetMs: number;
+  readonly chars: number;
+  readonly steps: readonly SessionStepSpec<R>[];
+}
+
+/** How a session ended. */
+export type SessionEnd =
+  | { readonly tag: "Done" }
+  /** An input step timed out: nothing was done. */
+  | { readonly tag: "NoAnswer"; readonly step: string }
+  /** A body outlived its step: the session ended, the body ran on, and its screen went by SMS. */
+  | { readonly tag: "TimedOut"; readonly step: string; readonly result: unknown };
+
+/** The subscriber's text as `input`'s type, or `undefined` if it is not one (they are asked again). */
+export function parseInput(input: StepInput, text: string): unknown {
+  const t = text.trim();
+  switch (input.type) {
+    case "MerchantCode":
+      return /^[0-9A-Za-z]{1,12}$/.test(t) ? (t as MerchantCode) : undefined;
+    case "Pin":
+      return /^\d{4,12}$/.test(t) ? new Pin(t) : undefined;
+    case "Msisdn":
+      try {
+        return msisdn(t);
+      } catch {
+        return undefined;
+      }
+    case "Int":
+      return /^-?\d{1,19}$/.test(t) ? BigInt(t) : undefined;
+    case "String":
+      return t;
+    case "Amount": {
+      const m = /^(\d{1,19})(?:\.(\d+))?$/.exec(t);
+      if (m === null) {
+        return undefined;
+      }
+      const frac = m[2] ?? "";
+      if (frac.length > input.scale) {
+        return undefined;
+      }
+      const minor = BigInt((m[1] as string) + frac.padEnd(input.scale, "0"));
+      return Amount.of(minor, input.currency, input.scale);
+    }
+  }
+}
+
+/** Waits `ms` milliseconds, then resolves `"timeout"`; `cancel` stops the timer. */
+function timer(ms: number): { done: Promise<"timeout">; cancel: () => void } {
+  let handle: ReturnType<typeof setTimeout> | undefined;
+  const done = new Promise<"timeout">((resolve) => {
+    handle = setTimeout(() => resolve("timeout"), Math.max(0, ms));
+  });
+  return { done, cancel: () => clearTimeout(handle) };
+}
+
+/**
+ * Plays session `spec` over `gateway` for `customer` (ADR-0052 S7). Each input step shows its
+ * screen and waits for an answer within its budget; a bad answer is asked for again. Each body
+ * runs as an invocation of its synthetic flow, `ussd:<session>:<step>`, when the runtime has a
+ * durable store, any `Pin` passed in memory only. A step without an input shows its screen as
+ * the session's last. A body that outlives its step ends the USSD session but runs on, as a flow
+ * would, and its screen goes to the customer by SMS.
+ */
+export async function runSession<R>(
+  rt: Runtime<R>,
+  spec: SessionSpec<R>,
+  gateway: UssdGateway,
+  opts: { readonly sessionId: string; readonly customer: Customer; readonly durable?: boolean },
+): Promise<SessionEnd> {
+  const names = new Map<string, unknown>([
+    ["customer", opts.customer],
+    ["key", idemFrom(opts.sessionId)],
+  ]);
+  const values = (call: StepCall<R>) =>
+    call.args.map((a) => {
+      if (!names.has(a)) {
+        throw new NolosInternalError(`session name \`${a}\` is not bound`);
+      }
+      return names.get(a);
+    });
+  let ended = false;
+  for (const step of spec.steps) {
+    const screen = step.screen === undefined ? undefined : String(await step.screen.run(rt, values(step.screen)));
+    if (step.input !== undefined) {
+      const deadline = rt.clock.now() + step.withinMs;
+      let value: unknown;
+      while (value === undefined) {
+        const left = deadline - rt.clock.now();
+        const text = left > 0 ? await gateway.ask(screen ?? "", left) : undefined;
+        if (text === undefined) {
+          await gateway.end();
+          return { tag: "NoAnswer", step: step.name };
+        }
+        value = parseInput(step.input, text);
+      }
+      names.set(step.name, value);
+      continue;
+    }
+    if (step.body !== undefined) {
+      const body = step.body;
+      const args = values(body);
+      const run: Promise<unknown> =
+        opts.durable === true
+          ? rt.invoke(body.flow, args, { invocationId: `ussd:${opts.sessionId}:${step.name}` }).then((r: InvocationResult) => r)
+          : body.run(rt, args);
+      const clock = timer(step.withinMs);
+      const first = await Promise.race([run.then(() => "done" as const), clock.done]);
+      clock.cancel();
+      if (first === "timeout") {
+        // The USSD session is over; the body is not: it ends as a flow would.
+        await gateway.end();
+        const result = await run;
+        if (screen !== undefined) {
+          await rt.notify.sms(opts.customer.msisdn, screen, `ussd:${opts.sessionId}:${step.name}:screen`);
+        }
+        return { tag: "TimedOut", step: step.name, result };
+      }
+    }
+    if (screen !== undefined) {
+      await gateway.end(screen);
+      ended = true;
+      break;
+    }
+  }
+  if (!ended) {
+    await gateway.end();
+  }
+  return { tag: "Done" };
+}

@@ -366,13 +366,15 @@ pub enum RailVal {
     Lit(ScalarLit),
 }
 
-/// `step name within D [-> T] [{ … }]` in a session.
+/// `step name within D [screen "…"] [-> T] [{ … }]` in a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
     /// Step name.
     pub name: Name,
     /// Worst-case budget (a duration literal).
     pub within: ScalarLit,
+    /// The text the step shows: a string literal (ADR-0052).
+    pub screen: Option<ExprId>,
     /// The value the step collects, if any.
     pub ret: Option<TypeId>,
     /// Code run by the step, if any.

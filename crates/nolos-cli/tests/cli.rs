@@ -31,11 +31,15 @@ fn check_p2p_reports_the_checks_offline_stops() {
     assert!(!err.contains("error["), "{err}");
 }
 
-/// Unchecked session step bodies are reported as a note.
+/// Session step bodies are checked (ADR-0052): `merchant_pay` gets no N0004, which is retired,
+/// and no error of its own; only offline.nolos's N0916 stops the package.
 #[test]
-fn check_reports_unchecked_session_bodies_as_a_note() {
+fn check_checks_session_bodies() {
     let out = nolos(&["check", "examples/merchant_pay.nolos"]);
-    assert!(stderr(&out).contains("note[N0004]"), "{}", stderr(&out));
+    let err = stderr(&out);
+    assert!(!err.contains("N0004"), "{err}");
+    assert!(!err.contains("error["), "{err}");
+    assert!(err.contains("`examples/offline.nolos` has errors"), "{err}");
 }
 
 /// ADR-0038: `leaks` drops a hold (N0102), which only linearity sees. While `broken` has a type

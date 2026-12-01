@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0604]: step `execute` of session `Pay` worst case 6200ms exceeds deadline 4s
+  --> fail/N0604_step_over_budget.nolos:9:26
+  |
+9 |   step execute    within 4s {
+  |                          ^^ the worst case is 6200ms
+  |
+  = help: a rail call costs twice its binding's timeout (the request and its one lookup), a status request one timeout, each ledger instruction the ledger latency; tighten a binding's `timeout`, move work into a `defer`, or raise the deadline (ADR-0051)

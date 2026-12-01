@@ -1,0 +1,23 @@
+// N0602: a screen's worst-case length must fit the session's screen size (ADR-0052 S6). Literal
+// text counts in GSM-7 septets, an amount its longest rendering (the largest `i64` without a
+// `[currencies]` max), an `Msisdn` 16; a `String` with no `@max_len` has no bound; and a
+// character outside GSM-7 makes the screen UCS-2, which halves the limit.
+session ussd Long(60s, 40 chars) {
+  step ask_amount within 20s screen "How much do you want to send today?" -> Amount<XAF,0>
+  step confirm    within 20s screen "Send {ask_amount} to the shop?" -> Pin
+  step execute    within 4s  screen "Sent → {customer.msisdn}" {
+    match customer.verify_pin(confirm) {
+      Ok(_)  => sms(customer.msisdn, "ok")
+      Err(_) => sms(customer.msisdn, "wrong PIN")
+    }
+  }
+}
+
+session ussd Name(60s, 182 chars) {
+  step ask_code within 20s screen "Code:" -> MerchantCode
+  step show     within 4s  screen "Shop: {shop_name(ask_code)}"
+}
+
+fn shop_name(code: MerchantCode) -> String {
+  "shop"
+}

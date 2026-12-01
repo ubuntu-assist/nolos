@@ -3,7 +3,63 @@ source: crates/nolos-driver/tests/ir.rs
 ---
 module merchant_pay
 rail merchant_pay::MTN_MoMo : rails::gsma::GsmaMM_v1_2 timeout 1500ms
+session @merchant_pay::PayMerchant within 180000ms chars 182 {
+  step ask_code within 20000ms input MerchantCode screen=@merchant_pay::PayMerchant$ask_code$screen(customer, key)
+  step ask_amount within 20000ms input Amount<XAF, 0> screen=@merchant_pay::PayMerchant$ask_amount$screen(customer, key, ask_code)
+  step confirm within 30000ms input Pin screen=@merchant_pay::PayMerchant$confirm$screen(customer, key, ask_code, ask_amount)
+  step execute within 4000ms screen=@merchant_pay::PayMerchant$execute$screen(customer, key, ask_code, ask_amount, confirm) body=@merchant_pay::PayMerchant$execute(customer, key, ask_code, ask_amount, confirm)
+}
 defer #1 (Merchant, Amount<XAF, 0>, Collection<MTN_MoMo, XAF, ι2>) committed=@merchant_pay::pay$d0$committed, aborted=@merchant_pay::pay$d0$aborted, timeout=@merchant_pay::pay$d0$timeout
+
+fn @merchant_pay::PayMerchant$ask_code$screen(%customer: Customer, %key: IdemKey) -> String effects{} audit {
+bb0:
+  %t0: String = const.str "Merchant code:"
+  return %t0
+}
+
+fn @merchant_pay::PayMerchant$ask_amount$screen(%customer: Customer, %key: IdemKey, %ask_code: MerchantCode) -> String effects{} audit {
+bb0:
+  %t0: String = format "Amount to pay merchant ", %ask_code, ":"
+  return %t0
+}
+
+fn @merchant_pay::PayMerchant$confirm$screen(%customer: Customer, %key: IdemKey, %ask_code: MerchantCode, %ask_amount: Amount<XAF, 0>) -> String effects{} audit {
+bb0:
+  %t0: String = format "Pay ", %ask_amount, " + 1% fee to ", %ask_code, "? PIN:"
+  return %t0
+}
+
+fn @merchant_pay::PayMerchant$execute$screen(%customer: Customer, %key: IdemKey, %ask_code: MerchantCode, %ask_amount: Amount<XAF, 0>, %confirm: Pin) -> String effects{} audit {
+bb0:
+  %t0: String = const.str "Request received. You will get an SMS."
+  return %t0
+}
+
+flow @merchant_pay::PayMerchant$execute(%customer: Customer, %key: IdemKey, %ask_code: MerchantCode, %ask_amount: Amount<XAF, 0>, %confirm: Pin) -> () within 4s wcet 3300ms effects{journal,ledger,notify,rail(merchant_pay::MTN_MoMo),reconcile} durable audit {
+bb0:
+  %t6: Result<(), Reason> = directory.verify_pin %customer, %confirm
+  switch.result %t6, ok: bb1, err: bb2
+bb1(%payload: ()):
+  %t7: Option<Merchant> = directory.find_merchant %ask_code
+  switch.enum %t7, [Some: bb4, None: bb5]
+bb2(%payload.1: Reason):
+  %t10: String = const.str "Wrong PIN, nothing was paid"
+  %msisdn: Msisdn = read %customer, field=msisdn
+  notify.sms %msisdn, %t10
+  jump bb3
+bb3:
+  return ()
+bb4(%m: Merchant):
+  call @merchant_pay::pay(%customer, %m, %ask_amount, %key), frame=#seg_1, live=[]
+  jump bb6
+bb5:
+  %t9: String = format "Unknown merchant ", %ask_code
+  %msisdn.1: Msisdn = read %customer, field=msisdn
+  notify.sms %msisdn.1, %t9
+  jump bb6
+bb6:
+  jump bb3
+}
 
 flow @merchant_pay::pay(%c: Customer, %m: Merchant, %amt: Amount<XAF, 0>, %key: IdemKey) -> () within 4s wcet 3200ms effects{journal,ledger,notify,rail(merchant_pay::MTN_MoMo),reconcile} durable audit {
 bb0:

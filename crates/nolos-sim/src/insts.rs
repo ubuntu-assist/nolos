@@ -4,6 +4,7 @@
 use nolos_ir::{Inst, Item, Op, Ty};
 
 use crate::interp::{amount_of, amount_ty, hold_of, int_of, str_of, Interp, Seg};
+use crate::testing::{UNKNOWN_MERCHANT, WRONG_PIN};
 use crate::value::{millis, Amount, Decimal, Value};
 use crate::world::{DeferRow, Frame, Outbox, RowState, RunRec, World};
 use crate::SimError;
@@ -29,6 +30,8 @@ impl Interp<'_> {
             | Op::LedgerSplitBy
             | Op::LedgerConvert
             | Op::LedgerAbsorb
+            | Op::DirectoryVerifyPin
+            | Op::DirectoryFindMerchant
             | Op::Escalate => w.charge(&seg.owner, self.p.ledger_ms),
             Op::FxQuote => w.charge(&seg.owner, self.p.fx_quote_ms),
             _ => {}
@@ -282,6 +285,21 @@ impl Interp<'_> {
             }
             Op::IdemNew => Value::Str(format!("new-{}", w.journal.len())),
             Op::IdemFrom => Value::Str(crate::idem_from(&p(0)?)),
+            // The simulated directory (`08` §3, ADR-0052): any PIN but `0000` is right, and
+            // any code but `0` is the fixture merchant.
+            Op::DirectoryVerifyPin => match p(1)? {
+                Value::Str(pin) if pin == WRONG_PIN => {
+                    Value::Enum("Err".into(), vec![Value::Str("wrong_pin".into())])
+                }
+                _ => Value::Enum("Ok".into(), vec![Value::Unit]),
+            },
+            Op::DirectoryFindMerchant => match (p(0)?, w.fixtures.get("test_merchant")) {
+                (Value::Str(code), _) if code == UNKNOWN_MERCHANT => {
+                    Value::Enum("None".into(), Vec::new())
+                }
+                (_, Some(m)) => Value::Enum("Some".into(), vec![m.clone()]),
+                (_, None) => Value::Enum("None".into(), Vec::new()),
+            },
             Op::IdemDerive => Value::Str(crate::idem_derive(&str_of(&p(0)?)?, &p(1)?)),
             Op::LedgerReserve => {
                 let (wallet, amount) = (p(0)?, amount_of(&p(1)?)?);

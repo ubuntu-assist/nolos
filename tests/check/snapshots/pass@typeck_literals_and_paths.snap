@@ -30,7 +30,11 @@ source: crates/nolos-driver/tests/check.rs
       (let charge#2 (call typeck_literals_and_paths::fee a#0))
       (let pending#3 typeck_literals_and_paths::Status::Pending)
       (let currency#4 cur:USD)
-      (tail (call typeck_literals_and_paths::Status::Done charge#2)))))
+      (tail (call typeck_literals_and_paths::Status::Done charge#2))))
+  (fn fee$fee
+    (params (param amount#0 (prelude:Amount cur:XAF int:0)))
+    (ret (prelude:Amount cur:XAF int:0))
+    (block (tail money:"100 XAF"))))
 
 (module typeck_literals_and_paths
   (fn literals
@@ -50,4 +54,5 @@ source: crates/nolos-driver/tests/check.rs
     (acct#1 Account<XAF>)
     (charge#2 Amount<XAF, 0>)
     (pending#3 Status)
-    (currency#4 Currency)))
+    (currency#4 Currency))
+  (fn fee$fee (fn(Amount<XAF, 0>) -> Amount<XAF, 0>) (amount#0 Amount<XAF, 0>)))

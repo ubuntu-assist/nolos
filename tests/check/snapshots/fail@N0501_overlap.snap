@@ -1,0 +1,23 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0501]: tariff ranges overlap
+  --> fail/N0501_overlap.nolos:5:3
+  |
+4 |   0 XAF ..= 5000 XAF     => 100 XAF
+  |   ------------------ the other band
+5 |   5000 XAF ..= 50000 XAF => 1.5% round up
+  |   ^^^^^^^^^^^^^^^^^^^^^^ 5000 XAF is also in this band
+  |
+  = help: each amount must fall in exactly one band of `fee`, or its fee would depend on the order of the bands; make each band start right after the previous one ends (ADR-0052)
+
+
+error[N0501]: tariff ranges overlap
+   --> fail/N0501_overlap.nolos:11:3
+   |
+10 |   0 USD ..        => 0.50 USD
+   |   ----- the other band
+11 |   100.00 USD ..   => 1.00 USD
+   |   ^^^^^^^^^^ 100.00 USD is also in this band
+   |
+   = help: each amount must fall in exactly one band of `open_twice`, or its fee would depend on the order of the bands; make each band start right after the previous one ends (ADR-0052)

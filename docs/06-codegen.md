@@ -38,6 +38,12 @@ Nolos runtime library for that host (`07-runtime.md`).
   `.ts` per Nolos module, an `index.ts`
   barrel (`export * as p2p from "./p2p.js"`) and `nolos.manifest.json`. The output is
   deterministic: the same IR gives the same bytes.
+- **Sessions (ADR-0052):** a module with sessions exports `sessions`, each `{ budgetMs, chars,
+  steps }` for `rt.session`: a step's budget, the input it reads (`{ type: "Amount", currency,
+  scale }`, `"MerchantCode"`, `"Pin"`, …), its screen fn and its body flow, each with the session
+  names it takes and a `run(rt, args)` that calls the generated function. A tariff is an ordinary
+  pure function, `<tariff>$fee(rt, amount)`; there is no `rt.tariffs`. `Merchant::find` and
+  `customer.verify_pin` call `rt.directory`.
 - **Segments table:** every module exports `segments`, its durable flows and fns by full name,
   each `{ hash, segments }`, spread with the tables of the modules it imports, for
   `createRuntime({ segments })` and `rt.invoke` (ADR-0043). The manifest says `"crashSafe": true`.

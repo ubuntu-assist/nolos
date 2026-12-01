@@ -42,7 +42,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0001 | unknown name `{name}` | resolve |
 | N0002 | `{name}` is defined more than once | resolve |
 | N0003 | `{name}` is private to module `{m}` | resolve |
-| N0004 | the body of session step `{s}` is not checked until M5 (note, ADR-0026) | resolve (note) |
+| N0004 | retired (ADR-0052): was "the body of session step `{s}` is not checked until M5"; step bodies are checked, and the code is never reused | — |
 | N0005 | `{name}` is a currency code and cannot be used as a name (ADR-0026) | resolve |
 | N0006 | retired (ADR-0047): was "the test prelude in `{f}` is not type-checked until M4"; the test prelude is type-checked, and the code is never reused | — |
 | N0010 | unexpected character | lexer |
@@ -96,16 +96,17 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0401 | `IdemKey::new()` is only allowed in tests | idempotency |
 | N0402 | idempotency key `{k}` used for two rail calls on one path | idempotency |
 | N0403 | rail call requires an idempotency key | idempotency |
-| N0501 | tariff ranges overlap | tariffs |
-| N0502 | tariff ranges leave a gap at {amount} | tariffs |
-| N0601 | session `{s}` worst case {t} exceeds budget {b} | budgets |
-| N0602 | screen text at step `{step}` may exceed {n} chars (max {m}) | budgets |
+| N0501 | tariff ranges overlap (ADR-0052) | tariffs |
+| N0502 | tariff ranges leave a gap at {amount} (ADR-0052) | tariffs |
+| N0601 | session `{s}` worst case {t} exceeds budget {b}: the steps' `within` budgets add up to `t` (ADR-0052) | budgets |
+| N0602 | screen text at step `{step}` may be {n} chars (max {m}), or has no maximum length (ADR-0052) | budgets |
 | N0603 | effect `{e}` not allowed inside reconcile (includes `reserve`, `hold_funds`, `expect`, directly or through a callee; ADR-0051) | effects |
-| N0604 | flow `{f}` worst case {t} exceeds deadline {d} (ADR-0051) | budgets |
+| N0604 | flow `{f}` (or step `{s}` of session `{x}`) worst case {t} exceeds deadline {d} (ADR-0051, ADR-0052) | budgets |
 | N0605 | loop over list of unknown length in a deadline-bound flow (ADR-0051) | budgets |
 | N0606 | the function passed to `split_by` must be pure | effects |
 | N0607 | a request cannot run inside a lambda, and a function that needs a durable frame cannot be a value (ADR-0033) | effects |
 | N0608 | PIN `{x}` is still needed after a checkpoint, which would persist it (ADR-0043) | effects |
+| N0609 | PIN `{s}` is collected but never verified (ADR-0052) | sessions |
 | N0701 | recursion is not allowed in Nolos | control flow |
 | N0702 | `assert` is only allowed in @test functions | resolve |
 | N0703 | `@audit(off)` needs a reason | resolve |

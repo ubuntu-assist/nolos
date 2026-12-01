@@ -355,19 +355,24 @@ impl<'p> Checker<'p> {
             (Res::Def(d), [op]) if matches!(self.p.defs[d].kind, DefKind::Rail { .. }) => {
                 Some(self.rail_call(bx, d, *op, args, span))
             }
-            (Res::PreludeType(PreludeType::IdemKey), [f]) => {
+            (Res::PreludeType(t @ (PreludeType::IdemKey | PreludeType::Merchant)), [f]) => {
+                // `IdemKey::from`, `Merchant::find` (ADR-0052): `@static` members.
+                let receiver = match t {
+                    PreludeType::Merchant => Ty::Handle(nolos_types::Handle::Merchant),
+                    _ => Ty::IdemKey,
+                };
                 let name = self.p.text(f.symbol).to_owned();
                 let method = self
-                    .receiver_block(&Ty::IdemKey)
+                    .receiver_block(&receiver)
                     .and_then(|(block, env)| block.methods.get(&name).map(|m| (m, env)))
                     .filter(|(m, _)| m.receiver == SigReceiver::Static);
                 Some(match method {
                     Some((m, mut env)) => {
-                        let what = format!("IdemKey::{name}");
+                        let what = format!("{}::{name}", t.as_str());
                         self.call_signature(bx, &what, m, &mut env, args, span)
                     }
                     None => {
-                        self.no_member(f.span, &name, "IdemKey");
+                        self.no_member(f.span, &name, t.as_str());
                         err
                     }
                 })

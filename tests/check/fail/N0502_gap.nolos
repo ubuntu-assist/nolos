@@ -1,0 +1,10 @@
+// N0502: an amount no band covers has no fee. Here 5001 XAF is between two bands, the first band
+// starts above 0, and the last band is closed (ADR-0052 S8).
+tariff fee: Amount<XAF,0> -> Amount<XAF,0> {
+  0 XAF ..= 5000 XAF      => 100 XAF
+  5002 XAF ..= 50000 XAF  => 1.5% round up
+}
+
+tariff from_one: Amount<USD,2> -> Amount<USD,2> {
+  0.01 USD .. => 0.50 USD
+}

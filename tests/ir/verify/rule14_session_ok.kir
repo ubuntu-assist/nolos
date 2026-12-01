@@ -1,0 +1,17 @@
+; A valid session (ADR-0052): a screen fn, an input step, and a body flow within its step's budget.
+module t
+session @t::S within 60000ms chars 182 {
+  step ask within 20000ms input Int screen=@t::S$ask$screen(customer, key)
+  step go within 4000ms body=@t::S$go(customer, key, ask)
+}
+
+fn @t::S$ask$screen(%customer: Customer, %key: IdemKey) -> String effects{} {
+bb0:
+  %s: String = const.str "Number:"
+  return %s
+}
+
+flow @t::S$go(%customer: Customer, %key: IdemKey, %ask: Int) -> () within 4s effects{} {
+bb0:
+  return ()
+}

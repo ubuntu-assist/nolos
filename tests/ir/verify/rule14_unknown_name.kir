@@ -1,0 +1,12 @@
+; expect: rule 14
+; A step takes only `customer`, `key` and earlier inputs (ADR-0052).
+module t
+session @t::S within 60000ms chars 182 {
+  step go within 4000ms body=@t::S$go(customer, later)
+  step later within 20000ms input Int
+}
+
+flow @t::S$go(%customer: Customer, %later: Int) -> () within 4s effects{} {
+bb0:
+  return ()
+}

@@ -5,7 +5,9 @@
 //! shared clock, and report what the rails saw.
 //!
 //! - `POST /scenario {"flow", "fault": {"name", "arg"} | null}`: the fixture arguments, wallets,
-//!   accounts, tariffs, and the reference run's trace, result and violations.
+//!   accounts, the merchant the simulated directory finds, and the reference run's trace,
+//!   result and violations. Tariffs are functions of the generated code, and a `Pin` argument
+//!   is `{"pin": …}` (ADR-0052).
 //! - `POST /clock {"now"}`: the rails decide what is due by `now`; the deposits they made.
 //! - `GET /flows`: the flows that reach a rail call.
 //! - `GET /next`: when the rails next decide something by themselves.
@@ -21,7 +23,7 @@ use std::path::PathBuf;
 
 use nolos_currency::CurrencyTable;
 use nolos_rails::{parse_major, Adapter, Custody, Field, Json as Template, Method, OpDef, ParamTy};
-use nolos_sim::diff::{fixture_args, trace, typed};
+use nolos_sim::diff::{trace, typed, typed_args};
 use nolos_sim::faults::FaultSet;
 use nolos_sim::json::{parse, Json};
 use nolos_sim::ledger::Ledger;
@@ -43,7 +45,6 @@ struct Scenario {
 
 struct State {
     program: Program,
-    tariffs: Json,
     adapters: BTreeMap<String, &'static Adapter>,
     scenario: Option<Scenario>,
 }
@@ -73,9 +74,7 @@ fn error(code: u16, why: &str) -> Reply {
 
 /// Runs the server until the process is stopped.
 pub fn serve(paths: &[PathBuf], port: u16) -> u8 {
-    let Loaded {
-        program, tariffs, ..
-    } = match load(paths) {
+    let Loaded { program, .. } = match load(paths) {
         Ok(l) => l,
         Err(code) => return code,
     };
@@ -107,7 +106,6 @@ pub fn serve(paths: &[PathBuf], port: u16) -> u8 {
     let _ = std::io::stdout().flush();
     let mut state = State {
         program,
-        tariffs: Json::Obj(tariffs),
         adapters,
         scenario: None,
     };
@@ -260,12 +258,7 @@ fn scenario(state: &mut State, body: &str) -> Result<Reply, String> {
             ),
         ),
     ]);
-    let args = fixture_args(p, flow).map_err(|e| e.to_string())?;
-    let args = args
-        .iter()
-        .map(typed)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
+    let args = typed_args(p, flow).map_err(|e| e.to_string())?;
     // The fixtures' wallets, as the reference opened them.
     let fixtures = Sim::with_fixtures(p).map_err(|e| e.to_string())?;
     let wallets = fixtures
@@ -282,6 +275,11 @@ fn scenario(state: &mut State, body: &str) -> Result<Reply, String> {
         .iter()
         .map(|(name, (id, c))| (name.clone(), Json::Arr(vec![s(id), s(c)])))
         .collect();
+    // The merchant the simulated directory finds (ADR-0052), for the host's own directory.
+    let merchant = match fixtures.w.fixtures.get("test_merchant") {
+        Some(m) => typed(m).map_err(|e| e.to_string())?,
+        None => Json::Null,
+    };
     let bindings: Vec<(String, String)> = p
         .module
         .rails
@@ -314,7 +312,7 @@ fn scenario(state: &mut State, body: &str) -> Result<Reply, String> {
         ("args".into(), Json::Arr(args)),
         ("wallets".into(), Json::Arr(wallets)),
         ("accounts".into(), Json::Obj(accounts)),
-        ("tariffs".into(), state.tariffs.clone()),
+        ("merchant".into(), merchant),
         ("reference".into(), reference),
     ])))
 }

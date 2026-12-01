@@ -164,6 +164,9 @@ fn plain(name: &str) -> Option<Ty> {
         "Insufficient" => Ty::Insufficient,
         "IdemKey" => Ty::IdemKey,
         "Wallet" => Ty::Handle(Handle::Wallet),
+        "Merchant" => Ty::Handle(Handle::Merchant),
+        "MerchantCode" => Ty::MerchantCode,
+        "Pin" => Ty::Pin,
         _ => return None,
     })
 }

@@ -267,27 +267,25 @@ fn roadmap_section(m: &str) -> String {
     rest[..end].to_owned()
 }
 
-/// ADR-0026 settled point (a): session step bodies are unchecked until M5, and this test fails
-/// as soon as any M5 item is ticked while they still are, so the gap cannot stay silent.
+/// ADR-0052, replacing ADR-0026 settled point (a)'s tripwire: session step bodies are resolved
+/// and checked, and N0004 is retired. No program, the examples included, ever gets it again, and
+/// the code is never reused.
 #[test]
-fn session_bodies_are_checked_once_m5_starts() {
+fn session_bodies_are_checked_and_n0004_is_retired() {
     let base = root().join("examples");
-    let run = run(&base.join("merchant_pay.nolos"), &base, &[]);
-    let unchecked = run
-        .diagnostics
-        .iter()
-        .any(|d| d.code.to_string() == "N0004");
-    let m5_started = roadmap_section("M5").contains("- [x]");
+    let run = run(&base, &base, &["offline.nolos"]);
     assert!(
-        !(m5_started && unchecked),
-        "M5 has started, but session step bodies are still not checked (N0004): resolve and \
-         type-check them, then remove N0004 (ADR-0026 decision 11)"
+        !run.diagnostics
+            .iter()
+            .any(|d| d.code.to_string() == "N0004"),
+        "N0004 is retired (ADR-0052): session step bodies are checked"
     );
-    // Until then the note must be there: a silently unchecked body is the failure mode.
-    assert!(
-        m5_started || unchecked,
-        "N0004 is missing for merchant_pay.nolos"
-    );
+    let registry = fs::read_to_string(root().join("docs/09-diagnostics.md")).unwrap();
+    let row = registry
+        .lines()
+        .find(|l| l.starts_with("| N0004 |"))
+        .expect("09 keeps N0004's row, so the code is never reused");
+    assert!(row.contains("retired (ADR-0052)"), "{row}");
 }
 
 /// The negative example of `docs/12-examples.md` is rejected as it is written there.

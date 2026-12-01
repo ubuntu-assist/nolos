@@ -5,12 +5,14 @@ use std::collections::HashMap;
 
 use nolos_diagnostics::{codes, Diagnostic, Label};
 use nolos_hir::{
-    builtin_package, Audit, Def, DefId, DefKind, Field, ModRef, ModuleId, Namespace, PreludeType,
-    Res, Rounding, ScalarLit, Step, TariffRow, TariffValue, Ty, TyArg, TyId, TyKind, Visibility,
+    builtin_package, Audit, Def, DefId, DefKind, Field, ModRef, ModuleId, Name, Namespace, Origin,
+    PreludeType, Res, Rounding, ScalarLit, SessionInput, Step, StepPart, TariffRow, TariffValue,
+    Ty, TyArg, TyId, TyKind, Visibility,
 };
 use nolos_syntax::ast::{self, ItemKind, TariffVal, TypeBody, TypeExprKind};
 use nolos_syntax::Symbol;
 
+use crate::body::{SyntheticRoot, SyntheticSig};
 use crate::{suggest, Resolver};
 
 /// Generic parameters in scope while resolving a `type` declaration.
@@ -49,10 +51,10 @@ impl Resolver<'_> {
                     output,
                     rows,
                     ..
-                } => DefKind::Tariff {
-                    input: self.ty(m, &Generics::new(), *input),
-                    output: self.ty(m, &Generics::new(), *output),
-                    rows: rows
+                } => {
+                    let input = self.ty(m, &Generics::new(), *input);
+                    let output = self.ty(m, &Generics::new(), *output);
+                    let rows: Vec<TariffRow> = rows
                         .iter()
                         .map(|row| {
                             let lo = self.scalar(m, &row.lo);
@@ -66,11 +68,29 @@ impl Resolver<'_> {
                             };
                             TariffRow { lo, hi, value }
                         })
-                        .collect(),
-                },
-                ItemKind::Session { steps, .. } => DefKind::Session {
-                    steps: self.steps(m, steps),
-                },
+                        .collect();
+                    let func = self.tariff_def(m, def, input, output, &rows, item.span);
+                    DefKind::Tariff {
+                        input,
+                        output,
+                        rows,
+                        func,
+                    }
+                }
+                ItemKind::Session {
+                    budget,
+                    screen,
+                    steps,
+                    ..
+                } => {
+                    let budget = self.scalar(m, budget);
+                    let size = self.scalar(m, screen);
+                    DefKind::Session {
+                        budget,
+                        size,
+                        steps: self.steps(m, def, steps),
+                    }
+                }
                 ItemKind::Account { ty, .. } => DefKind::Account {
                     ty: self.ty(m, &Generics::new(), *ty),
                 },
@@ -123,11 +143,25 @@ impl Resolver<'_> {
                         .iter()
                         .map(|a| self.sym(m, a.name.symbol))
                         .collect();
+                    let max_len = f.annotations.iter().find_map(|a| {
+                        if self.ast(m).text(a.name.symbol) != "max_len" {
+                            return None;
+                        }
+                        match a.args.as_slice() {
+                            [ast::AnnoArg::Lit(ast::Lit::Scalar(lit))]
+                                if lit.kind == ast::LitKind::Int =>
+                            {
+                                self.ast(m).text(lit.text).replace('_', "").parse().ok()
+                            }
+                            _ => None,
+                        }
+                    });
                     let ty = self.ty(m, &scope, f.ty);
                     out.push(Field {
                         name,
                         ty,
                         annotations,
+                        max_len,
                     });
                 }
                 self.package.defs[def].kind = DefKind::Record {
@@ -154,10 +188,16 @@ impl Resolver<'_> {
         }
     }
 
-    fn steps(&mut self, m: ModuleId, steps: &[ast::Step]) -> Vec<Step> {
+    /// The steps of session `session`, each body and screen made a synthetic flow or fn
+    /// (ADR-0052 S2, S7). Every body and screen sees `customer`, `key` and the inputs of the
+    /// steps before it; a `Pin` input goes only to the first body after its step.
+    fn steps(&mut self, m: ModuleId, session: DefId, steps: &[ast::Step]) -> Vec<Step> {
         let mut seen: HashMap<Symbol, nolos_span::Span> = HashMap::new();
+        let session_name = self.text(self.package.defs[session].name.symbol).to_owned();
+        // Inputs so far: (name, type, input, a Pin still to be passed to a body).
+        let mut inputs: Vec<(Name, TyId, SessionInput, bool)> = Vec::new();
         let mut out = Vec::new();
-        for s in steps {
+        for (i, s) in steps.iter().enumerate() {
             let name = self.name(m, s.name);
             if let Some(&first) = seen.get(&name.symbol) {
                 let text = self.text(name.symbol).to_owned();
@@ -166,24 +206,184 @@ impl Resolver<'_> {
                 seen.insert(name.symbol, name.span);
             }
             let ret = s.ret.map(|t| self.ty(m, &Generics::new(), t));
-            let unchecked_body = s.body.map(|b| self.ast(m)[b].span);
-            if let Some(span) = unchecked_body {
-                let text = self.text(name.symbol).to_owned();
-                self.diagnostics.push(Diagnostic::note(
-                    codes::N0004,
-                    format!("the body of session step `{text}` is not checked until M5"),
-                    nolos_diagnostics::Label::new(span, "names in this body are not resolved"),
-                    "session step bodies are resolved and type-checked from milestone M5 \
-                     (ADR-0026); until then, errors in them are not reported",
-                ));
+            let within = self.scalar(m, &s.within);
+            let step_text = self.text(name.symbol).to_owned();
+            let mut base = vec![
+                (
+                    self.local_name("customer", s.span),
+                    self.prelude_ty(PreludeType::Customer, s.span),
+                    SessionInput::Customer,
+                    false,
+                ),
+                (
+                    self.local_name("key", s.span),
+                    self.prelude_ty(PreludeType::IdemKey, s.span),
+                    SessionInput::Key,
+                    false,
+                ),
+            ];
+            base.extend(inputs.iter().copied());
+            let screen = s.screen.map(|e| {
+                let span = self.ast(m)[e].span;
+                let params: Vec<_> = base.iter().map(|&(n, t, _, _)| (n, t)).collect();
+                let origin = Origin {
+                    session,
+                    step: i,
+                    part: StepPart::Screen,
+                    inputs: base.iter().map(|&(_, _, w, _)| w).collect(),
+                };
+                let string = self.prelude_ty(PreludeType::String, span);
+                self.synthetic_def(
+                    m,
+                    format!("{session_name}${step_text}$screen"),
+                    s.span,
+                    |r, def| {
+                        let sig = r.synthetic(
+                            m,
+                            def,
+                            SyntheticRoot::Expr(e, span),
+                            SyntheticSig {
+                                params,
+                                ret: Some(string),
+                                within: None,
+                                origin,
+                            },
+                        );
+                        DefKind::Fn(sig)
+                    },
+                )
+            });
+            let body = s.body.map(|b| {
+                // A Pin goes to the first body after its step, and to no other.
+                let mut given = Vec::new();
+                for (k, entry) in base.iter().enumerate() {
+                    if !self.is_pin(entry.1) || entry.3 {
+                        given.push(k);
+                    }
+                }
+                for input in inputs.iter_mut() {
+                    input.3 = false;
+                }
+                let params: Vec<_> = given.iter().map(|&k| (base[k].0, base[k].1)).collect();
+                let origin = Origin {
+                    session,
+                    step: i,
+                    part: StepPart::Body,
+                    inputs: given.iter().map(|&k| base[k].2).collect(),
+                };
+                self.synthetic_def(
+                    m,
+                    format!("{session_name}${step_text}"),
+                    s.span,
+                    |r, def| {
+                        let sig = r.synthetic(
+                            m,
+                            def,
+                            SyntheticRoot::Block(b),
+                            SyntheticSig {
+                                params,
+                                ret: None,
+                                within: Some(within),
+                                origin,
+                            },
+                        );
+                        DefKind::Flow(sig)
+                    },
+                )
+            });
+            if let Some(t) = ret {
+                let pin = self.is_pin(t);
+                inputs.push((name, t, SessionInput::Step(i), pin));
             }
             out.push(Step {
                 name,
                 ret,
-                unchecked_body,
+                within,
+                screen,
+                body,
+                span: s.span,
             });
         }
         out
+    }
+
+    /// Tariff `tariff`'s pure fn `<name>$fee` (ADR-0052 S8), with its bands sorted by their lower
+    /// bound; `None` if a bound is not a money literal, which the lexer reported.
+    fn tariff_def(
+        &mut self,
+        m: ModuleId,
+        tariff: DefId,
+        input: TyId,
+        output: TyId,
+        rows: &[TariffRow],
+        span: nolos_span::Span,
+    ) -> Option<DefId> {
+        let mut sorted = Vec::new();
+        for row in rows {
+            let (lo, _, _) = nolos_currency::minor_units(self.text(row.lo.text), self.currencies)?;
+            sorted.push((lo, row.hi, row.value.clone()));
+        }
+        sorted.sort_by_key(|(lo, _, _)| *lo);
+        let bands: Vec<_> = sorted.into_iter().map(|(_, hi, v)| (hi, v)).collect();
+        let name = format!("{}$fee", self.text(self.package.defs[tariff].name.symbol));
+        Some(self.synthetic_def(m, name, span, |r, def| {
+            DefKind::Fn(r.tariff_fn(m, def, input, output, &bands, span))
+        }))
+    }
+
+    /// A synthetic definition of module `m`, named `text`, whose kind `make` builds once its
+    /// id exists.
+    fn synthetic_def(
+        &mut self,
+        m: ModuleId,
+        text: String,
+        span: nolos_span::Span,
+        make: impl FnOnce(&mut Self, DefId) -> DefKind,
+    ) -> DefId {
+        let symbol = self.package.symbols.intern(&text);
+        let def = self.package.defs.alloc(Def {
+            name: Name { symbol, span },
+            module: m,
+            vis: Visibility::Module,
+            kind: DefKind::Generic,
+            annotations: Vec::new(),
+            audit: Audit::default(),
+            span,
+        });
+        let kind = make(self, def);
+        self.package.defs[def].kind = kind;
+        self.package.modules[m.index()].items.push(def);
+        def
+    }
+
+    /// A name made by the compiler, in the package interner.
+    fn local_name(&mut self, text: &str, span: nolos_span::Span) -> Name {
+        Name {
+            symbol: self.package.symbols.intern(text),
+            span,
+        }
+    }
+
+    /// The prelude type `t`, written nowhere.
+    pub(crate) fn prelude_ty(&mut self, t: PreludeType, span: nolos_span::Span) -> TyId {
+        self.package.types.alloc(Ty {
+            kind: TyKind::Path {
+                res: Res::PreludeType(t),
+                args: Vec::new(),
+            },
+            span,
+        })
+    }
+
+    /// Whether `t` is `Pin`.
+    fn is_pin(&self, t: TyId) -> bool {
+        matches!(
+            self.package.types[t].kind,
+            TyKind::Path {
+                res: Res::PreludeType(PreludeType::Pin),
+                ..
+            }
+        )
     }
 
     /// A literal in the package interner.

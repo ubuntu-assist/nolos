@@ -171,9 +171,16 @@ pub enum DefKind {
         output: TyId,
         /// Rows in source order.
         rows: Vec<TariffRow>,
+        /// The pure fn that computes it, its bands as an `if` chain (ADR-0052 S8); `None` when a
+        /// band's literal did not parse, which was reported.
+        func: Option<DefId>,
     },
-    /// `session channel Name(…) { steps }`.
+    /// `session channel Name(budget, size) { steps }` (ADR-0052).
     Session {
+        /// The session budget (a duration literal).
+        budget: ScalarLit,
+        /// The screen size (a size literal).
+        size: ScalarLit,
         /// Steps in order.
         steps: Vec<Step>,
     },
@@ -244,6 +251,41 @@ pub struct Signature {
     pub within: Option<ScalarLit>,
     /// The body.
     pub body: BodyId,
+    /// The session step this flow or fn was made from, if it is synthetic (ADR-0052).
+    pub origin: Option<Origin>,
+}
+
+/// Where a synthetic flow or fn comes from: a session step's body or screen (ADR-0052 S7).
+#[derive(Clone, Debug)]
+pub struct Origin {
+    /// The session.
+    pub session: DefId,
+    /// The step's index in the session.
+    pub step: usize,
+    /// The step's body (a flow) or its screen (a pure fn returning `String`).
+    pub part: StepPart,
+    /// What each parameter is, in order.
+    pub inputs: Vec<SessionInput>,
+}
+
+/// Which part of a step a synthetic definition is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepPart {
+    /// The step's body, a flow with the step's `within`.
+    Body,
+    /// The step's `screen` template, a pure fn.
+    Screen,
+}
+
+/// A name a session gives its step bodies and screens (ADR-0052 S2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionInput {
+    /// `customer: Customer`, the subscriber who dialled.
+    Customer,
+    /// `key: IdemKey`, fresh per USSD session.
+    Key,
+    /// The input of the step at this index.
+    Step(usize),
 }
 
 /// One tariff row: `lo ..= hi => value`.
@@ -275,17 +317,25 @@ pub struct Field {
     pub ty: TyId,
     /// Annotation names (`copy`, `max_len`), unresolved.
     pub annotations: Vec<Symbol>,
+    /// `@max_len(n)`: the most characters the field renders to on a screen (ADR-0052 S6).
+    pub max_len: Option<u32>,
 }
 
-/// A session step. Its body is **not resolved until M5** (ADR-0026, N0004).
+/// A session step (ADR-0052).
 #[derive(Clone, Debug)]
 pub struct Step {
     /// Step name.
     pub name: Name,
     /// The value the step collects, if any.
     pub ret: Option<TyId>,
-    /// The span of its unchecked body, if it has one.
-    pub unchecked_body: Option<Span>,
+    /// Its budget (a duration literal).
+    pub within: ScalarLit,
+    /// The synthetic fn that renders its screen, if it has one.
+    pub screen: Option<DefId>,
+    /// The synthetic flow that runs its body, if it has one.
+    pub body: Option<DefId>,
+    /// The whole step.
+    pub span: Span,
 }
 
 /// What a name resolved to.

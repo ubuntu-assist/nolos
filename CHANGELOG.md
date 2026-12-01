@@ -3,6 +3,26 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- M5, sessions and tariffs (ADR-0052): session step bodies are resolved and checked as synthetic
+  flows `<Session>$<step>` with the step's `within` (N0604 names the step), with `customer`,
+  `key` and earlier inputs in scope; N0004 is retired. N0601 (the steps' budgets against the
+  session's), N0602 (each new `screen "…"` template's worst-case length: GSM-7 septets, UCS-2
+  halving, `Msisdn` 16, `MerchantCode` 12, `@max_len(n)`, amounts up to the new
+  `[currencies] C = { max = "…" }`) and N0609 (a collected PIN not verified on every path). New
+  prelude `Merchant::find(code)` and `customer.verify_pin(pin)`, one ledger latency each; no rail
+  takes a PIN. Tariffs: N0501 (overlapping bands), N0502 (a gap), and a tariff is now a pure IR
+  function `<tariff>$fee`. `screen` is a keyword. Corpus 7 (N0601) and 8 (N0602).
+- IR: a `session` item and verifier rule 14; `directory.verify_pin` and
+  `directory.find_merchant`; `extern tariff` is gone.
+- **Generated interface change:** a module with sessions exports `sessions` for `rt.session(name,
+  gateway, { sessionId, customer })` over a host `UssdGateway`; `createRuntime` takes `directory`
+  (`Directory`, `InMemoryDirectory`) and `sessions`, and no longer `tariffs`: a tariff is a
+  generated function. A step body that outlives its step ends the USSD session, runs on, and its
+  screen goes by SMS. A `Pin` argument of `rt.invoke` is hashed as `<pin>` and never recorded.
+- **Example change:** `merchant_pay`'s steps have screens, and its `execute` step verifies the PIN,
+  finds the merchant and calls `pay`.
+- `nolos-sim` plays sessions (`testing::run_session`); `nolos sim serve` returns a `Pin` argument
+  as `{"pin": …}` and the directory's merchant, so the differential test covers step bodies.
 - M5, effects and budgets (G4, ADR-0051): effect rows are inferred in `nolos-check`; a `defer
   reconcile` arm that reserves, holds or expects, directly or through a callee, is N0603, and
   verifier rule 9 re-checks it on the IR (no verifier rule is deferred any more); an effectful

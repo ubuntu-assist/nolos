@@ -41,12 +41,53 @@ pub struct Module {
     pub types: Vec<TypeDecl>,
     /// Rail bindings.
     pub rails: Vec<RailDecl>,
-    /// Functions without a body here: tariffs, and other modules' functions.
+    /// Functions without a body here: other modules' functions.
     pub externs: Vec<Extern>,
     /// `defer reconcile` blocks.
     pub defers: Vec<Defer>,
+    /// USSD sessions (ADR-0052).
+    pub sessions: Vec<Session>,
     /// Flows, fns, defer arms and closures.
     pub functions: Vec<Function>,
+}
+
+/// `session Name within D chars N { step … }` (ADR-0052 S7): its steps in order. Each step's
+/// screen is a pure fn returning `String`, and its body a flow with the step's `within`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Session {
+    /// Its full name.
+    pub name: String,
+    /// The session budget, in milliseconds.
+    pub budget_ms: u64,
+    /// The screen size, in characters.
+    pub chars: u32,
+    /// Its steps, in order.
+    pub steps: Vec<SessionStep>,
+}
+
+/// One step of a [`Session`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionStep {
+    /// Its name, which later steps' screens and bodies use for its input.
+    pub name: String,
+    /// Its budget, in milliseconds.
+    pub within_ms: u64,
+    /// The type of the input it waits for, if it waits for one.
+    pub input: Option<Ty>,
+    /// The fn that renders its screen.
+    pub screen: Option<StepCall>,
+    /// The flow that runs its body.
+    pub body: Option<StepCall>,
+}
+
+/// A step's screen fn or body flow, and the session names it takes, in order: `customer`, `key`,
+/// or an earlier step's name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepCall {
+    /// The function.
+    pub fun: String,
+    /// Its arguments.
+    pub args: Vec<String>,
 }
 
 /// `type Name = …`. Generic parameters appear in field types as [`Ty::Param`].
@@ -90,8 +131,6 @@ pub struct Extern {
     pub ret: Ty,
     /// Whether it is durable, so that a call to it names a frame.
     pub durable: bool,
-    /// Whether it is a tariff, which has no IR until M5, rather than another module's function.
-    pub tariff: bool,
 }
 
 /// A `defer reconcile`: what it captures and its three arms. An arm takes the captures, then
@@ -488,14 +527,12 @@ impl Module {
             if functions.iter().any(|f| f.name == *name) {
                 continue;
             }
-            let tariff = self.externs.iter().any(|e| e.name == *name && e.tariff);
             if let Some((params, ret, durable)) = self.signature(name) {
                 externs.push(Extern {
                     name: name.clone(),
                     params,
                     ret,
                     durable,
-                    tariff,
                 });
             }
         }
@@ -513,6 +550,12 @@ impl Module {
                 .defers
                 .iter()
                 .filter(|d| mine(&d.committed))
+                .cloned()
+                .collect(),
+            sessions: self
+                .sessions
+                .iter()
+                .filter(|s| mine(&s.name))
                 .cloned()
                 .collect(),
             functions,

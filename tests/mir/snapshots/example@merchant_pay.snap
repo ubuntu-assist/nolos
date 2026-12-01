@@ -107,3 +107,69 @@ fn pay_out(_1: Money<XAF, 0>, _2: Merchant, _3: Amount<XAF, 0>) -> () {
     dead _1
     return
 }
+
+fn PayMerchant$ask_code$screen(_1: Customer, _2: IdemKey) -> String {
+  let _0: String
+  bb0:
+    _0 = str["Merchant code:"]
+    return
+}
+
+fn PayMerchant$ask_amount$screen(_1: Customer, _2: IdemKey, _3: MerchantCode) -> String {
+  let _0: String
+  bb0:
+    _0 = str["Amount to pay merchant ", {copy _3}, ":"]
+    return
+}
+
+fn PayMerchant$confirm$screen(_1: Customer, _2: IdemKey, _3: MerchantCode, _4: Amount<XAF, 0>) -> String {
+  let _0: String
+  bb0:
+    _0 = str["Pay ", {copy _4}, " + 1% fee to ", {copy _3}, "? PIN:"]
+    return
+}
+
+fn PayMerchant$execute$screen(_1: Customer, _2: IdemKey, _3: MerchantCode, _4: Amount<XAF, 0>, _5: Pin) -> String {
+  let _0: String
+  bb0:
+    _0 = str["Request received. You will get an SMS."]
+    dead _5
+    return
+}
+
+flow PayMerchant$execute(_1: Customer, _2: IdemKey, _3: MerchantCode, _4: Amount<XAF, 0>, _5: Pin) -> () {
+  let _0: ()
+  let _6: Result<(), Reason>
+  let _7: Option<Merchant>
+  let _8: Merchant  // m
+  let _9: String
+  let _10: String
+  bb0:
+    call method verify_pin(copy _1, move _5) -> _6, bb1
+  bb1:
+    switch _6 [Ok: bb3, Err: bb4]
+  bb2:
+    dead _5
+    return
+  bb3:
+    call static Merchant::find(copy _3) -> _7, bb5
+  bb4:
+    _10 = str["Wrong PIN, nothing was paid"]
+    call prelude sms(read _1.msisdn, copy _10) -> _0, bb11
+  bb5:
+    switch _7 [Some: bb7, None: bb8]
+  bb6:
+    goto bb2
+  bb7:
+    _8 = copy _7.Some.0
+    call merchant_pay::pay(copy _1, copy _8, copy _4, copy _2) -> _0, bb9
+  bb8:
+    _9 = str["Unknown merchant ", {copy _3}]
+    call prelude sms(read _1.msisdn, copy _9) -> _0, bb10
+  bb9:
+    goto bb6
+  bb10:
+    goto bb6
+  bb11:
+    goto bb2
+}

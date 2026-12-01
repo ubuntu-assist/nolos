@@ -22,6 +22,8 @@ pub mod paths;
 pub mod pins;
 pub mod reaching;
 pub mod recursion;
+pub mod sessions;
+pub mod tariffs;
 pub mod typestate;
 pub mod visit;
 

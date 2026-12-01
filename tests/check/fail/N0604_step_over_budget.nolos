@@ -1,0 +1,27 @@
+// N0604 on a step: a step body is checked like `flow … within d` with the step's budget. The rail
+// call costs twice the binding's 3s timeout, over the step's 4s (ADR-0052 S1, ADR-0051).
+import rails::gsma
+rail Momo : GsmaMM_v1_2 { idempotency = reject }
+
+session ussd Pay(120s, 182 chars) {
+  step ask_amount within 20s -> Amount<XAF,0>
+  step confirm    within 20s -> Pin
+  step execute    within 4s {
+    match customer.verify_pin(confirm) {
+      Ok(_) => {
+        let hold = Momo::expect(ask_amount, expires = 90s)
+        match Momo::debit(hold, customer.msisdn, key) {
+          Committed(r) => {
+            let m = hold.post(r)
+            house.credit(m)
+          }
+          Aborted(why) => hold.void(why)
+          Unknown(p)   => escalate(hold, p)
+        }
+      }
+      Err(_) => sms(customer.msisdn, "wrong PIN")
+    }
+  }
+}
+
+account house: Account<XAF>
