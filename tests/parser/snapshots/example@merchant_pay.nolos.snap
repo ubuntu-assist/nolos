@@ -10,7 +10,22 @@ input_file: examples/merchant_pay.nolos
     (step ask_code duration:20s (-> MerchantCode))
     (step ask_amount duration:20s (-> (Amount XAF int:0)))
     (step confirm duration:30s (-> Pin))
-    (step execute duration:4s (block (tail (call pay customer merchant amount key)))))
+    (step execute duration:4s
+      (block
+        (tail
+          (match
+            (method customer verify_pin confirm)
+            (arm
+              (variant Ok _)
+              (match
+                (call Merchant::find ask_code)
+                (arm (variant Some m) (call pay customer m ask_amount key))
+                (arm
+                  (variant None)
+                  (call sms (field customer msisdn) (str "Unknown merchant " (interp ask_code))))))
+            (arm
+              (variant Err _)
+              (call sms (field customer msisdn) (str "Wrong PIN, nothing was paid"))))))))
   (flow pay
     (params
       (param c Customer)

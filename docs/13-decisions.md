@@ -2814,10 +2814,91 @@ then dropped: nothing used them. Decisions D1–D7 and A were approved before an
 - Generated interface change: `rails/bindings.ts`, a `bindings` export per module, and
   `connect`'s default timeout (`CHANGELOG`).
 
+## ADR-0052 — Sessions and tariffs: step bodies, budgets, screens, the PIN, and their IR
+**Status:** Accepted
+**Context:** Prompt 39 implements M5's **Sessions** and **Tariffs** items and closes G4, whose
+N0601 and N0602 moved there (ADR-0051 D1). Checking the prompt against the docs found that
+N0601 was defined two ways (the sum of declared step budgets in `01` §9 and `03` §7.2, a computed
+worst case in the prompt), that `01` §9 named session branches and retries the grammar does not
+have, that a step had no syntax for its screen text, and that `merchant_pay`'s step body used
+four names nothing binds (ADR-0026 deferred them) and collected a PIN it never checked.
+Decisions S1–S9 were approved before any code.
+
+**Decision:**
+- **S1 (session budget).** A step counts for its declared `within`. Σ of the step budgets ≤ the
+  session budget, else **N0601** ("session `{s}` worst case {t} exceeds budget {b}", where `t` is
+  that sum). A step with a body is also checked like `flow … within d`: the body's worst case,
+  on ADR-0051's costs, must fit the step's `d`, else **N0604**, on the step. A session is a
+  straight sequence of steps: `01` §9's "branches and bounded retries" is dropped, and a path is
+  the step sequence.
+- **S2 (names in a step body).** A step `s … -> T` binds its input under the name `s`, visible
+  to the bodies of the steps after it. Every session also binds `customer: Customer` (the
+  subscriber who dialled) and `key: IdemKey`, fresh per USSD session: the runtime makes it from
+  the gateway's session id (`idemFrom`), so each session is a new provenance for N0402
+  (ADR-0039). A step body sees these and nothing else of the session.
+- **S3 (finding the merchant).** New prelude function `Merchant::find(code: MerchantCode) ->
+  Option<Merchant>`. It is an internal lookup with the effect `ledger` and costs one `[ledger]
+  latency`. A step takes `MerchantCode`, never a handle: ADR-0026 (b) stands.
+- **S4 (the PIN).** No rail operation takes a `Pin`. New prelude method
+  `customer.verify_pin(pin: Pin) -> Result<(), Reason>`: an internal check, effect `ledger`, one
+  `[ledger] latency`, which consumes the `Pin` (it declares a `Pin` parameter, `01` §2.2). A
+  `Pin` a step collects must be consumed on every path of the session, else **N0609** ("PIN
+  `{s}` is collected but never verified"): a session that asks for a PIN and drops it gives the
+  customer a false sense of protection. `Pin` stays affine everywhere else. `merchant_pay`
+  verifies the PIN before reserving anything.
+- **S5 (screen text).** A step may declare its screen: `step s within d screen "…" [-> T]
+  [body]`. `screen` is a new keyword. The template may interpolate the names of S2 that are in
+  scope at that step (an input step's own result is not). An input step shows its screen when it
+  starts and waits for the input. A step without `-> T` shows its screen as the session's last
+  screen, after its body ends.
+- **S6 (screen length, N0602).** The worst-case length of each screen must fit the session's
+  `chars`, else **N0602**, which reports the worst-case length and the limit. Literal text counts
+  in GSM-7 septets; the GSM-7 extension characters (`€ [ ] { } \ ^ ~ |` and form feed) count 2. A
+  literal with a character outside GSM-7 makes the screen UCS-2, and the limit halves to
+  ⌊chars/2⌋. An interpolated value counts its maximum rendered length: `Msisdn` 16 (E.164 and
+  `+`); `MerchantCode` 12; `Int` 20; a `String` field its `@max_len(n)`, and any other `String`
+  is unbounded, so N0602; `Amount`/`Money` `maxRenderedLength(currency, scale, max, locales)`
+  over `[build] locale` (ADR-0034), where `max` is the new optional `[currencies] C = { …, max =
+  "…" }` (in minor units), else the largest `i64`. This answers open question Q2.
+- **S7 (running a session).** Each step body lowers to a synthetic flow `<Session>$<step>`
+  whose parameters are the names in scope and whose deadline is the step's `within`, so types,
+  linearity, typestate, outcomes, idempotency, effects and N0604 check it unchanged. A synthetic
+  flow may take a `Pin` (the N0309 rule for flow signatures does not apply), which is passed in
+  memory and never written to the invocation record; N0608 already forbids a `Pin` live across a
+  checkpoint. A crash before the step's first checkpoint has moved nothing, and the resume ends
+  the invocation `Interrupted` with nothing to escalate. The session lowers to an IR `session`
+  item, generated as a TypeScript state machine over a new runtime interface `UssdGateway`
+  (show a screen and read the answer; end the session with a last screen). When a step exceeds
+  its `within`, the USSD session ends; an `execute` body that has started runs to completion, or
+  defers, exactly as a flow would, and the step's screen, which can no longer be shown, is sent
+  to the customer by SMS through the outbox (ADR-0043). An input step that times out ends the
+  session with nothing done. The simulator plays sessions with scripted inputs and runs every
+  rail fault on the step bodies; a session test covers a session that times out after the rail
+  request was sent, and the hold still settles. No new fault is added.
+- **S8 (tariffs).** A tariff lowers to a pure IR function: find the band, then a fixed fee or
+  `percent(…, round)` of the amount. TypeScript output and the simulator use it; `nolos test`
+  no longer reads tariff rows itself (ADR-0047), and `rt.tariffs` is gone. A tariff's domain is
+  every `Amount ≥ 0` at its scale: bands that share an amount are **N0501** (the first such
+  pair), and an amount no band covers is **N0502** (the first one: the first band must start at
+  0 and the last be open, `a ..`). The fee is an `Amount` of the tariff's currency and scale
+  (N0301, N0302); there are no floats.
+- **S9 (roadmap).** G4, Sessions and Tariffs are ticked together, with N0004 gone.
+
+**Consequences:**
+- N0004 and its tripwire test `session_bodies_are_checked_once_m5_starts` are removed; real pass
+  and fail tests replace them. New codes N0609; N0501, N0502, N0601, N0602 are implemented.
+- `merchant_pay.nolos`: the `execute` body verifies the PIN, finds the merchant and calls `pay`
+  with the session's names; each step has a `screen`.
+- Corpus entries 7 (four prompts and a slow MNO, N0601) and 8 (a confirmation screen over 182
+  characters, N0602) join `tests/corpus/`.
+- Generated interface change: a `UssdGateway` in the runtime, a session export per module, and
+  tariffs as generated functions instead of `rt.tariffs` (`CHANGELOG`).
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?
-- Q2: Static max length for `Msisdn`/`String` in screen checks — annotate or infer?
+- Q2: Static max length for `Msisdn`/`String` in screen checks — annotate or infer? *Answered
+  by ADR-0052 S6.*
 - Q3: How should refunds after `Aborted` on a payout (remittance) be modelled — a standard
   library flow, or a required `on_abort` clause?
 - Q4: Localised diagnostics — ship French at M5 or later?

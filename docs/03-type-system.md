@@ -43,7 +43,7 @@ Passes 4–8 run on the **MIR CFG**, not on the tree, because they are path-sens
   prelude name, a currency, a rounding mode, a module or an adapter. Unresolvable names
   become `Res::Err` after one diagnostic.
 - Errors: N0001 unknown name, N0002 duplicate definition, N0003 private item, N0005 a currency
-  code bound as a name (currencies cannot be shadowed), N0702 `assert` outside a test. Note: N0004 for each session step body, unchecked until M5.
+  code bound as a name (currencies cannot be shadowed), N0702 `assert` outside a test. Session step bodies are resolved like flow bodies, in the scope of `01` §9 (ADR-0052).
 
 ## 2. Types
 
@@ -148,7 +148,8 @@ record/enum/tuple/list has the greatest kind of its components.
   - `Quote<C1,C2>` carries an expiry and a maximum amount, holds no money, and is consumed by
     `convert`. `quote.apply(a, round = R)` and the `@copy` fields are reads.
   - `Pin` (ADR-0026 (g)): combined with N0311, a PIN can reach **at most one** operation
-    that declares a `Pin` parameter.
+    that declares a `Pin` parameter. A PIN a session step collects must reach
+    `customer.verify_pin` on every path of the session (**N0609**, ADR-0052).
 
   A record, enum, tuple or list containing an affine value is affine too, unless it also
   contains a linear one.
@@ -333,7 +334,8 @@ Each function has an effect row:
   declare one (ADR-0051 decision D5). A `defer`'s arms belong to the function that schedules it.
 - Inside `defer reconcile` arms: `session(_)`, `reserve`, `hold_funds` and `expect` are
   forbidden, directly or through a callee (N0603, ADR-0023). Verifier rule 9 re-checks the
-  ledger part on the IR (ADR-0051); `session(_)` is the Sessions item's.
+  ledger part on the IR (ADR-0051). Only a session's step bodies have `session(S)`, and nothing
+  calls a session, so no arm can reach one (ADR-0052).
 - The function given to `split_by` must have no effects → **N0606** (ADR-0023).
 - A lambda has no durable frame: a rail call, status request or FX quote in one, a call from one
   to a durable function, and a durable function used as a value → **N0607** (ADR-0033).
@@ -364,10 +366,15 @@ Each function has an effect row:
   invocation to its last segment commit; crash recovery is outside it (decision D7). The IR
   carries the result as `wcet` on the flow, and the simulator checks every run against it
   (`10`, the deadline invariant).
-- `session`: Σ step budgets along each path ≤ session budget → **N0601**; a flow called from
-  `step execute within d` must have `WCET ≤ d` → N0604.
-- Screen size: each step's rendered text length is bounded using literal lengths plus
-  `@max_len` of interpolated values (`Money` renders to a computed max length) → **N0602**.
+- `session` (ADR-0052 S1): a step counts for its declared `within`, and Σ of the step budgets
+  ≤ the session budget, else **N0601**. A step body is costed like a flow body (a call to
+  `Merchant::find` or `verify_pin` is one ledger latency, a flow it calls its own worst case),
+  and its worst case must fit the step's `within`, else **N0604** on the step.
+- Screen size (ADR-0052 S6): each `screen` template's worst-case length is its literal text in
+  GSM-7 septets (extension characters count 2; a non-GSM-7 character halves the limit) plus each
+  interpolation's maximum rendered length: `Msisdn` 16, `MerchantCode` 12, `Int` 20, a `String`
+  field's `@max_len(n)`, an amount `maxRenderedLength(currency, scale, max, locales)`; any other
+  `String` is unbounded. Over the session's `chars` → **N0602**, with the length and the limit.
 
 ## 8. Idempotency (G5)
 

@@ -29,11 +29,11 @@ before it (§2.6).
 ### 2.2 Keywords (reserved, case-sensitive)
 
 ```
-flow rail session step let type fn import tariff account match if else return for in
+flow rail session step screen let type fn import tariff account match if else return for in
 defer reconcile escalate within true false
 ```
 
-`account` became a keyword with ADR-0026.
+`account` became a keyword with ADR-0026, and `screen` with ADR-0052.
 
 These are **not** keywords; they are ordinary names resolved in the prelude (ADR-0015):
 `Committed Aborted Unknown Timeout` (outcome variants and reconcile arms), `Reserved Pending
@@ -155,7 +155,8 @@ rail_opt      = IDENT "=" rail_val ;
 rail_val      = IDENT { "|" IDENT } | DURATION | INT ;
 
 session_decl  = "session" IDENT IDENT "(" DURATION "," SIZE ")" "{" { step } "}" ;
-step          = "step" IDENT "within" DURATION [ "->" type ] [ block ] ;
+step          = "step" IDENT "within" DURATION [ "screen" STRING ] [ "->" type ] [ block ] ;
+                ; the screen text a step shows (ADR-0052)
 
 flow_decl     = "flow" IDENT "(" [ params ] ")" [ "->" type ] [ "within" DURATION ] block ;
 fn_decl       = "fn"   IDENT "(" [ params ] ")" [ "->" type ] block ;

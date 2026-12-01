@@ -110,6 +110,9 @@ Every module sees these names without importing them, below its own items:
 - **Values:**
   - `Committed`, `Aborted`, `Unknown`, `Ok`, `Err`, `Some` and `None`;
   - `split`, `convert`, `sum` and `sms`;
+  - `Merchant::find(code: MerchantCode) -> Option<Merchant>`, and the `Customer` method
+    `c.verify_pin(pin: Pin) -> Result<(), Reason>`, which consumes the PIN: internal lookups,
+    each one ledger instruction (ADR-0052);
   - `Timeout`, only inside reconcile arms (§6; else N0001);
   - `assert`, only in `@test` fns (else N0702).
 - **Test prelude**, only inside `@test` fns (else N0001): `simulate`, `ledger`, the fault
@@ -132,8 +135,9 @@ into a string. It has no equality (`==`, `!=`). It cannot be a record field. It 
 journaled: an `@audit` entry omits it. An enum payload or a generic argument counts as a
 record field. Only an operation that declares a `Pin` parameter may
 consume it. A violation is **N0311**. `Pin` is **affine** (§2): passing one PIN to two
-operations is N0101. So a PIN reaches at most one `Pin`-accepting operation, and it may go
-unused.
+operations is N0101. So a PIN reaches at most one `Pin`-accepting operation. No rail operation
+takes one: a PIN is checked by `customer.verify_pin(pin)` (ADR-0052). A PIN may go unused, except
+one a session step collects: it must be verified on every path of the session, else **N0609**.
 
 ## 3. Amounts and Money
 
@@ -155,7 +159,9 @@ but it can only *move* funds it actually holds, and must account for all of them
 `5000 XAF` has type `Amount<XAF, default_scale(XAF)>`; `12.50 USD` has type `Amount<USD,2>`.
 Fractional digits beyond the scale → N0011. Default scales come from a built-in ISO 4217
 table. Overriding them in `nolos.toml` is *planned* (M5); until then the table is fixed. There
-is no way to write a `Money` literal.
+is no way to write a `Money` literal. `nolos.toml` may give a currency a largest amount,
+`[currencies] XAF = { max = "10000000" }` in minor units, which only screen-length checks read
+(§9, ADR-0052); without one they assume the largest `i64`.
 
 ### 3.2 Amount operations (pure, Copy)
 
@@ -526,30 +532,55 @@ tariff cash_out: Amount<XAF,0> -> Amount<XAF,0> {
 }
 ```
 
-- Ranges must be contiguous and non-overlapping, covering the whole domain (N0501/N0502).
+- The domain is every `Amount ≥ 0` at the tariff's scale. Bands may not share an amount
+  (**N0501**, the first such pair) and must leave none uncovered (**N0502**, the first amount
+  missing): the first band starts at 0 and the last is open (`a ..`).
+- A row's fee is an `Amount` of the tariff's currency and scale (N0301, N0302), or a percentage
+  of the input with an explicit rounding. There are no floats.
 - A tariff application `cash_out(amt)` returns an `Amount` (the fee) computed from a
-  `@copy` read of `amt`. The fee must be funded — typically reserved together with `amt`.
+  `@copy` read of `amt`. It is a pure function, compiled like one (ADR-0052). The fee must be
+  funded — typically reserved together with `amt`.
 
 ## 9. Sessions (USSD)
 
 ```
 session ussd PayMerchant(180s, 182 chars) {
-  step ask_code   within 20s -> MerchantCode
-  step ask_amount within 20s -> Amount<XAF,0>
-  step confirm    within 30s -> Pin
-  step execute    within 4s
+  step ask_code   within 20s screen "Merchant code:" -> MerchantCode
+  step ask_amount within 20s screen "Amount to pay merchant {ask_code}:" -> Amount<XAF,0>
+  step confirm    within 30s screen "Pay {ask_amount} + 1% fee to {ask_code}? PIN:" -> Pin
+  step execute    within 4s  screen "Request received. You will get an SMS." {
+    match customer.verify_pin(confirm) {
+      Ok(_)  => match Merchant::find(ask_code) {
+        Some(m) => pay(customer, m, ask_amount, key)
+        None    => sms(customer.msisdn, "Unknown merchant {ask_code}")
+      }
+      Err(_) => sms(customer.msisdn, "Wrong PIN, nothing was paid")
+    }
+  }
 }
 ```
 
-- Parameters: total session budget and maximum screen size.
-- Each `step` has a worst-case `within` budget. The sum along any path through the session
-  (including branches and bounded retries) must be ≤ the session budget (N0601).
-- Screen text produced in a step (string templates with interpolations) must fit in the
-  screen size, using declared max lengths of interpolated values (N0602).
-- The `execute` step may call flows. A flow called from `execute` inherits the step budget as
-  its deadline.
-- **Step bodies are not checked until M5** (ADR-0026). `nolos check` reports each one with the
-  note N0004, and a test fails as soon as M5 starts while they are still unchecked.
+- Parameters: the total session budget and the screen size, in characters (ADR-0052).
+- A session is a sequence of steps. Each `step` has a worst-case `within` budget, and the
+  sum of the steps' budgets must be ≤ the session budget (**N0601**).
+- A step `s … -> T` waits for an input of type `T` and binds it as `s` for the bodies and
+  screens of the steps after it. Every session also binds `customer: Customer`, the subscriber
+  who dialled, and `key: IdemKey`, fresh per USSD session. A step body sees nothing else.
+- A step may have a body, checked like the body of `flow … within d` with `d` the step's
+  budget: types, linearity, typestate, outcomes, idempotency, effects, and its worst case
+  (**N0604** on the step). A flow it calls costs its own worst case.
+- `screen "…"` is the text a step shows: an input step's prompt when it starts, or, for a step
+  without `-> T`, the session's last screen once its body ends. Its worst-case length must fit
+  the screen size (**N0602**, which reports the length and the limit). Literal text counts in
+  GSM-7 septets (the extension characters `€ [ ] { } \ ^ ~ |` count 2), and a literal outside
+  GSM-7 halves the limit (UCS-2). An interpolated value counts its maximum rendered length:
+  `Msisdn` 16, `MerchantCode` 12, `Int` 20, a `String` field its `@max_len(n)` (any other
+  `String` is unbounded, so N0602), and an amount the longest rendering over `[build] locale`
+  up to its currency's `max` (§3.1).
+- A `Pin` a step collects must be consumed, by `customer.verify_pin`, on every path (**N0609**).
+- When a step exceeds its budget the USSD session ends. A body that has started runs to the end,
+  or defers, exactly as a flow would, and its screen goes to the customer by SMS instead.
+  An input step that times out ends the session with nothing done.
 
 ## 10. Deadlines and effects
 

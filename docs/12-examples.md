@@ -166,7 +166,15 @@ session ussd PayMerchant(180s, 182 chars) {
   step ask_code   within 20s -> MerchantCode
   step ask_amount within 20s -> Amount<XAF,0>
   step confirm    within 30s -> Pin
-  step execute    within 4s { pay(customer, merchant, amount, key) }
+  step execute    within 4s {
+    match customer.verify_pin(confirm) {
+      Ok(_)  => match Merchant::find(ask_code) {
+        Some(m) => pay(customer, m, ask_amount, key)
+        None    => sms(customer.msisdn, "Unknown merchant {ask_code}")
+      }
+      Err(_) => sms(customer.msisdn, "Wrong PIN, nothing was paid")
+    }
+  }
 }
 
 flow pay(c: Customer, m: Merchant, amt: Amount<XAF,0>, key: IdemKey) within 4s {

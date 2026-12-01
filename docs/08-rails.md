@@ -322,6 +322,10 @@ headers) is checked against an optional OpenAPI file.
 Internal transfers within our ledger use no adapter: `capture` then `credit` (`InternalLedger`
 was removed, ADR-0024).
 
+No adapter operation takes a `Pin`. A session checks a customer's PIN with the prelude's
+`customer.verify_pin(pin)`, against the host's `Directory`, before it reserves anything
+(ADR-0052).
+
 ## 3. Simulator (`nolos-sim`)
 
 Executes Nolos IR directly with an in-memory ledger and scripted rails (ADR-0046). Its core
@@ -329,6 +333,14 @@ follows the TypeScript runtime's contracts (segments, resume by lookup, the outb
 scheduler, `DuplicateKey`, deposits, A4 evidence, the `until` clamp), reads each scripted answer
 back through the adapter's mapping, and runs `crash_after(n)` as the TypeScript harness counts
 it. The rest of the fault vocabulary below is prompt 35's.
+
+**Sessions (ADR-0052).** The simulator plays a `session` with scripted inputs, one per input
+step, and a scripted gateway: a step's screen is recorded, an input step's answer is the next
+scripted input, and a step body runs as its synthetic flow under the binding's faults, so every
+fault of the vocabulary applies to it. A step past its `within` ends the USSD session on the
+simulated clock; a body that has started runs on, and its screen is sent by SMS through the
+outbox. `Merchant::find` finds the fixture `test_merchant` under any code but `"0"`, and
+`verify_pin` accepts any PIN but `"0000"`. No fault is added for sessions.
 
 Fault vocabulary (CLI `--simulate` and `simulate()` in tests). Faults **compose by facet**, and
 two faults on one facet are an error (ADR-0047 decision 7): the *answer* (`timeout`,
