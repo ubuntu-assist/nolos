@@ -2911,6 +2911,14 @@ Decisions S1–S9 were approved before any code.
   the same note with the same `invocationId`. Without a durable store there is no outbox, and the
   notifier sends the screen with the same id. The simulator writes the row the same way (its
   meter against the step's budget), and both test a crash at every effect of a timed-out step.
+- Implementation notes (prompt 41): a session whose step body moves money (its IR effects include
+  `ledger`, `reconcile` or `rail(…)`) is played only with a durable store. `createRuntime`
+  refuses one in `sessions` without both `segments` and `durable`, throwing
+  `SessionNeedsDurableStore` naming the session and the step, and `runSession` called directly
+  without one refuses it too; the generated `sessions` table gives each body its `effects`. A
+  session whose bodies move no money (an SMS only) may still run without one, its late screen
+  through the notifier. The simulator's session runner takes the same choice (`Store::Durable`
+  or `Store::None`) and refuses the same sessions.
 
 ## Open questions
 

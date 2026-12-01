@@ -175,6 +175,72 @@ impl FaultSet {
         Ok(())
     }
 
+    /// The name of its answer fault, if any.
+    pub fn answer_name(&self) -> Option<&'static str> {
+        self.answer.as_ref().map(|a| match a {
+            Answer::Timeout => "timeout",
+            Answer::Http5xxButDone => "http_5xx_but_done",
+            Answer::DuplicateRejected => "duplicate_rejected",
+            Answer::CommitAmount(_) => "commit_amount",
+        })
+    }
+
+    /// The name of its fate fault, if any.
+    pub fn fate_name(&self) -> Option<&'static str> {
+        self.fate.as_ref().map(|f| match f {
+            FateFault::Ok => "ok",
+            FateFault::Fail(_) => "fail",
+            FateFault::LateSuccess(_) => "late_success",
+            FateFault::LateFailure(_) => "late_failure",
+            FateFault::StuckPending => "stuck_pending",
+            FateFault::NotFound(_) => "not_found",
+            FateFault::LateSuccessAfterAbort(_) => "late_success_after_abort",
+            FateFault::LostCallback => "lost_callback",
+        })
+    }
+
+    /// The name of its deposit fault, if any.
+    pub fn deposit_name(&self) -> Option<&'static str> {
+        self.deposit.as_ref().map(|d| match d {
+            Deposit::Excess(_) => "excess_deposit",
+            Deposit::Mismatch(_) => "deposit_mismatch",
+            Deposit::DuplicateCallback => "duplicate_callback",
+        })
+    }
+
+    /// The names of its faults the rails apply: the answer, fate and deposit facets.
+    pub fn rail_names(&self) -> Vec<&'static str> {
+        [self.answer_name(), self.fate_name(), self.deposit_name()]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// The names of its faults the host applies: the process and program facets.
+    pub fn host_names(&self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        if self.crash_after.is_some() {
+            out.push("crash_after");
+        }
+        if self.host_retry.is_some() {
+            out.push("host_retry");
+        }
+        if self.reuse_key {
+            out.push("reuse_key");
+        }
+        out
+    }
+
+    /// Only the faults the rails apply: what a binding is given.
+    pub fn rail_part(&self) -> FaultSet {
+        FaultSet {
+            answer: self.answer.clone(),
+            fate: self.fate.clone(),
+            deposit: self.deposit.clone(),
+            ..FaultSet::default()
+        }
+    }
+
     /// Merges `other` into this set: a fault `nolos test --simulate` adds to a test's own.
     pub fn merge(&mut self, other: &FaultSet) -> Result<(), SimError> {
         let clash = |facet: &str| {

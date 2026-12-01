@@ -268,8 +268,15 @@ fn sessions_section(m: &Module, path: &str, im: &mut Imports) -> Result<String, 
                     args.push(format!("a[{i}] as {}", ts(m, ty, im)?));
                 }
                 let names: Vec<String> = c.args.iter().map(|a| json(a)).collect();
+                // A body's effects, so `createRuntime` can require a durable store for one that
+                // moves money (ADR-0052).
                 let flow = if what == "body" {
-                    format!("flow: {}, ", json(&c.fun))
+                    let effects: Vec<String> = f.effects.iter().map(|e| json(e)).collect();
+                    format!(
+                        "flow: {}, effects: [{}], ",
+                        json(&c.fun),
+                        effects.join(", ")
+                    )
                 } else {
                     String::new()
                 };

@@ -17,6 +17,7 @@ import {
   Amount,
   canonicalize,
   createRuntime,
+  Decimal,
   DeferScheduler,
   idemKey,
   InMemoryDeferStore,
@@ -33,6 +34,7 @@ import {
 } from "../src/index.js";
 import type { AccountRef, Fetch, JsonValue, Merchant, Runtime, SegmentTable } from "../src/index.js";
 import { revealPin } from "../src/pin.js";
+import { issueQuote } from "../src/internal.js";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const BIN = process.env["NOLOS_BIN"];
@@ -220,6 +222,9 @@ async function scenario(server: Server, program: Program, flow: string, fault: F
     ids.add(id);
   }
   for (const id of ids) await ledger.openWallet(id, balances.get(id) ?? []);
+  // The reference's FX rate and desk (`nolos sim serve`), so a converting flow reaches its rail.
+  const fx = sc.fx as { from: string; to: string; rate: string; desk: string };
+  ledger.fundDesk(Amount.of(BigInt(fx.desk), fx.to));
   const accounts: Record<string, AccountRef> = {};
   for (const [name, [id, c]] of Object.entries(sc.accounts as Record<string, [string, string]>)) {
     accounts[name] = ledger.openAccount(id, c);
@@ -268,7 +273,12 @@ async function scenario(server: Server, program: Program, flow: string, fault: F
     defers: worker,
     clock,
     notify: { sms: async (_to, text, id) => void sent.push(`${id ?? "?"}|${text}`) },
-    fx: { quote: async () => ({ tag: "Err", error: "no_rate" }) },
+    fx: {
+      quote: async (from, to, o) =>
+        from === fx.from && to === fx.to
+          ? ok(issueQuote(from, to, Decimal.parse(fx.rate), clock.now() + o.validMs, o.max))
+          : err("no_rate"),
+    },
     accounts,
     // The simulated directory (`08` §3, ADR-0052): any PIN but 0000, any merchant code but 0.
     directory: {
@@ -305,6 +315,9 @@ async function scenario(server: Server, program: Program, flow: string, fault: F
   return { got: renamed(trace(ledger, journal, sent, seen)), want: renamed(sc.reference.trace), reference: sc.reference };
 }
 
+/** The deposit facet's faults, which apply only to a collection's committed request. */
+const DEPOSIT_FAULTS = ["excess_deposit", "deposit_mismatch", "duplicate_callback"];
+
 const label = (f: Fault | null) => (f === null ? "no fault" : f.arg === undefined ? f.name : `${f.name}(${JSON.stringify(Object.values(f.arg)[0])})`);
 
 describe.skipIf(BIN === undefined && !REQUIRED)("differential testing against nolos sim serve (ADR-0050)", () => {
@@ -326,9 +339,20 @@ describe.skipIf(BIN === undefined && !REQUIRED)("differential testing against no
         expect(flows.length).toBeGreaterThan(0);
         const failed: string[] = [];
         for (const flow of flows) {
+          // Whether the flow's run with no fault sends a request (the faults list starts with it).
+          let requests = true;
           for (const fault of scenarios.faults) {
             const { got, want, reference } = await scenario(server, program, flow, fault);
             const where = `${flow} [${label(fault)}]`;
+            if (fault === null) requests = ((want as { posts: unknown[] }).posts ?? []).length > 0;
+            // A fault the flow cannot meet: the simulator says so instead of ignoring it, and
+            // there is nothing to compare. Only a deposit fault on a flow with no collection, or
+            // any rail fault on a flow whose run sends no request (`split_failure::fan` stops at
+            // its split), may be one; anything else is a scenario that tests nothing.
+            if (typeof reference.result === "string" && reference.result.includes("did not apply")) {
+              if (requests && !DEPOSIT_FAULTS.includes(fault?.name ?? "")) failed.push(`${where}: the fault was not applied: ${reference.result}`);
+              continue;
+            }
             if (reference.result !== null) failed.push(`${where}: the reference run failed: ${reference.result}`);
             for (const section of ["balances", "holds", "journal", "escalations", "outbox", "posts", "lookups"] as const) {
               const g = (got as Record<string, unknown>)[section];

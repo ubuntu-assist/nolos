@@ -37,8 +37,44 @@ export interface SessionStepSpec<R> {
   readonly withinMs: number;
   readonly input?: StepInput;
   readonly screen?: StepCall<R>;
-  /** The body's synthetic flow: invoked by `flow` when the runtime can, else run directly. */
-  readonly body?: StepCall<R> & { readonly flow: string };
+  /**
+   * The body's synthetic flow: invoked by `flow` when the runtime can, else run directly. Its
+   * `effects` are the IR's (`ledger`, `rail(B)`, `notify`, …).
+   */
+  readonly body?: StepCall<R> & { readonly flow: string; readonly effects: readonly string[] };
+}
+
+/** Whether a body with `effects` moves money: ledger work, a rail call or a reconciliation. */
+export function movesMoney(effects: readonly string[]): boolean {
+  return effects.some((e) => e === "ledger" || e === "reconcile" || e.startsWith("rail("));
+}
+
+/**
+ * A session whose step body moves money, given to a runtime with no durable store (ADR-0052):
+ * without one, a crash could lose the body's work or its last screen, so `createRuntime` refuses.
+ */
+export class SessionNeedsDurableStore extends Error {
+  constructor(
+    readonly session: string,
+    readonly step: string,
+  ) {
+    super(
+      `session \`${session}\`: step \`${step}\` moves money, so the runtime needs a durable store: ` +
+        "give `createRuntime` both `segments` and `durable` (ADR-0052)",
+    );
+    this.name = "SessionNeedsDurableStore";
+  }
+}
+
+/** `SessionNeedsDurableStore` for the first step of `sessions` that moves money, if any. */
+export function requireDurable<R>(sessions: Readonly<Record<string, SessionSpec<R>>>): void {
+  for (const [name, spec] of Object.entries(sessions)) {
+    for (const step of spec.steps) {
+      if (step.body !== undefined && movesMoney(step.body.effects)) {
+        throw new SessionNeedsDurableStore(name, step.name);
+      }
+    }
+  }
 }
 
 /** A generated session: its budget, screen size and steps (ADR-0052). */
@@ -110,8 +146,11 @@ export async function runSession<R>(
   rt: Runtime<R>,
   spec: SessionSpec<R>,
   gateway: UssdGateway,
-  opts: { readonly sessionId: string; readonly customer: Customer; readonly durable?: boolean },
+  opts: { readonly sessionId: string; readonly customer: Customer; readonly durable?: boolean; readonly name?: string },
 ): Promise<SessionEnd> {
+  if (opts.durable !== true) {
+    requireDurable({ [opts.name ?? "session"]: spec });
+  }
   const names = new Map<string, unknown>([
     ["customer", opts.customer],
     ["key", idemFrom(opts.sessionId)],

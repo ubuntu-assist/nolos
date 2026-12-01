@@ -16,7 +16,7 @@ import { Outcome, Result } from "./outcome.js";
 import { Quote } from "./quote.js";
 import { Customer, Msisdn } from "./values.js";
 import { Directory } from "./directory.js";
-import { runSession, SessionEnd, SessionSpec, UssdGateway } from "./session.js";
+import { requireDurable, runSession, SessionEnd, SessionSpec, UssdGateway } from "./session.js";
 
 /** A rail binding, as its adapter exposes it. Generated code declares each operation it calls. */
 export interface RailClient {
@@ -224,6 +224,10 @@ async function neverReceived(
 
 /** Builds the runtime generated code runs on (`07` §4). */
 export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): Runtime<Rails> {
+  // A session that moves money is played only with a durable store (ADR-0052).
+  if (o.sessions !== undefined && (o.segments === undefined || o.durable === undefined)) {
+    requireDurable(o.sessions);
+  }
   const owner = o.owner ?? `rt-${randomUUID()}`;
   const notify = o.notify ?? { sms: missing("notifier") };
   // One dispatcher per table, so an in-process duplicate of an invocation joins its run.
@@ -292,7 +296,7 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
         if (spec === undefined) {
           return Promise.reject(new NolosInternalError(`no session \`${name}\``));
         }
-        return runSession(rt, spec, gateway, { ...opts, durable: o.segments !== undefined && o.durable !== undefined });
+        return runSession(rt, spec, gateway, { ...opts, name, durable: o.segments !== undefined && o.durable !== undefined });
       },
     };
     return rt;

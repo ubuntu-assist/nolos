@@ -1,0 +1,8 @@
+{
+  "nolos": "0.0.0",
+  "crashSafe": true,
+  "modules": [
+    { "module": "sessions", "file": "sessions.ts", "source": "tests/codegen/ts/sessions.nolos", "irHash": "90b379f54434a82911b729a0baba779b2e6b7fa4090b99603417dff6fbbe2b18" }
+  ],
+  "rails": []
+}

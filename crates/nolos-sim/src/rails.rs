@@ -176,6 +176,9 @@ pub struct Rails {
     pub deliveries: usize,
     /// When set, deposits go here instead of into the simulator's ledger (ADR-0050).
     pub deposit_events: Option<Vec<DepositEvent>>,
+    /// Each fault the rails applied, by binding: one given that changed nothing is not here, so a
+    /// runner can reject it (a fate on a binding never asked, a deposit fault on a payout).
+    pub used: std::collections::BTreeSet<(String, &'static str)>,
 }
 
 impl Rails {
@@ -392,6 +395,10 @@ impl Rails {
             }
         }
         if r.internal {
+            // A deposit fault applies to a collection's committed request only.
+            if let Some(name) = deposit_name(r.deposit.as_ref()) {
+                self.used.insert((binding.to_owned(), name));
+            }
             let deposited = match &r.deposit {
                 Some(Deposit::Excess(n)) => m + n.minor,
                 Some(Deposit::Mismatch(n)) => n.minor,
@@ -500,7 +507,13 @@ impl Rails {
         let o = self.op(binding, op)?;
         self.posts.push((binding.to_owned(), key.to_owned()));
         // The script counts requests across bindings, from 1.
+        let paused = self.lose_next;
         let plan = self.plan(binding, self.posts.len());
+        if !paused && self.faults.contains_key(binding) {
+            for name in [plan.answer_name(), plan.fate_name()].into_iter().flatten() {
+                self.used.insert((binding.to_owned(), name));
+            }
+        }
         let scale = ledger.scale(&hold.amount.currency)?;
         let unit = 10i128.pow(u32::from(scale.saturating_sub(hold.amount.scale)));
         let k = (binding.to_owned(), key.to_owned());
@@ -668,4 +681,13 @@ fn late_abort(_why: &str) -> FaultSet {
         fate: Some(FateFault::LateFailure(-1)),
         ..FaultSet::default()
     }
+}
+
+/// The name of a deposit fault.
+fn deposit_name(d: Option<&Deposit>) -> Option<&'static str> {
+    d.map(|d| match d {
+        Deposit::Excess(_) => "excess_deposit",
+        Deposit::Mismatch(_) => "deposit_mismatch",
+        Deposit::DuplicateCallback => "duplicate_callback",
+    })
 }

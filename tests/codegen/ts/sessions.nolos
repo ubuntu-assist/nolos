@@ -1,0 +1,8 @@
+// A session that moves no money (ADR-0052): its one body only sends an SMS, so it may run
+// without a durable store, its last screen through the notifier when the body is late.
+session ussd ShopHours(60s, 182 chars) {
+  step ask_code within 20s screen "Shop code:" -> MerchantCode
+  step tell     within 4s  screen "We sent you the hours by SMS." {
+    sms(customer.msisdn, "Shop {ask_code} is open 8:00-18:00")
+  }
+}

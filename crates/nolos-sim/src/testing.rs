@@ -13,6 +13,8 @@ use crate::{Program, SimError};
 
 /// The fixtures' MSISDNs and opening balances (ADR-0047 decision 10).
 pub const CUSTOMER: &str = "+237670000100";
+/// The XAF the fixtures put on the FX desk when the program has FX rates.
+pub const DESK_XAF: i128 = 10_000_000;
 /// The PIN the simulated directory refuses (ADR-0052).
 pub const WRONG_PIN: &str = "0000";
 /// The merchant code the simulated directory does not know (ADR-0052).
@@ -56,6 +58,42 @@ struct Host {
     calm: bool,
     /// Whether `crash_after` was set for an invocation.
     armed: bool,
+    /// The faults each `simulate(R, faults)` gave, `--simulate`'s merged in.
+    given: Vec<(String, FaultSet)>,
+}
+
+/// Checks that a run applied every fault it was given (the flow, test and session runners): a
+/// rail fault some request met, on its binding or, for `None`, on any; `crash_after` a crash.
+/// A fault the run never used is an error naming it and the runner, never ignored.
+fn check_applied(
+    runner: &str,
+    w: &World,
+    given: &[(Option<String>, FaultSet)],
+    crashed: bool,
+) -> Result<(), SimError> {
+    for (binding, set) in given {
+        for name in set.rail_names() {
+            let used = match binding {
+                Some(b) => w.rails.used.contains(&(b.clone(), name)),
+                None => w.rails.used.iter().any(|(_, n)| *n == name),
+            };
+            if !used {
+                let on = binding
+                    .as_ref()
+                    .map_or_else(|| "any binding".to_owned(), |b| format!("`{b}`"));
+                return Err(SimError::Fault(format!(
+                    "the {runner} runner did not apply `{name}`: no request on {on} met it"
+                )));
+            }
+        }
+        if let (Some(n), false) = (set.crash_after, crashed) {
+            return Err(SimError::Fault(format!(
+                "the {runner} runner did not apply `crash_after({n})`: the run has fewer than \
+                 {n} effects"
+            )));
+        }
+    }
+    Ok(())
 }
 
 impl<'p> Sim<'p> {
@@ -65,11 +103,21 @@ impl<'p> Sim<'p> {
         let xaf = |n: i128| Amount::of(n, "XAF", 0);
         let w = &mut sim.w;
         let wallet = w.ledger.open_wallet("test_wallet", &[xaf(OPENING)?])?;
+        // A sender's USD wallet, so a flow that sends from one (`remit`) reaches its rail call
+        // with fixture arguments; with FX rates, a desk to convert against.
+        let usd = w.ledger.open_wallet(
+            "test_sender_wallet",
+            &[Amount::of(OPENING * 100, "USD", 2)?],
+        )?;
+        if !p.rates.is_empty() {
+            w.ledger.fund_desk(&xaf(DESK_XAF)?)?;
+        }
         let float = w.ledger.open_wallet("test_agent_float", &[])?;
         let shop = w.ledger.open_wallet("test_merchant_wallet", &[])?;
         let s = |t: &str| Value::Str(t.to_owned());
         let fixtures = [
             ("test_wallet", wallet),
+            ("test_sender_wallet", usd),
             (
                 "test_customer",
                 Value::Record("Customer".into(), vec![("msisdn".into(), s(CUSTOMER))]),
@@ -182,7 +230,8 @@ impl<'p> Sim<'p> {
                 host.crash_after = host.crash_after.or(set.crash_after);
                 host.host_retry = host.host_retry.or(set.host_retry);
                 host.reuse_key |= set.reuse_key;
-                self.w.rails.faults.insert(binding.clone(), set);
+                self.w.rails.faults.insert(binding.clone(), set.rail_part());
+                host.given.push((binding.clone(), set));
                 Value::Word(binding.clone())
             }
             "test::balance" => self.balance_of(
@@ -237,7 +286,7 @@ impl<'p> Sim<'p> {
         name: &str,
         extra: &FaultSet,
         calm: bool,
-    ) -> Result<bool, SimError> {
+    ) -> Result<(bool, Vec<(String, FaultSet)>), SimError> {
         let mut host = Host {
             calm,
             ..Host::default()
@@ -266,7 +315,7 @@ impl<'p> Sim<'p> {
         }
         // What is still due when the test ends: its defers settle (A2), then the checks.
         self.hosted(&mut host, &mut |s| s.settle())?;
-        Ok(host.crashed)
+        Ok((host.crashed, host.given))
     }
 }
 
@@ -300,16 +349,26 @@ pub fn run_test(p: &Program, name: &str, extra: &FaultSet, label: Option<&str>) 
         });
     }
     match ended {
-        Ok(true) => {
-            // Crash equivalence: the same test, the crash left out.
-            let calm = Sim::with_fixtures(p)
-                .and_then(|mut s| s.run_test_body(name, extra, true).map(|_| s));
-            match calm {
-                Ok(want) => out.violations.extend(equivalent(&sim.w, &want.w)),
-                Err(e) => out.result = Err(e),
+        Ok((crashed, given)) => {
+            // Every fault given must be applied: a test's `simulate` faults on their binding, and
+            // `--simulate`'s on a binding the test simulates (or none at all, an error).
+            let mut sets: Vec<(Option<String>, FaultSet)> =
+                given.into_iter().map(|(b, s)| (Some(b), s)).collect();
+            if sets.is_empty() && *extra != FaultSet::default() {
+                sets.push((None, extra.clone()));
+            }
+            if let Err(e) = check_applied("test", &sim.w, &sets, crashed) {
+                out.result = Err(e);
+            } else if crashed {
+                // Crash equivalence: the same test, the crash left out.
+                let calm = Sim::with_fixtures(p)
+                    .and_then(|mut s| s.run_test_body(name, extra, true).map(|_| s));
+                match calm {
+                    Ok(want) => out.violations.extend(equivalent(&sim.w, &want.w)),
+                    Err(e) => out.result = Err(e),
+                }
             }
         }
-        Ok(false) => {}
         Err(e) => out.result = Err(e),
     }
     out.world = Some(Box::new(sim.w));
@@ -369,7 +428,7 @@ impl Sim<'_> {
                     "Sender".into(),
                     vec![
                         ("msisdn".into(), Value::Str(CUSTOMER.to_owned())),
-                        ("wallet".into(), fixture("test_wallet")?),
+                        ("wallet".into(), fixture("test_sender_wallet")?),
                     ],
                 ),
                 "Msisdn" => Value::Str(CUSTOMER.to_owned()),
@@ -423,7 +482,7 @@ impl Sim<'_> {
             .module
             .rails
             .iter()
-            .map(|r| (r.name.clone(), extra.clone()))
+            .map(|r| (r.name.clone(), extra.rail_part()))
             .collect();
         self.run_case_body(flow, args, &faults, extra, calm)
     }
@@ -497,6 +556,23 @@ pub fn run_case(
         let args = prepare(&mut sim.w)?;
         Ok((sim, args))
     };
+    // The durable runner gives each binding its rail faults and the host the process and
+    // program ones: a fault on the wrong side would be ignored, so it is an error.
+    for (b, set) in faults {
+        if let Some(name) = set.host_names().first() {
+            out.result = Err(SimError::Fault(format!(
+                "the durable runner does not apply `{name}` on binding `{b}`: give process and \
+                 program faults in `process`"
+            )));
+            return out;
+        }
+    }
+    if let Some(name) = process.rail_names().first() {
+        out.result = Err(SimError::Fault(format!(
+            "the durable runner does not apply `{name}` in `process`: give rail faults per binding"
+        )));
+        return out;
+    }
     let (mut sim, args) = match start(p) {
         Ok(s) => s,
         Err(e) => {
@@ -550,6 +626,10 @@ pub fn run_flow(p: &Program, flow: &str, extra: &FaultSet, label: Option<&str>) 
     if calm_process(extra) {
         out.violations.extend(deadlines(p, &sim.w));
     }
+    // Every fault given must be applied (on any binding: `extra` is on all of them).
+    let ended = ended.and_then(|crashed| {
+        check_applied("flow", &sim.w, &[(None, extra.clone())], crashed).map(|()| crashed)
+    });
     match ended {
         Ok(true) => {
             let calm = Sim::with_fixtures(p)
@@ -575,6 +655,23 @@ pub enum SessionEnd {
     NoAnswer(String),
     /// The body of this step outlived the USSD session: it ran on, and its screen went by SMS.
     TimedOut(String),
+}
+
+/// Where a simulated session's host keeps its runs (ADR-0052), as `createRuntime` is given one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Store {
+    /// A durable store: each body is an invocation, a late screen goes through the outbox.
+    Durable,
+    /// None: only a session whose bodies move no money may run, a late screen through the
+    /// notifier.
+    None,
+}
+
+/// Whether a function with `effects` moves money: ledger work, a rail call or a reconciliation.
+pub fn moves_money(effects: &std::collections::BTreeSet<String>) -> bool {
+    effects
+        .iter()
+        .any(|e| e == "ledger" || e == "reconcile" || e.starts_with("rail("))
 }
 
 /// A simulated session: the run's invariants, the screens shown, and how it ended.
@@ -639,6 +736,7 @@ pub fn run_session(
     inputs: &[&str],
     extra: &FaultSet,
     drop_after_ms: Option<i128>,
+    store: Store,
     label: Option<&str>,
 ) -> SessionRun {
     let mut out = SessionRun {
@@ -659,7 +757,19 @@ pub fn run_session(
             return out;
         }
     };
-    match sim.session_body(session, inputs, extra, drop_after_ms, &mut out.screens) {
+    // Every fault given must be applied (on any binding: `extra` is on all of them).
+    match sim
+        .session_body(
+            session,
+            inputs,
+            extra,
+            drop_after_ms,
+            store,
+            &mut out.screens,
+        )
+        .and_then(|(end, crashed)| {
+            check_applied("session", &sim.w, &[(None, extra.clone())], crashed).map(|()| end)
+        }) {
         Ok(end) => out.end = Some(end),
         Err(e) => out.run.result = Err(e),
     }
@@ -678,8 +788,9 @@ impl Sim<'_> {
         inputs: &[&str],
         extra: &FaultSet,
         drop_after_ms: Option<i128>,
+        store: Store,
         screens: &mut Vec<String>,
-    ) -> Result<SessionEnd, SimError> {
+    ) -> Result<(SessionEnd, bool), SimError> {
         let s = self
             .p
             .module
@@ -688,8 +799,26 @@ impl Sim<'_> {
             .find(|s| s.name == session)
             .ok_or_else(|| SimError::Ir(format!("no session @{session}")))?
             .clone();
+        // A session that moves money needs a durable store, as `createRuntime` requires
+        // (ADR-0052).
+        if store == Store::None {
+            for st in &s.steps {
+                let Some(b) = &st.body else { continue };
+                let f = self.interp().func(&b.fun)?;
+                if moves_money(&f.effects) {
+                    return Err(SimError::Runtime(format!(
+                        "session `{session}`: step `{}` moves money, so the runtime needs a \
+                         durable store (ADR-0052)",
+                        st.name
+                    )));
+                }
+            }
+        }
         for r in &self.p.module.rails {
-            self.w.rails.faults.insert(r.name.clone(), extra.clone());
+            self.w
+                .rails
+                .faults
+                .insert(r.name.clone(), extra.rail_part());
         }
         let mut host = Host {
             crash_after: extra.crash_after,
@@ -745,7 +874,7 @@ impl Sim<'_> {
                 screens.extend(screen.clone());
                 let value = loop {
                     let Some(text) = answers.next() else {
-                        return Ok(SessionEnd::NoAnswer(st.name.clone()));
+                        return Ok((SessionEnd::NoAnswer(st.name.clone()), host.crashed));
                     };
                     if let Some(v) = parse_input(t, text) {
                         break v;
@@ -764,7 +893,7 @@ impl Sim<'_> {
                 // The screen goes in the body's final segment, if the step is over by then
                 // (ADR-0052): the outbox sends it once, crash or not.
                 let note_id = format!("{id}:screen");
-                if let Some(text) = &screen {
+                if let (Some(text), Store::Durable) = (&screen, store) {
                     let to = match customer.field("msisdn")? {
                         Value::Str(m) => m,
                         _ => String::new(),
@@ -797,9 +926,13 @@ impl Sim<'_> {
                 }
                 let charged = self.w.charged.get(&id).copied().unwrap_or(0);
                 if charged > limit {
-                    // The USSD session is over; the body ran on, and its screen is in the outbox.
+                    // The USSD session is over; the body ran on, and its screen is in the outbox, or,
+                    // with no durable store, goes through the notifier.
                     self.hosted(&mut host, &mut |s| s.settle())?;
-                    return Ok(SessionEnd::TimedOut(st.name.clone()));
+                    if let (Some(text), Store::None) = (&screen, store) {
+                        self.w.sent.push(format!("{note_id}|{text}"));
+                    }
+                    return Ok((SessionEnd::TimedOut(st.name.clone()), host.crashed));
                 }
             }
             if let Some(text) = screen {
@@ -808,6 +941,6 @@ impl Sim<'_> {
             }
         }
         self.hosted(&mut host, &mut |s| s.settle())?;
-        Ok(SessionEnd::Done)
+        Ok((SessionEnd::Done, host.crashed))
     }
 }

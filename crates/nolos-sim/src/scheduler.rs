@@ -11,6 +11,16 @@ use crate::SimError;
 impl Sim<'_> {
     /// One pass of the scheduler (`07` §3) over the rows due now.
     pub fn run_due(&mut self) -> Result<(), SimError> {
+        // The defer runner applies a binding's rail faults to its arms' requests and lookups; a
+        // process or program fault there would be ignored, so it is an error.
+        for (b, set) in &self.w.rails.faults {
+            if let Some(name) = set.host_names().first() {
+                return Err(SimError::Fault(format!(
+                    "the defer runner does not apply `{name}` on binding `{b}`: process and \
+                     program faults belong to the host"
+                )));
+            }
+        }
         if self.p.sabotage.ignore_defers {
             return Ok(());
         }

@@ -78,5 +78,5 @@ export type { CheckpointData, DurableStore, OutboxEntry, SegmentWriter, StoredFr
 export type { DurableFn, FinalNote, SegmentFn, SegmentTable, Step } from "./segments.js";
 export { InMemoryDirectory } from "./directory.js";
 export type { Directory } from "./directory.js";
-export { parseInput, runSession } from "./session.js";
+export { movesMoney, parseInput, runSession, SessionNeedsDurableStore } from "./session.js";
 export type { SessionEnd, SessionSpec, SessionStepSpec, StepCall, StepInput, UssdGateway } from "./session.js";

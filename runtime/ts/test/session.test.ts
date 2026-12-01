@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import * as merchantPay from "../../../tests/codegen/ts/out/examples/merchant_pay.js";
+import * as shopHours from "../../../tests/codegen/ts/out/sessions/sessions.js";
 import {
   Amount,
   createRuntime,
@@ -17,6 +18,8 @@ import {
   msisdn,
   parseInput,
   Pin,
+  runSession,
+  SessionNeedsDurableStore,
 } from "../src/index.js";
 import type { Collection, Hold, HoldProbe, SegmentTable, SessionSpec, UssdGateway } from "../src/index.js";
 import { issueReceipt } from "../src/internal.js";
@@ -143,6 +146,88 @@ describe("rt.session", () => {
     expect(end.tag).toBe("TimedOut");
     expect((await ledger.balance(shop, "XAF")).minor).toBe(5_000n);
     expect(sent.filter((s) => s === "ussd:s4:execute:screen|Request received. You will get an SMS.")).toHaveLength(1);
+  });
+});
+
+describe("a session's store (ADR-0052)", () => {
+  it("is refused at construction when a step body moves money and there is no durable store", () => {
+    const clock = new ManualClock(1_000);
+    const make = () =>
+      createRuntime({
+        ledger: new InMemoryLedger(clock),
+        journal: new Journal(clock),
+        rails: {} as never,
+        defers: new InMemoryDefers(clock),
+        clock,
+        sessions: merchantPay.sessions as Record<string, SessionSpec<never>>,
+        segments: merchantPay.segments as SegmentTable<never>,
+      });
+    expect(make).toThrow(SessionNeedsDurableStore);
+    expect(make).toThrow(/session `merchant_pay::PayMerchant`: step `execute` moves money/);
+    // Called directly, the session runner refuses it too.
+    const rt = createRuntime({ ledger: new InMemoryLedger(clock), journal: new Journal(clock), rails: {} as never, defers: new InMemoryDefers(clock), clock });
+    const spec = merchantPay.sessions["merchant_pay::PayMerchant"] as SessionSpec<never>;
+    return expect(
+      runSession(rt as never, spec, new Script(["M1"]), { sessionId: "s", customer: CUSTOMER, name: "merchant_pay::PayMerchant" }),
+    ).rejects.toThrow(/step `execute` moves money/);
+  });
+
+  it("plays a session that moves no money without one, its late screen through the notifier", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const clock = new ManualClock(1_000);
+    const sent: string[] = [];
+    let release!: () => void;
+    const slow = new Promise<void>((r) => {
+      release = r;
+    });
+    const rt = createRuntime({
+      ledger: new InMemoryLedger(clock),
+      journal: new Journal(clock),
+      rails: {} as never,
+      defers: new InMemoryDefers(clock),
+      clock,
+      notify: {
+        sms: async (_to, text, id) => {
+          // The body's own SMS is slow: the step's 4 s pass first.
+          if (text.startsWith("Shop M1 is open")) await slow;
+          sent.push(`${id ?? "?"}|${text}`);
+        },
+      },
+      sessions: shopHours.sessions as Record<string, SessionSpec<never>>,
+      segments: shopHours.segments as SegmentTable<never>,
+    });
+    // In time: the last screen is shown.
+    release();
+    const fast = new Script(["M1"]);
+    expect(await rt.session("sessions::ShopHours", fast, { sessionId: "h1", customer: CUSTOMER })).toEqual({ tag: "Done" });
+    expect(fast.ended).toBe("We sent you the hours by SMS.");
+    // Late: the session ends, and the screen goes by SMS with the session's id.
+    let hold!: () => void;
+    const late = new Promise<void>((r) => {
+      hold = r;
+    });
+    const rt2 = createRuntime({
+      ledger: new InMemoryLedger(clock),
+      journal: new Journal(clock),
+      rails: {} as never,
+      defers: new InMemoryDefers(clock),
+      clock,
+      notify: {
+        sms: async (_to, text, id) => {
+          if (text.startsWith("Shop M1 is open")) await late;
+          sent.push(`${id ?? "?"}|${text}`);
+        },
+      },
+      sessions: shopHours.sessions as Record<string, SessionSpec<never>>,
+      segments: shopHours.segments as SegmentTable<never>,
+    });
+    const gw = new Script(["M1"]);
+    const session = rt2.session("sessions::ShopHours", gw, { sessionId: "h2", customer: CUSTOMER });
+    await vi.advanceTimersByTimeAsync(4_001);
+    expect(gw.ended).toBeNull();
+    hold();
+    expect((await session).tag).toBe("TimedOut");
+    expect(sent.filter((x) => x === "ussd:h2:tell:screen|We sent you the hours by SMS.")).toHaveLength(1);
   });
 });
 

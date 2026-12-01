@@ -348,12 +348,42 @@ fn every_example_flow_passes_every_fault() {
     for name in nolos_sim::faults::ALL {
         assert!(faults.iter().any(|(f, _)| f == name), "`{name}` is not run");
     }
+    // A fault a flow cannot meet fails loudly (no silent pass): a deposit fault on a payout (no
+    // collection), and `crash_after(n)` past a run's last effect. Each flow still takes at least
+    // `crash_after(1..=3)`.
+    let payouts = ["p2p::p2p", "payroll::payroll", "remittance::remit"];
+    let deposit = ["excess_deposit", "deposit_mismatch", "duplicate_callback"];
     let mut failed = Vec::new();
+    let mut past_end = std::collections::BTreeSet::new();
     for flow in &flows {
         for (fault, args) in &faults {
             let mut set = FaultSet::default();
             set.add(fault, args).unwrap();
             let r = nolos_sim::testing::run_flow(&p, flow, &set, Some(fault));
+            let not_applied = match &r.result {
+                Err(nolos_sim::SimError::Fault(m)) => m.contains("did not apply"),
+                _ => false,
+            };
+            if deposit.contains(fault) && payouts.contains(&flow.as_str()) {
+                if !not_applied {
+                    failed.push(format!(
+                        "{flow} with {fault}: should fail loudly, got {:?}",
+                        r.result
+                    ));
+                }
+                continue;
+            }
+            if *fault == "crash_after" && not_applied {
+                let n = match args.first() {
+                    Some(Value::Int(n)) => *n,
+                    _ => 0,
+                };
+                if n <= 3 {
+                    failed.push(format!("{flow} with crash_after({n}): {:?}", r.result));
+                }
+                past_end.insert((flow.clone(), n));
+                continue;
+            }
             let a1: Vec<_> = r
                 .violations
                 .iter()
@@ -379,6 +409,15 @@ fn every_example_flow_passes_every_fault() {
                     r.result, r.violations
                 ));
             }
+        }
+    }
+    // Past a run's end once, past it for every larger `n`: the runner counts effects.
+    for (flow, n) in &past_end {
+        if *n < 6 && !past_end.contains(&(flow.clone(), n + 1)) {
+            failed.push(format!(
+                "{flow}: crash_after({n}) ran past the end, {} did not",
+                n + 1
+            ));
         }
     }
     assert!(

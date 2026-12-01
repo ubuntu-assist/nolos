@@ -3,6 +3,17 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- A session whose step body moves money needs a durable store (ADR-0052, prompt 41):
+  `createRuntime` throws `SessionNeedsDurableStore` naming the session and step, and the
+  simulator's session runner takes `Store::Durable` or `Store::None` and refuses the same.
+  **Generated interface change:** each body in `sessions` carries its `effects`.
+- Every simulator runner applies a fault or rejects it, naming the fault and the runner (`08` §3):
+  the flow, test and session runners reject a fault the run never used; the durable and defer
+  runners a fault on the wrong side. The audit found faults that had passed without effect:
+  every rail fault on `remittance::remit` (its fixtures never reached the rail: the `Sender`
+  fixture now has a USD wallet, the desk is funded when the program has FX rates, and
+  `nolos sim serve` quotes USD→XAF, so the differential test compares `remit` for real), deposit
+  faults on payouts, `crash_after(n)` past a run's end, and the session runner's process faults.
 - The screen of a session step that outlived its budget goes through the outbox (ADR-0052,
   prompt 40): the body's final segment writes it, in its own transaction, under id
   `ussd:<session id>:<step>:screen`. `rt.invoke` takes an optional `note` (`FinalNote`); outbox

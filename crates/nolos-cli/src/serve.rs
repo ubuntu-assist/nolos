@@ -43,6 +43,11 @@ struct Scenario {
     now: i128,
 }
 
+/// The FX rate `nolos sim serve` quotes at: from, to, units of `to` per unit of `from`.
+const SERVED_RATE: (&str, &str, &str) = ("USD", "XAF", "600");
+/// The XAF the simulator's fixtures put on the FX desk when the program has a rate.
+const SERVED_DESK_XAF: i128 = nolos_sim::testing::DESK_XAF;
+
 struct State {
     program: Program,
     adapters: BTreeMap<String, &'static Adapter>,
@@ -74,10 +79,17 @@ fn error(code: u16, why: &str) -> Reply {
 
 /// Runs the server until the process is stopped.
 pub fn serve(paths: &[PathBuf], port: u16) -> u8 {
-    let Loaded { program, .. } = match load(paths) {
+    let Loaded { mut program, .. } = match load(paths) {
         Ok(l) => l,
         Err(code) => return code,
     };
+    // One FX rate, so a flow that converts (`remit`) reaches its rail call: the simulator's
+    // fixtures then fund the FX desk, and `/scenario` says so, for the host to do the same.
+    if let Ok(rate) = nolos_sim::value::Decimal::parse(SERVED_RATE.2) {
+        program
+            .rates
+            .insert((SERVED_RATE.0.to_owned(), SERVED_RATE.1.to_owned()), rate);
+    }
     let mut adapters = BTreeMap::new();
     for r in &program.module.rails {
         let name = r.adapter.rsplit("::").next().unwrap_or(&r.adapter);
@@ -313,6 +325,16 @@ fn scenario(state: &mut State, body: &str) -> Result<Reply, String> {
         ("wallets".into(), Json::Arr(wallets)),
         ("accounts".into(), Json::Obj(accounts)),
         ("merchant".into(), merchant),
+        // The FX rate the reference quotes at, and the desk its fixtures funded.
+        (
+            "fx".into(),
+            Json::Obj(vec![
+                ("from".into(), s(SERVED_RATE.0)),
+                ("to".into(), s(SERVED_RATE.1)),
+                ("rate".into(), s(SERVED_RATE.2)),
+                ("desk".into(), s(&SERVED_DESK_XAF.to_string())),
+            ]),
+        ),
         ("reference".into(), reference),
     ])))
 }

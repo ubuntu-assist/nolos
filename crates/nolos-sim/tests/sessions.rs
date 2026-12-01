@@ -7,7 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nolos_sim::faults::FaultSet;
-use nolos_sim::testing::{run_session, SessionEnd, SessionRun};
+use nolos_sim::testing::{run_session, SessionEnd, SessionRun, Store};
 use nolos_sim::{Sabotage, Value};
 
 mod common;
@@ -31,7 +31,15 @@ fn play(
     if let Some((f, args)) = &fault {
         set.add(f, args).unwrap();
     }
-    run_session(&p, SESSION, inputs, &set, drop_after_ms, label.as_deref())
+    run_session(
+        &p,
+        SESSION,
+        inputs,
+        &set,
+        drop_after_ms,
+        Store::Durable,
+        label.as_deref(),
+    )
 }
 
 fn sent(r: &SessionRun) -> Vec<String> {
@@ -215,7 +223,8 @@ fn a_crash_at_every_effect_of_a_timed_out_step_sends_its_screen_once() {
     let invoked = |r: &SessionRun| r.run.world.as_deref().map_or(0, |w| w.invoked);
     let calm = invoked(&play(ANSWERS, None, Some(100)));
     let mut crashed = 0;
-    for n in 1..=20 {
+    let mut last = None;
+    'n: for n in 1..=40 {
         for fault in [None, Some(("late_success", vec![ms(30)]))] {
             let p = program(examples(), Sabotage::default());
             let mut set = FaultSet::default();
@@ -223,7 +232,26 @@ fn a_crash_at_every_effect_of_a_timed_out_step_sends_its_screen_once() {
             if let Some((f, args)) = &fault {
                 set.add(f, args).unwrap();
             }
-            let r = run_session(&p, SESSION, ANSWERS, &set, Some(100), Some("crash_after"));
+            let r = run_session(
+                &p,
+                SESSION,
+                ANSWERS,
+                &set,
+                Some(100),
+                Store::Durable,
+                Some("crash_after"),
+            );
+            // Past the session's last effect, or a crash before the request the fate needs: the
+            // runner says the fault was not applied, loudly (and never passes in silence).
+            if let Err(nolos_sim::SimError::Fault(m)) = &r.run.result {
+                if fault.is_none() && m.contains("fewer than") {
+                    last = Some(n - 1);
+                    break 'n;
+                }
+                if fault.is_some() && m.contains("did not apply `late_success`") {
+                    continue;
+                }
+            }
             if invoked(&r) > calm {
                 crashed += 1;
             }
@@ -247,6 +275,71 @@ fn a_crash_at_every_effect_of_a_timed_out_step_sends_its_screen_once() {
             );
         }
     }
-    // The retries did run: crashes happened at many effects, the final commit's included.
-    assert!(crashed >= 10, "only {crashed} runs crashed");
+    // Every effect was crashed at, up to the session's last one.
+    let last = last.expect("crash_after ran past the session's last effect");
+    assert!(last >= 8, "the session has {last} effects");
+    // The retries did run: a crash at each of those effects, the final commit's included.
+    assert!(crashed >= last, "only {crashed} of {last} runs crashed");
+}
+
+/// ADR-0052: a session whose body moves money is refused without a durable store, naming the
+/// session and the step; one whose bodies move none runs, a late screen through the notifier.
+#[test]
+fn a_session_that_moves_money_needs_a_durable_store() {
+    let p = program(examples(), Sabotage::default());
+    let r = run_session(
+        &p,
+        SESSION,
+        ANSWERS,
+        &FaultSet::default(),
+        None,
+        Store::None,
+        None,
+    );
+    let err = format!("{:?}", r.run.result);
+    assert!(
+        err.contains("session `merchant_pay::PayMerchant`: step `execute` moves money"),
+        "{err}"
+    );
+    assert_eq!(posts(&r), 0, "nothing ran");
+
+    let p = program(codegen("sessions"), Sabotage::default());
+    let session = "sessions::ShopHours";
+    let r = run_session(
+        &p,
+        session,
+        &["M1"],
+        &FaultSet::default(),
+        None,
+        Store::None,
+        None,
+    );
+    assert!(r.run.passed(), "{:?} {:?}", r.run.result, r.run.violations);
+    assert_eq!(r.end, Some(SessionEnd::Done));
+    assert_eq!(
+        r.screens.last().map(String::as_str),
+        Some("We sent you the hours by SMS.")
+    );
+    // Late (the gateway drops the session at once): the screen goes through the notifier, once.
+    let r = run_session(
+        &p,
+        session,
+        &["M1"],
+        &FaultSet::default(),
+        Some(-1),
+        Store::None,
+        None,
+    );
+    assert!(r.run.passed(), "{:?} {:?}", r.run.result, r.run.violations);
+    assert_eq!(r.end, Some(SessionEnd::TimedOut("tell".into())));
+    let all = sent(&r);
+    let screens: Vec<&String> = all
+        .iter()
+        .filter(|s| s.ends_with("|We sent you the hours by SMS."))
+        .collect();
+    assert_eq!(
+        screens,
+        [&"ussd:ussd-ShopHours:tell:screen|We sent you the hours by SMS.".to_owned()],
+        "{all:?}"
+    );
 }

@@ -352,6 +352,15 @@ sets them on binding `R`; `--simulate F1,F2` runs each test once per fault, adde
 binding. A request with no fault on its fate commits. The scripted rails keep a balance per
 MSISDN, which `sim.balance(customer)` reads.
 
+**A fault is applied or rejected, never ignored.** The flow, test and session runners check,
+after a run, that each fault they were given changed something: a rail fault some request met
+(a deposit fault needs a collection's committed request, so a payout rejects one), and
+`crash_after(n)` a crash (past a run's last effect it never fires). Otherwise the run fails with
+an error naming the fault and the runner. The durable runner (`run_case`, the soundness suite's)
+rejects a process or program fault in a binding's set and a rail fault in the process set, and
+the defer runner (the scheduler) a process or program fault left on a binding. The fixtures give
+a `Sender` a USD wallet, and with FX rates fund the FX desk, so `remit` reaches its rail call.
+
 | Fault | Behaviour |
 |---|---|
 | `ok` | immediate Committed |
