@@ -7,7 +7,7 @@ use crate::interp::{Exit, Interp, Seg};
 use crate::json::Json;
 use crate::ledger::HoldState;
 use crate::value::{Amount, HoldKind, HoldRef, Value};
-use crate::world::{Checkpoint, Frame, Invocation, Owner, RowState, RunRec, Step, World};
+use crate::world::{Checkpoint, Frame, Invocation, Outbox, Owner, RowState, RunRec, Step, World};
 use crate::{Program, SimError};
 
 /// An invocation's lease, as `rt.invoke` takes it in the TypeScript tests.
@@ -286,6 +286,21 @@ impl<'p> Sim<'p> {
             Err(e) => return Err(e),
         };
         let bottom = stack.len() == 1;
+        // ADR-0052: a timed-out session step's screen, in the body's final segment.
+        if let (Owner::Inv(id), Step::Done(_), true) = (owner, &step, bottom) {
+            let charged = self.w.charged.get(id).copied().unwrap_or(0);
+            if let Some(note) = self.w.notes.get(id).filter(|n| charged > n.after_ms) {
+                let i = u32::try_from(seg.outbox.len()).unwrap_or(u32::MAX);
+                seg.outbox.push(Outbox {
+                    n: seg.n,
+                    i,
+                    to: note.to.clone(),
+                    text: note.text.clone(),
+                    sent: false,
+                    id: Some(note.id.clone()),
+                });
+            }
+        }
         let frames = stack.to_vec();
         let run = self
             .w
@@ -344,7 +359,10 @@ impl<'p> Sim<'p> {
         let mut out = Vec::new();
         for e in run.outbox.iter_mut().filter(|e| !e.sent) {
             e.sent = true;
-            out.push(format!("{prefix}:{}:{}|{}", e.n, e.i, e.text));
+            let id =
+                e.id.clone()
+                    .unwrap_or_else(|| format!("{prefix}:{}:{}", e.n, e.i));
+            out.push(format!("{id}|{}", e.text));
         }
         for s in out {
             if twice {

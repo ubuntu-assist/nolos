@@ -697,6 +697,11 @@ impl Sim<'_> {
             reuse_key: extra.reuse_key,
             ..Host::default()
         };
+        // `crash_after(n)` counts from the session's first effect, and fires once.
+        if let Some(n) = host.crash_after {
+            self.faults.n = Some(self.faults.trace.len() + n);
+            host.armed = true;
+        }
         let sid = format!("ussd-{}", session.rsplit("::").next().unwrap_or(session));
         let customer = self
             .w
@@ -753,17 +758,47 @@ impl Sim<'_> {
             if let Some(b) = &st.body {
                 let a = args(&names, b)?;
                 let id = format!("ussd:{sid}:{}", st.name);
-                self.hosted(&mut host, &mut |s| s.invoke(&b.fun, &a, &id))?;
-                let charged = self.w.charged.get(&id).copied().unwrap_or(0);
                 let limit = drop_after_ms.map_or(i128::from(st.within_ms), |d| {
                     d.min(i128::from(st.within_ms))
                 });
-                if charged > limit {
-                    // The USSD session is over; the body ran on. Its screen goes by SMS.
-                    self.hosted(&mut host, &mut |s| s.settle())?;
-                    if let Some(text) = &screen {
-                        self.w.sent.push(format!("{id}:screen|{text}"));
+                // The screen goes in the body's final segment, if the step is over by then
+                // (ADR-0052): the outbox sends it once, crash or not.
+                let note_id = format!("{id}:screen");
+                if let Some(text) = &screen {
+                    let to = match customer.field("msisdn")? {
+                        Value::Str(m) => m,
+                        _ => String::new(),
+                    };
+                    self.w.notes.insert(
+                        id.clone(),
+                        crate::world::Note {
+                            to,
+                            text: text.clone(),
+                            id: note_id.clone(),
+                            after_ms: limit,
+                        },
+                    );
+                }
+                let result = self.hosted(&mut host, &mut |s| s.invoke(&b.fun, &a, &id))?;
+                // `host_retry(n)`: the body is asked again; it runs once.
+                for _ in 0..host.host_retry.unwrap_or(0) {
+                    let again = self.hosted(&mut host, &mut |s| s.invoke(&b.fun, &a, &id))?;
+                    if again.journal() != result.journal() {
+                        return Err(SimError::Runtime(format!(
+                            "a host retry of `{}` got another result",
+                            b.fun
+                        )));
                     }
+                }
+                // `reuse_key`: another invocation under the session's key, never sent.
+                if host.reuse_key {
+                    let reused = format!("{id}-reused");
+                    self.hosted(&mut host, &mut |s| s.invoke(&b.fun, &a, &reused))?;
+                }
+                let charged = self.w.charged.get(&id).copied().unwrap_or(0);
+                if charged > limit {
+                    // The USSD session is over; the body ran on, and its screen is in the outbox.
+                    self.hosted(&mut host, &mut |s| s.settle())?;
                     return Ok(SessionEnd::TimedOut(st.name.clone()));
                 }
             }

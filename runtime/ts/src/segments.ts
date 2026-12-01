@@ -114,6 +114,21 @@ interface Run {
   count: number;
   /** Whether segment 0 still has to record the invocation. */
   begin: boolean;
+  /** An SMS the final segment writes to the outbox if `when()` holds then (ADR-0052). */
+  readonly note?: FinalNote;
+}
+
+/**
+ * A message an invocation's final segment writes to its outbox, in its own transaction, if
+ * `when()` holds as that segment runs: a timed-out session step's screen (ADR-0052 S7). `id` is
+ * the id the notifier dedupes on. A crash after that commit leaves the row to be sent by the
+ * retry, so it is never lost and never sent twice.
+ */
+export interface FinalNote {
+  readonly to: string;
+  readonly text: string;
+  readonly id: string;
+  when(): boolean;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -364,6 +379,11 @@ export class Dispatcher<Rails> {
           const result: InvocationResult = { tag: "Stopped", invocationId: run.id, reason: "split_failed", escalated: step.escalated };
           await w.finish(run.id, "aborted", canonicalValue(result), this.d.now());
         } else if (step.tag === "done" && stack.length === 1) {
+          if (run.note?.when() === true) {
+            const entry = { n, i: outbox.length, to: run.note.to, text: run.note.text, id: run.note.id };
+            outbox.push(entry);
+            await w.sms(run.id, entry);
+          }
           const result: InvocationResult = { tag: "Done", value: step.value };
           await w.finish(run.id, "done", canonicalValue(result), this.d.now());
         } else {
@@ -434,7 +454,7 @@ export class Dispatcher<Rails> {
     for (const e of entries) {
       if (run !== undefined) {
         // ADR-0044 decision 4: `inv:<id>:<n>:<i>` or `defer:<row>:<n>:<i>`, one owner each.
-        await this.d.rt.notify.sms(e.to as never, e.text, `${run.store.owner}:${run.id}:${e.n}:${e.i}`);
+        await this.d.rt.notify.sms(e.to as never, e.text, e.id ?? `${run.store.owner}:${run.id}:${e.n}:${e.i}`);
         await run.store.markSent(run.id, e.n, e.i);
       } else {
         await this.d.rt.notify.sms(e.to as never, e.text);
@@ -503,7 +523,7 @@ export class Dispatcher<Rails> {
   }
 
   /** `rt.invoke`: runs `name` as invocation `id`, once (ADR-0040, ADR-0043). */
-  async invoke<T>(name: string, args: readonly unknown[], id: string): Promise<InvocationResult<T>> {
+  async invoke<T>(name: string, args: readonly unknown[], id: string, note?: FinalNote): Promise<InvocationResult<T>> {
     invariant(this.d.store !== undefined, "`invoke` needs a durable store (`createRuntime({ durable })`)");
     this.fn(name);
     // A session's PIN is passed in memory only, never recorded or hashed (ADR-0052 S7).
@@ -516,7 +536,7 @@ export class Dispatcher<Rails> {
       }
       return live.done as Promise<InvocationResult<T>>;
     }
-    const done = this.settle(name, args, id, argsHash);
+    const done = this.settle(name, args, id, argsHash, note);
     this.inflight.set(id, { argsHash, done });
     try {
       return (await done) as InvocationResult<T>;
@@ -525,12 +545,12 @@ export class Dispatcher<Rails> {
     }
   }
 
-  private async settle(name: string, args: readonly unknown[], id: string, argsHash: string): Promise<InvocationResult> {
+  private async settle(name: string, args: readonly unknown[], id: string, argsHash: string, note?: FinalNote): Promise<InvocationResult> {
     const store = this.d.store as DurableStore;
     for (;;) {
       const row = await store.load(id);
       if (row === undefined) {
-        const run: Run = { id, store, flow: name, argsHash, count: 0, begin: true };
+        const run: Run = { id, store, flow: name, argsHash, count: 0, begin: true, ...(note === undefined ? {} : { note }) };
         try {
           const value = await this.drive(run, [{ fn: name, next: 0, live: [] }], args);
           return { tag: "Done", value };
@@ -560,7 +580,7 @@ export class Dispatcher<Rails> {
       if (!(await store.takeOver(id, this.d.owner, this.d.now(), this.d.now() + this.d.leaseMs))) {
         continue;
       }
-      return this.resume(store, name, id, argsHash);
+      return this.resume(store, name, id, argsHash, note);
     }
   }
 
@@ -599,7 +619,7 @@ export class Dispatcher<Rails> {
   }
 
   /** Continues a run from its last checkpoint, this owner holding its lease. */
-  private async resume(store: DurableStore, name: string, id: string, argsHash: string): Promise<InvocationResult> {
+  private async resume(store: DurableStore, name: string, id: string, argsHash: string, note?: FinalNote): Promise<InvocationResult> {
     const row = await store.load(id);
     const cp = row?.checkpoint;
     invariant(row !== undefined && cp !== undefined, `invocation ${id} is running with no checkpoint`);
@@ -646,7 +666,7 @@ export class Dispatcher<Rails> {
         inputs = [...top.live, pending.value];
         break;
     }
-    const run: Run = { id, store, flow: name, argsHash, count: cp.count, begin: false };
+    const run: Run = { id, store, flow: name, argsHash, count: cp.count, begin: false, ...(note === undefined ? {} : { note }) };
     try {
       const value = await this.drive(run, stack, inputs, pending.tag === "rail" || pending.tag === "status" ? delivered(pending) : undefined);
       return { tag: "Done", value };

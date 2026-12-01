@@ -3,6 +3,11 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- The screen of a session step that outlived its budget goes through the outbox (ADR-0052,
+  prompt 40): the body's final segment writes it, in its own transaction, under id
+  `ussd:<session id>:<step>:screen`. `rt.invoke` takes an optional `note` (`FinalNote`); outbox
+  rows may carry a `send_id` (migration `0009_outbox_send_id.sql`). Crash tests at every effect
+  of a timed-out step, on the simulator and on the in-memory, PGlite and Postgres stores.
 - M5, sessions and tariffs (ADR-0052): session step bodies are resolved and checked as synthetic
   flows `<Session>$<step>` with the step's `within` (N0604 names the step), with `customer`,
   `key` and earlier inputs in scope; N0004 is retired. N0601 (the steps' budgets against the

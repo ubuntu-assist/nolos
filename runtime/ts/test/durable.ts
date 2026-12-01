@@ -22,15 +22,19 @@ import {
   InMemoryDefers,
   InvocationMismatch,
   LeaseLost,
+  InMemoryDirectory,
   ManualClock,
   msisdn,
   ok,
+  Pin,
 } from "../src/index.js";
 import type {
   AccountRef,
   Collection,
   Defers,
+  Directory,
   DurableStore,
+  FinalNote,
   Hold,
   HoldProbe,
   InvocationResult,
@@ -64,6 +68,7 @@ const LEASE = 10_000;
 /** The fake switch's finality and retention (ADR-0044 decision 7). */
 const FINALITY = { notFoundFinalAfterMs: 30_000, idempotencyRetentionMs: 86_400_000 };
 const xaf = (n: bigint) => Amount.of(n, "XAF");
+const SCREEN = "Request received. You will get an SMS.";
 const usd = (n: bigint) => Amount.of(n, "USD");
 
 /** A simulated crash: the process stops here. */
@@ -140,7 +145,17 @@ interface Example {
   readonly rails: Record<string, string[]>;
   /** The step each segment of a run without a crash ends with, in order. */
   readonly steps: readonly Step["tag"][];
-  setup(ledger: TestLedger): Promise<{ args: unknown[]; accounts: Record<string, AccountRef>; watch: (WalletRef | AccountRef)[] }>;
+  /**
+   * A session step's screen, written by the final segment when the step has outlived its budget
+   * (ADR-0052): this run's step always has.
+   */
+  readonly note?: FinalNote;
+  setup(ledger: TestLedger): Promise<{
+    args: unknown[];
+    accounts: Record<string, AccountRef>;
+    watch: (WalletRef | AccountRef)[];
+    directory?: Directory;
+  }>;
 }
 
 const examples: readonly Example[] = [
@@ -211,6 +226,31 @@ const examples: readonly Example[] = [
     },
   },
   {
+    // `merchant_pay`'s `execute` step body, its step timed out: the screen goes through the
+    // outbox in the final segment (ADR-0052).
+    name: "merchant_pay session step, timed out",
+    table: merchantPay.segments as SegmentTable<never>,
+    flow: "merchant_pay::PayMerchant$execute",
+    steps: ["call", "rail", "done", "done"],
+    rails: { "merchant_pay::MTN_MoMo": ["debit"] },
+    note: { to: "+237670000004", text: SCREEN, id: "ussd:s1:execute:screen", when: () => true },
+    async setup(l) {
+      const shop = await l.openWallet("shop", [xaf(0n)]);
+      const fees = l.openAccount("fees", "XAF");
+      const customer = { msisdn: msisdn("+237670000004") };
+      const directory = new InMemoryDirectory(
+        { M1: { msisdn: msisdn("+237670000005"), wallet: shop, name: "Shop" } },
+        { [customer.msisdn]: "1234" },
+      );
+      return {
+        args: [customer, idemKey("k-ussd"), "M1", xaf(10_000n), new Pin("1234")],
+        accounts: { "merchant_pay::fees": fees },
+        watch: [shop, fees],
+        directory,
+      };
+    },
+  },
+  {
     name: "payroll",
     table: payroll.segments as SegmentTable<never>,
     flow: "payroll::payroll",
@@ -237,8 +277,10 @@ function process(
   sent: string[],
   accounts: Record<string, AccountRef>,
   owner: string,
+  directory?: Directory,
 ): Runtime<never> {
   return createRuntime({
+    ...(directory === undefined ? {} : { directory }),
     ledger: s.ledger,
     journal: s.journal,
     rails: sw.rails(ex.rails) as never,
@@ -314,7 +356,8 @@ export function durableSuite(name: string, make: MakeStorage): void {
   ): Promise<Outcome> {
     const clock = new ManualClock(1_000);
     const { a, again } = await make(clock);
-    const { args, accounts, watch } = await ex.setup(a.ledger);
+    const { args, accounts, watch, directory } = await ex.setup(a.ledger);
+    const opts = (invocationId: string) => ({ invocationId, ...(ex.note === undefined ? {} : { note: ex.note }) });
     const sw = new Switch(a.ledger);
     const defers = new InMemoryDefers(clock);
     const sent: string[] = [];
@@ -324,7 +367,7 @@ export function durableSuite(name: string, make: MakeStorage): void {
     const first: Storage = { ...a, durable: crashing(a.durable, crash.after, steps) };
     let result: InvocationResult;
     try {
-      result = await process(first, clock, ex, sw, defers, sent, accounts, "a").invoke(ex.flow, args, { invocationId: "inv" });
+      result = await process(first, clock, ex, sw, defers, sent, accounts, "a", directory).invoke(ex.flow, args, opts("inv"));
       expect(crash.after === undefined && crash.send === undefined, "the crash did not happen").toBe(true);
     } catch (e) {
       if (!(e instanceof Crash)) {
@@ -334,7 +377,7 @@ export function durableSuite(name: string, make: MakeStorage): void {
       delete sw.crashAfterSend;
       clock.advance(LEASE + 1);
       const b = again();
-      result = await process(b, clock, ex, sw, defers, sent, accounts, "b").invoke(ex.flow, args, { invocationId: "inv" });
+      result = await process(b, clock, ex, sw, defers, sent, accounts, "b", directory).invoke(ex.flow, args, opts("inv"));
     }
     await balanced(a.ledger);
     const balances: string[] = [];
@@ -358,6 +401,9 @@ export function durableSuite(name: string, make: MakeStorage): void {
     expect(new Set(got.posts).size).toBe(got.posts.length);
     expect(got.sms.map((s) => s.split("|")[1])).toEqual(want.sms.map((s) => s.split("|")[1]));
     expect(new Set(got.sms).size).toBe(got.sms.length);
+    // A timed-out step's screen: exactly once, under the session's id (ADR-0052).
+    const screens = (o: Outcome) => o.sms.filter((s) => s === `ussd:s1:execute:screen|${SCREEN}`).length;
+    expect(screens(got)).toBe(screens(want));
   }
 
   describe(name, () => {
@@ -366,6 +412,10 @@ export function durableSuite(name: string, make: MakeStorage): void {
         it("runs without a crash", async () => {
           const clean = await scenario(ex, {});
           expect(clean.result.tag).toBe("Done");
+          const note = ex.note;
+          if (note !== undefined) {
+            expect(clean.sms.filter((s) => s === `${note.id}|${note.text}`)).toHaveLength(1);
+          }
           // The crash points below are these commits.
           expect(clean.steps).toEqual(ex.steps);
           expect(new Set(clean.posts).size).toBe(clean.posts.length);

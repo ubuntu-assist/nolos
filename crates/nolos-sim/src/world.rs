@@ -119,6 +119,23 @@ pub struct Outbox {
     pub text: String,
     /// Whether it was sent.
     pub sent: bool,
+    /// The id the notifier dedupes on, when not `<owner>:<n>:<i>` (ADR-0052).
+    pub id: Option<String>,
+}
+
+/// A message an invocation's final segment writes to its outbox, in that segment, if the
+/// invocation has been charged more than `after_ms` by then: a timed-out session step's screen
+/// (ADR-0052 S7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    /// To whom.
+    pub to: String,
+    /// What.
+    pub text: String,
+    /// The id the notifier dedupes on.
+    pub id: String,
+    /// The step's budget, or when the gateway drops the session.
+    pub after_ms: i128,
 }
 
 /// Who a run belongs to: an invocation or a defer row (ADR-0044 decision 4).
@@ -257,6 +274,8 @@ pub struct World {
     /// The latency meter (ADR-0051 decision D6): what each invocation, by id, has been charged
     /// at the static model's costs, in milliseconds. It never moves `now`.
     pub charged: BTreeMap<String, i128>,
+    /// The final notes of invocations, by id, as their host gives them (ADR-0052).
+    pub notes: BTreeMap<String, Note>,
 }
 
 impl World {

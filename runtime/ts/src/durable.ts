@@ -48,6 +48,8 @@ export interface OutboxEntry {
   readonly i: number;
   readonly to: string;
   readonly text: string;
+  /** The id the notifier dedupes on, when not `<owner>:<id>:<n>:<i>` (ADR-0052). */
+  readonly id?: string;
 }
 
 /** Writes of one segment, inside its transaction. */
@@ -279,7 +281,9 @@ export class InMemoryDurable implements DurableStore {
 
   async unsent(id: string): Promise<OutboxEntry[]> {
     const r = this.rows.get(id);
-    return r === undefined ? [] : r.outbox.filter((e) => !e.sent).map(({ n, i, to, text }) => ({ n, i, to, text }));
+    return r === undefined
+      ? []
+      : r.outbox.filter((e) => !e.sent).map(({ n, i, to, text, id: send }) => ({ n, i, to, text, ...(send === undefined ? {} : { id: send }) }));
   }
 
   async markSent(id: string, n: number, i: number): Promise<void> {

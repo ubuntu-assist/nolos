@@ -580,8 +580,9 @@ session ussd PayMerchant(180s, 182 chars) {
   up to its currency's `max` (§3.1).
 - A `Pin` a step collects must be consumed, by `customer.verify_pin`, on every path (**N0609**).
 - When a step exceeds its budget the USSD session ends. A body that has started runs to the end,
-  or defers, exactly as a flow would, and its screen goes to the customer by SMS instead
-  (deduplicated by an id, as the outbox's are).
+  or defers, exactly as a flow would, and its screen goes to the customer by SMS instead: the
+  body's final segment writes it to the outbox in its own transaction, so a crash cannot lose it
+  or send it twice.
   An input step that times out ends the session with nothing done.
 
 ## 10. Deadlines and effects

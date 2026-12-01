@@ -1,8 +1,8 @@
 import { Amount } from "./amount.js";
 import { NolosInternalError } from "./errors.js";
-import type { InvocationResult } from "./invocations.js";
 import { Pin } from "./pin.js";
 import type { Runtime } from "./runtime.js";
+import type { FinalNote } from "./segments.js";
 import { idemFrom, msisdn } from "./values.js";
 import type { Customer, MerchantCode } from "./values.js";
 
@@ -144,18 +144,45 @@ export async function runSession<R>(
     if (step.body !== undefined) {
       const body = step.body;
       const args = values(body);
-      const run: Promise<unknown> =
-        opts.durable === true
-          ? rt.invoke(body.flow, args, { invocationId: `ussd:${opts.sessionId}:${step.name}` }).then((r: InvocationResult) => r)
-          : body.run(rt, args);
+      // One decision, taken in the body's final segment (ADR-0052 S7): has the step outlived its
+      // budget? Then the screen is written to the outbox in that segment's transaction, and the
+      // USSD session ends without it; otherwise it is shown.
+      const deadline = rt.clock.now() + step.withinMs;
+      let late = false;
+      let decision: boolean | undefined;
+      const decide = () => {
+        decision ??= late || rt.clock.now() >= deadline;
+        return decision;
+      };
+      const note: FinalNote | undefined = screen === undefined ? undefined : {
+        to: opts.customer.msisdn,
+        text: screen,
+        id: `ussd:${opts.sessionId}:${step.name}:screen`,
+        when: decide,
+      };
+      const durable = opts.durable === true;
+      const run: Promise<unknown> = durable
+        ? rt.invoke(body.flow, args, { invocationId: `ussd:${opts.sessionId}:${step.name}`, ...(note === undefined ? {} : { note }) })
+        : body.run(rt, args);
       const clock = timer(step.withinMs);
-      const first = await Promise.race([run.then(() => "done" as const), clock.done]);
+      let ended = false;
+      void clock.done.then(async () => {
+        if (decision === undefined) {
+          // The step is over before its body's end was decided: the USSD session ends now.
+          late = true;
+          ended = true;
+          await gateway.end();
+        }
+      });
+      const result = await run;
       clock.cancel();
-      if (first === "timeout") {
-        // The USSD session is over; the body is not: it ends as a flow would.
-        await gateway.end();
-        const result = await run;
-        if (screen !== undefined) {
+      const timedOut = durable ? decide() : late;
+      if (timedOut) {
+        if (!ended) {
+          await gateway.end();
+        }
+        if (!durable && screen !== undefined) {
+          // Without a durable store there is no outbox: the notifier is the only way.
           await rt.notify.sms(opts.customer.msisdn, screen, `ussd:${opts.sessionId}:${step.name}:screen`);
         }
         return { tag: "TimedOut", step: step.name, result };

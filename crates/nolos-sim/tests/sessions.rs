@@ -205,3 +205,48 @@ fn the_session_holds_every_invariant_under_every_fault() {
         failed.join("\n")
     );
 }
+
+/// The screen of a timed-out step is written to the outbox in its body's final segment
+/// (ADR-0052): a crash at any effect of the session, the step's body included, and the host's
+/// retry, still send it exactly once, and every invariant holds.
+#[test]
+fn a_crash_at_every_effect_of_a_timed_out_step_sends_its_screen_once() {
+    let screen = "|Request received. You will get an SMS.";
+    let invoked = |r: &SessionRun| r.run.world.as_deref().map_or(0, |w| w.invoked);
+    let calm = invoked(&play(ANSWERS, None, Some(100)));
+    let mut crashed = 0;
+    for n in 1..=20 {
+        for fault in [None, Some(("late_success", vec![ms(30)]))] {
+            let p = program(examples(), Sabotage::default());
+            let mut set = FaultSet::default();
+            set.add("crash_after", &[Value::Int(n)]).unwrap();
+            if let Some((f, args)) = &fault {
+                set.add(f, args).unwrap();
+            }
+            let r = run_session(&p, SESSION, ANSWERS, &set, Some(100), Some("crash_after"));
+            if invoked(&r) > calm {
+                crashed += 1;
+            }
+            assert!(
+                r.run.passed(),
+                "crash_after({n}) {fault:?}: {:?} {:?}",
+                r.run.result,
+                r.run.violations
+            );
+            assert_eq!(
+                r.end,
+                Some(SessionEnd::TimedOut("execute".into())),
+                "crash_after({n}) {fault:?}"
+            );
+            let all = sent(&r);
+            let screens: Vec<&String> = all.iter().filter(|s| s.ends_with(screen)).collect();
+            assert_eq!(
+                screens,
+                [&format!("ussd:ussd-PayMerchant:execute:screen{screen}")],
+                "crash_after({n}) {fault:?}: {all:?}"
+            );
+        }
+    }
+    // The retries did run: crashes happened at many effects, the final commit's included.
+    assert!(crashed >= 10, "only {crashed} runs crashed");
+}

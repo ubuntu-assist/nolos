@@ -75,7 +75,7 @@ export { escalateOwned, FlowStop, FlowStopped, splitStop, stopWith } from "./sto
 export type { StopEscalation } from "./stop.js";
 export type { ArmEnd } from "./segments.js";
 export type { CheckpointData, DurableStore, OutboxEntry, SegmentWriter, StoredFrame, StoredInvocation } from "./durable.js";
-export type { DurableFn, SegmentFn, SegmentTable, Step } from "./segments.js";
+export type { DurableFn, FinalNote, SegmentFn, SegmentTable, Step } from "./segments.js";
 export { InMemoryDirectory } from "./directory.js";
 export type { Directory } from "./directory.js";
 export { parseInput, runSession } from "./session.js";

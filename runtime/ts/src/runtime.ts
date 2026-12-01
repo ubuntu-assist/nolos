@@ -8,7 +8,7 @@ import { Abort, HoldProbe, Probe, Reason, Receipt } from "./evidence.js";
 import { AccountRef, Collection, Hold } from "./hold.js";
 import { DurableStore } from "./durable.js";
 import { InvocationResult } from "./invocations.js";
-import { ArmEnd, Dispatcher, SegmentTable } from "./segments.js";
+import { ArmEnd, Dispatcher, FinalNote, SegmentTable } from "./segments.js";
 import { canonicalize, JsonValue } from "./jcs.js";
 import { journalValue } from "./journal-value.js";
 import { Ledger } from "./ledger.js";
@@ -147,7 +147,7 @@ export interface Runtime<Rails = Record<string, RailClient>> {
   invoke<T = unknown>(
     flow: string,
     args: readonly unknown[],
-    opts: { readonly invocationId: string },
+    opts: { readonly invocationId: string; readonly note?: FinalNote },
   ): Promise<InvocationResult<T>>;
   /**
    * Plays session `name` of the `sessions` tables over `gateway` for `customer` (ADR-0052):
@@ -285,7 +285,7 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
         if (o.segments === undefined) {
           return Promise.reject(new NolosInternalError("this runtime has no `segments` table to invoke"));
         }
-        return dispatcher(o.segments).invoke(flow, args, opts.invocationId);
+        return dispatcher(o.segments).invoke(flow, args, opts.invocationId, opts.note);
       },
       session(name, gateway, opts) {
         const spec = o.sessions?.[name];

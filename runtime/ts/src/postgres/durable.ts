@@ -101,13 +101,19 @@ export class PostgresDurable implements DurableStore {
 
   async unsent(id: string): Promise<OutboxEntry[]> {
     const rows = await this.db.transaction((sql) =>
-      sql.query<{ segment_n: number; idx: number; recipient: string; body: string }>(
-        `SELECT segment_n, idx, recipient, body FROM outbox
+      sql.query<{ segment_n: number; idx: number; recipient: string; body: string; send_id: string | null }>(
+        `SELECT segment_n, idx, recipient, body, send_id FROM outbox
          WHERE invocation_id = $1 AND sent_at IS NULL ORDER BY segment_n, idx`,
         [id],
       ),
     );
-    return rows.map((r) => ({ n: r.segment_n, i: r.idx, to: r.recipient, text: r.body }));
+    return rows.map((r) => ({
+      n: r.segment_n,
+      i: r.idx,
+      to: r.recipient,
+      text: r.body,
+      ...(r.send_id === null ? {} : { id: r.send_id }),
+    }));
   }
 
   async markSent(id: string, n: number, i: number): Promise<void> {
@@ -175,8 +181,8 @@ function writer(sql: Sql): SegmentWriter {
     },
     async sms(id, e) {
       await sql.query(
-        "INSERT INTO outbox (invocation_id, segment_n, idx, recipient, body) VALUES ($1, $2, $3, $4, $5)",
-        [id, e.n, e.i, e.to, e.text],
+        "INSERT INTO outbox (invocation_id, segment_n, idx, recipient, body, send_id) VALUES ($1, $2, $3, $4, $5, $6)",
+        [id, e.n, e.i, e.to, e.text, e.id ?? null],
       );
     },
   };

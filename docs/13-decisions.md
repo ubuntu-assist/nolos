@@ -2895,12 +2895,22 @@ Decisions S1–S9 were approved before any code.
   tariffs as generated functions instead of `rt.tariffs` (`CHANGELOG`).
 - Implementation notes (prompt 39's second commit): a step's input must be a type the runtime reads
   from text (`MerchantCode`, `Pin`, `Msisdn`, `Int`, `String`, `Amount<C, S>`), else N0312. A
-  `Pin` in an invocation's arguments is hashed as `<pin>`. The screen of a body that outlived its
-  step is sent through the `Notifier` with id `ussd:<session id>:<step>:screen`, deduplicated
-  as the outbox's entries are, since the body's own segments have already committed. The IR gains
+  `Pin` in an invocation's arguments is hashed as `<pin>`. The IR gains
   a `session` item and verifier rule 14; `extern tariff` is gone. `nolos sim serve` gives a
   `Pin` argument as `{"pin": …}` and the directory's merchant, so the differential test covers
   step bodies.
+- Implementation notes (prompt 40): the screen of a body that outlived its step goes through the
+  outbox, not the notifier directly. The session runner gives the body's invocation a final
+  note (`FinalNote`: recipient, text, id `ussd:<session id>:<step>:screen`, and a condition);
+  the body's final segment evaluates the condition once and, if the step is over, writes the
+  outbox row in that segment's own transaction, under that id (a new `outbox.send_id` column,
+  migration `0009`). A crash after that commit leaves the row for the retry to send, so the SMS is
+  never lost and never sent twice; the gateway dedupes on the id. The decision is taken in one
+  place: the session's timer ends the USSD session only while the final segment has not decided,
+  and the session reports `TimedOut` exactly when the row was written. A retrying host passes
+  the same note with the same `invocationId`. Without a durable store there is no outbox, and the
+  notifier sends the screen with the same id. The simulator writes the row the same way (its
+  meter against the step's budget), and both test a crash at every effect of a timed-out step.
 
 ## Open questions
 
