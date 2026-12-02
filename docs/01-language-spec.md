@@ -573,12 +573,17 @@ session ussd PayMerchant(180s, 182 chars) {
   (**N0604** on the step). A flow it calls costs its own worst case.
 - `screen "…"` is the text a step shows: an input step's prompt when it starts, or, for a step
   without `-> T`, the session's last screen once its body ends. Its worst-case length must fit
-  the screen size (**N0602**, which reports the length and the limit). Literal text counts in
-  GSM-7 septets (the extension characters `€ [ ] { } \ ^ ~ |` count 2), and a literal outside
-  GSM-7 halves the limit (UCS-2). An interpolated value counts its maximum rendered length:
-  `Msisdn` 16, `MerchantCode` 12, `Int` 20, a `String` field its `@max_len(n)` (any other
-  `String` is unbounded, so N0602), and an amount the longest rendering over `[build] locale`
-  up to its currency's `max` (§3.1).
+  the screen size (**N0602**, which reports the length and the limit). A screen is GSM-7 or
+  UCS-2 (ADR-0057):
+  - **GSM-7:** literal text counts in septets (the extension characters `€ [ ] { } \ ^ ~ |`
+    count 2), against the session's `chars`.
+  - **UCS-2**, when a literal has a character outside GSM-7 or a `String` is interpolated (it
+    may hold any text): everything counts in UTF-16 code units, a character outside the BMP
+    (an emoji) counting 2, against ⌊chars/2⌋.
+  An interpolated value counts its maximum rendered length: `Msisdn` 16, `MerchantCode` 12,
+  `Int` 20, and an amount the longest rendering over `[build] locale` up to its currency's
+  `max` (§3.1), the largest `i64` without one; these render GSM-7 only. A `String` field counts
+  its `@max_len(n)` characters, 2n code units; any other `String` is unbounded, so N0602.
 - A `Pin` a step collects must be consumed, by `customer.verify_pin`, on every path (**N0609**).
 - When a step exceeds its budget the USSD session ends. A body that has started runs to the end,
   or defers, exactly as a flow would, and its screen goes to the customer by SMS instead: the
@@ -658,8 +663,8 @@ otherwise pass a collection account's ID as a `Wallet`.
 **Escalation and human resolution (ADR-0024).**
 *Status:* the rules below are the target. Escalation into suspense and the escalation records
 exist; the resolve API, the evidence checks, `[escalation]` in `nolos.toml` and maker-checker
-are not implemented yet. They are the M10 item of the roadmap's Post-M5 backlog. Until then an
-escalation is closed by operations outside Nolos.
+are not implemented yet. They are pilot precondition P4 (`docs/pilot-plan.md`), designed by
+ADR-0058 (proposed).
 - Escalated `Money` (from a stopped flow, or `escalate` of money parked by the runtime) moves
   to a durable **suspense account** (one per currency), in the same ledger transaction as the
   escalation, as one **suspense record** (currency, amount, origin) per escalation

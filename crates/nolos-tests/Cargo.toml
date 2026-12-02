@@ -15,3 +15,4 @@ nolos-currency = { path = "../nolos-currency" }
 nolos-driver = { path = "../nolos-driver" }
 nolos-mir = { path = "../nolos-mir" }
 nolos-span = { path = "../nolos-span" }
+proptest = "1.8.0"

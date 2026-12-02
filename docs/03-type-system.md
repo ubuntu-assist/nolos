@@ -370,11 +370,15 @@ Each function has an effect row:
   ≤ the session budget, else **N0601**. A step body is costed like a flow body (a call to
   `Merchant::find` or `verify_pin` is one ledger latency, a flow it calls its own worst case),
   and its worst case must fit the step's `within`, else **N0604** on the step.
-- Screen size (ADR-0052 S6): each `screen` template's worst-case length is its literal text in
-  GSM-7 septets (extension characters count 2; a non-GSM-7 character halves the limit) plus each
-  interpolation's maximum rendered length: `Msisdn` 16, `MerchantCode` 12, `Int` 20, a `String`
-  field's `@max_len(n)`, an amount `maxRenderedLength(currency, scale, max, locales)`; any other
-  `String` is unbounded. Over the session's `chars` → **N0602**, with the length and the limit.
+- Screen size (ADR-0052 S6, ADR-0057): each `screen` template's worst-case length is its
+  literal text plus each interpolation's maximum rendered length: `Msisdn` 16, `MerchantCode`
+  12, `Int` 20, an amount `maxRenderedLength(currency, scale, max, locales)` (all GSM-7), a
+  `String` field's `@max_len(n)` characters; any other `String` is unbounded. A screen whose
+  literals are GSM-7 and which interpolates no `String` counts septets (extension characters
+  2) against `chars`. Otherwise it may be UCS-2 and counts UTF-16 code units (a character
+  outside the BMP 2, a `String` field 2n) against ⌊chars/2⌋. Over the limit → **N0602**, with
+  the length and the limit. The worst case is never below the length of any rendering
+  (`crates/nolos-tests/tests/screens.rs`).
 
 ## 8. Idempotency (G5)
 

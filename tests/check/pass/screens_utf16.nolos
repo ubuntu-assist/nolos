@@ -1,0 +1,15 @@
+// N0602 at the limit (ADR-0057): a screen with text outside GSM-7 is UCS-2, so it holds half the
+// session's `chars`, counted in UTF-16 code units; a character outside the BMP (😀, 𝄞) counts 2.
+
+// 20 chars: 10 code units. "Paid " 5, 😀 2, 😀 2, "!" 1.
+session ussd Emoji(60s, 20 chars) {
+  step paid within 10s screen "Paid 😀😀!" -> Int
+  // 中 1, 文 1, " " 1, 𝄞 2, 𝄞 2, " ok" 3.
+  step music within 10s screen "中文 𝄞𝄞 ok" -> Int
+}
+
+// 44 chars: 22 code units. "😀😀 code " 10, a `MerchantCode` 12.
+session ussd Code(60s, 44 chars) {
+  step ask within 20s screen "Code:" -> MerchantCode
+  step show within 4s screen "😀😀 code {ask}"
+}

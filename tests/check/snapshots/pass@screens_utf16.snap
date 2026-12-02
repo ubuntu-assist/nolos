@@ -1,0 +1,46 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module screens_utf16
+  (session Emoji 60s 20 chars
+    (step paid 10s prelude:Int screen:Emoji$paid$screen)
+    (step music 10s prelude:Int screen:Emoji$music$screen))
+  (session Code 60s 44 chars
+    (step ask 20s prelude:MerchantCode screen:Code$ask$screen)
+    (step show 4s screen:Code$show$screen))
+  (fn Emoji$paid$screen
+    (params (param customer#0 prelude:Customer) (param key#1 prelude:IdemKey))
+    (ret prelude:String)
+    (block (tail (str "Paid 😀😀!"))))
+  (fn Emoji$music$screen
+    (params
+      (param customer#0 prelude:Customer)
+      (param key#1 prelude:IdemKey)
+      (param paid#2 prelude:Int))
+    (ret prelude:String)
+    (block (tail (str "中文 𝄞𝄞 ok"))))
+  (fn Code$ask$screen
+    (params (param customer#0 prelude:Customer) (param key#1 prelude:IdemKey))
+    (ret prelude:String)
+    (block (tail (str "Code:"))))
+  (fn Code$show$screen
+    (params
+      (param customer#0 prelude:Customer)
+      (param key#1 prelude:IdemKey)
+      (param ask#2 prelude:MerchantCode))
+    (ret prelude:String)
+    (block (tail (str "😀😀 code " (interp ask#2))))))
+
+(module screens_utf16
+  (fn Emoji$paid$screen (fn(Customer, IdemKey) -> String) (customer#0 Customer) (key#1 IdemKey))
+  (fn Emoji$music$screen
+    (fn(Customer, IdemKey, Int) -> String)
+    (customer#0 Customer)
+    (key#1 IdemKey)
+    (paid#2 Int))
+  (fn Code$ask$screen (fn(Customer, IdemKey) -> String) (customer#0 Customer) (key#1 IdemKey))
+  (fn Code$show$screen
+    (fn(Customer, IdemKey, MerchantCode) -> String)
+    (customer#0 Customer)
+    (key#1 IdemKey)
+    (ask#2 MerchantCode)))

@@ -189,8 +189,8 @@ Run the USSD P2P + merchant-payment pilot (Cameroon, XAF) behind a feature flag.
 reconciliation exceptions per 10k transactions vs the legacy implementation. **Go/no-go**:
 if Nolos does not reduce incidents, fall back to a TS linter + SDK (see ADR-0001).
 
-Plan: `docs/pilot-plan.md`. **Preconditions:** the pilot does not start until these three are
-done (moved from M5, prompt 42):
+Plan: `docs/pilot-plan.md`. **Preconditions:** the pilot does not start until these four are
+done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 43):
 
 - [ ] Adapters: callbacks in the generated clients (G5, ADR-0037); adapter files named in
       `nolos.toml` `[rails]` (user adapters); an FX adapter's `rate_source`, which lets lowering
@@ -207,6 +207,13 @@ done (moved from M5, prompt 42):
 - [ ] Independent owned-list check: at every stop and checkpoint, `nolos-sim` compares the IR's
       `live` and `owned` lists with its own live-token tracking; any difference is a P0, and it
       runs in the soundness suite (before the pilot gate; M4 review R5)
+- [ ] Escalation resolution (P4, prompt 43; design: ADR-0058, *proposed*, awaiting approval): the
+      `EscalationQueue` resolve API for holds, collections (shrinks `owed(K)`, ADR-0023),
+      suspense and unattributed records, with required evidence naming `(key, hold)` under the
+      finality rule, "never sent" and "internal origin" evidence, partial delivery, per-record
+      release to policy destinations, one resolution per piece of evidence, and per-record
+      maker-checker (`01` §11, ADR-0024, ADR-0025, λ-Nolos R-Human-\*); in both ledgers, with
+      the conformance suite on in-memory, PGlite and Postgres
 
 Post-pilot candidates (decided only on pilot data, no ADR until then):
 
@@ -228,14 +235,9 @@ to. A milestone is not done while one of its backlog items is open.
 - [ ] **M10.** N0110: prove Σ parts ≤ amount statically where possible, otherwise warn N0110 (`01` §3.3,
       §5; today no phase emits it, R4 of the M4 review); then add `// Warnings: N0110` to corpus
       entry 10. Settles open question Q1 (`13-decisions.md`)
-- [ ] **M10.** Settlement bounds and evidence-based closing of escalations, human resolution included, in
-      `nolos-sim` and checked by the soundness suite (`03` §9; moved out of the suite by
-      ADR-0049); with it, the
-      `EscalationQueue` resolve API for collections (shrinks `owed(K)`, ADR-0023), outbound
-      holds, suspense money and `U(K)`, with required evidence and optional maker-checker
-      (ADR-0024); evidence naming `(key, hold)` under the finality rule, "never sent" and
-      "internal origin" evidence, partial delivery, per-record release to policy
-      destinations, one resolution per deposit or statement line (ADR-0025) (moved from M4, ADR-0050)
+- [ ] **M10.** Settlement bounds in `nolos-sim`, checked by the soundness suite (`03` §9; moved
+      out of the suite by ADR-0049), with human resolution modelled there (moved from M4,
+      ADR-0050). The runtime's resolve API moved to pilot precondition P4 (prompt 43)
 
 ## M6 — Kotlin backend (≈4 weeks)
 

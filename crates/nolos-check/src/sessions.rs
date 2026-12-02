@@ -3,9 +3,10 @@
 //!
 //! - **N0601 (S1):** a step counts for its declared `within`, and the steps' budgets must add up
 //!   to at most the session's. A step body's own worst case is N0604, on its synthetic flow.
-//! - **N0602 (S6):** each `screen` template's worst-case length, its literal text in GSM-7
-//!   septets plus each interpolation's longest rendering, must fit the session's `chars`; a
-//!   literal outside GSM-7 makes the screen UCS-2, which halves the limit.
+//! - **N0602 (S6, ADR-0057):** each `screen` template's worst-case length must fit the session's
+//!   `chars`. A screen that is GSM-7 counts septets (extension characters 2). A screen that may
+//!   be UCS-2, because a literal is outside GSM-7 or a `String` is interpolated, counts UTF-16
+//!   code units (a character outside the BMP counts 2) against half the limit.
 //! - **N0609 (S4):** a `Pin` a step collects goes to the first step body after it, which must
 //!   consume it on every path (`customer.verify_pin`). A backward analysis over MIR finds a path
 //!   on which the PIN parameter is never passed to an operation.
@@ -127,13 +128,7 @@ pub fn check(
             }
         }
         // N0602: each screen against the screen size.
-        let size_text = text_of(package, *size);
-        let digits: String = size_text
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '_')
-            .filter(|c| *c != '_')
-            .collect();
-        let Ok(chars) = digits.parse::<usize>() else {
+        let Some(chars) = screen_chars(package, *size) else {
             continue;
         };
         for s in steps {
@@ -159,10 +154,128 @@ fn show_ms(ms: u64) -> String {
 
 /// What one interpolation may add to a screen.
 enum Bound {
-    /// At most this many characters.
-    Len(usize),
+    /// At most this many characters, all in GSM-7's basic set and the BMP: as many septets as
+    /// UTF-16 code units (`Msisdn`, `MerchantCode`, `Int`, `Bool`, amounts).
+    Gsm7(usize),
+    /// At most this many characters of any kind (a `String` field's `@max_len(n)`): the screen
+    /// may be UCS-2, and each character may take 2 UTF-16 code units (ADR-0057).
+    Text(usize),
     /// No bound: a `String` without `@max_len`, or a type with no rendering bound.
     Unbounded,
+}
+
+/// The worst case of one screen (ADR-0052 S6, ADR-0057).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScreenMeasure {
+    /// Whether the screen may be sent as UCS-2: a literal outside GSM-7, or an interpolated
+    /// `String`.
+    pub ucs2: bool,
+    /// The worst-case length: GSM-7 septets, or UTF-16 code units when `ucs2`.
+    pub len: usize,
+    /// What the screen holds in that unit: the session's `chars`, halved when `ucs2`.
+    pub limit: usize,
+    /// The first interpolation with no maximum length, if any; then `len` is meaningless.
+    pub unbounded: Option<Span>,
+    /// The screen's text, for diagnostics.
+    pub span: Span,
+}
+
+/// Every screen of every session of `package` with its worst case, as `(session, step,
+/// measure)`; screens that are not a plain template are left out.
+pub fn screen_measures(
+    package: &Package,
+    types: &Typeck,
+    tcx: &TyCtxt,
+    cfg: &ScreenConfig,
+) -> Vec<(String, String, ScreenMeasure)> {
+    let mut out = Vec::new();
+    for (_, def) in package.defs.iter() {
+        let DefKind::Session { size, steps, .. } = &def.kind else {
+            continue;
+        };
+        let Some(chars) = screen_chars(package, *size) else {
+            continue;
+        };
+        for s in steps {
+            let Some(screen) = s.screen else { continue };
+            if let Some(m) = measure(package, types, tcx, cfg, screen, chars) {
+                let session = package.text(def.name.symbol).to_owned();
+                out.push((session, package.text(s.name.symbol).to_owned(), m));
+            }
+        }
+    }
+    out
+}
+
+/// The session's screen size, `182 chars` → 182.
+fn screen_chars(package: &Package, size: nolos_hir::ScalarLit) -> Option<usize> {
+    let digits: String = text_of(package, size)
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '_')
+        .filter(|c| *c != '_')
+        .collect();
+    digits.parse().ok()
+}
+
+/// The worst case of the screen fn `screen` in a session of `chars` characters.
+fn measure(
+    package: &Package,
+    types: &Typeck,
+    tcx: &TyCtxt,
+    cfg: &ScreenConfig,
+    screen: DefId,
+    chars: usize,
+) -> Option<ScreenMeasure> {
+    let DefKind::Fn(sig) = &package.defs[screen].kind else {
+        return None;
+    };
+    let body = &package.bodies[sig.body];
+    let bt = types.bodies.get(sig.body)?;
+    let tail = body.blocks[body.root].tail?;
+    let ExprKind::Str(parts) = &body.exprs[tail].kind else {
+        return None;
+    };
+    // Both measures at once: septets while the screen can still be GSM-7, and UTF-16 code
+    // units, which decide once it may be UCS-2.
+    let (mut septets_len, mut units, mut ucs2) = (0usize, 0usize, false);
+    let mut unbounded: Option<Span> = None;
+    for part in parts {
+        match part {
+            StrPart::Text(t) => {
+                let text = package.text(*t);
+                units += text.encode_utf16().count();
+                match septets(text) {
+                    Some(n) => septets_len += n,
+                    None => ucs2 = true,
+                }
+            }
+            StrPart::Interp(e) => match bound(package, body, bt, tcx, cfg, *e) {
+                Bound::Gsm7(n) => {
+                    septets_len += n;
+                    units += n;
+                }
+                Bound::Text(n) => {
+                    ucs2 = true;
+                    units += 2 * n;
+                }
+                Bound::Unbounded => {
+                    unbounded.get_or_insert(body.exprs[*e].span);
+                }
+            },
+        }
+    }
+    let (len, limit) = if ucs2 {
+        (units, chars / 2)
+    } else {
+        (septets_len, chars)
+    };
+    Some(ScreenMeasure {
+        ucs2,
+        len,
+        limit,
+        unbounded,
+        span: body.exprs[tail].span,
+    })
 }
 
 /// N0602 for the screen fn `screen` of step `step`, if it may not fit `chars`.
@@ -175,44 +288,14 @@ fn screen_length(
     step: &str,
     chars: usize,
 ) -> Option<Diagnostic> {
-    let DefKind::Fn(sig) = &package.defs[screen].kind else {
-        return None;
-    };
-    let body = &package.bodies[sig.body];
-    let bt = types.bodies.get(sig.body)?;
-    let tail = body.blocks[body.root].tail?;
-    let ExprKind::Str(parts) = &body.exprs[tail].kind else {
-        return None;
-    };
-    let (mut len, mut ucs2) = (0usize, false);
-    let mut unbounded: Option<Span> = None;
-    for part in parts {
-        match part {
-            StrPart::Text(t) => {
-                let text = package.text(*t);
-                match septets(text) {
-                    Some(n) => len += n,
-                    None => {
-                        ucs2 = true;
-                        len += text.chars().count();
-                    }
-                }
-            }
-            StrPart::Interp(e) => match bound(package, body, bt, tcx, cfg, *e) {
-                Bound::Len(n) => len += n,
-                Bound::Unbounded => {
-                    unbounded.get_or_insert(body.exprs[*e].span);
-                }
-            },
-        }
-    }
-    let limit = if ucs2 { chars / 2 } else { chars };
-    let span = body.exprs[tail].span;
-    let help = "a screen holds the session's `chars` in GSM-7 (half that if any text is outside \
-                GSM-7); shorten the text, give each `String` field an `@max_len(n)`, or set a \
-                currency's `max` in `nolos.toml` `[currencies]` (ADR-0052)"
+    let m = measure(package, types, tcx, cfg, screen, chars)?;
+    let limit = m.limit;
+    let help = "a GSM-7 screen holds the session's `chars` septets; a screen with text outside \
+                GSM-7, or an interpolated `String`, may be UCS-2 and holds half as many UTF-16 \
+                code units; shorten the text, give each `String` field an `@max_len(n)`, or set \
+                a currency's `max` in `nolos.toml` `[currencies]` (ADR-0052, ADR-0057)"
         .to_owned();
-    if let Some(at) = unbounded {
+    if let Some(at) = m.unbounded {
         return Some(
             Diagnostic::error(
                 codes::N0602,
@@ -220,19 +303,25 @@ fn screen_length(
                 Label::new(at, "this value has no maximum length"),
                 help,
             )
-            .with_secondary(Label::new(span, "the screen")),
+            .with_secondary(Label::new(m.span, "the screen")),
         );
     }
-    (len > limit).then(|| {
-        let why = if ucs2 {
-            format!(", which is UCS-2: the screen holds {limit} of its {chars} chars")
+    (m.len > limit).then(|| {
+        let (unit, why) = if m.ucs2 {
+            (
+                "UTF-16 code units",
+                format!(", which is UCS-2: the screen holds {limit} of its {chars} chars"),
+            )
         } else {
-            String::new()
+            ("chars", String::new())
         };
         Diagnostic::error(
             codes::N0602,
-            format!("screen text at step `{step}` may be {len} chars (max {limit}){why}"),
-            Label::new(span, format!("up to {len} chars")),
+            format!(
+                "screen text at step `{step}` may be {} {unit} (max {limit}){why}",
+                m.len
+            ),
+            Label::new(m.span, format!("up to {} {unit}", m.len)),
             help,
         )
     })
@@ -251,10 +340,10 @@ fn bound(
         return Bound::Unbounded;
     };
     match tcx.get(ty) {
-        Ty::Msisdn => Bound::Len(MSISDN_LEN),
-        Ty::MerchantCode => Bound::Len(MERCHANT_CODE_LEN),
-        Ty::Int => Bound::Len(INT_LEN),
-        Ty::Bool => Bound::Len(BOOL_LEN),
+        Ty::Msisdn => Bound::Gsm7(MSISDN_LEN),
+        Ty::MerchantCode => Bound::Gsm7(MERCHANT_CODE_LEN),
+        Ty::Int => Bound::Gsm7(INT_LEN),
+        Ty::Bool => Bound::Gsm7(BOOL_LEN),
         Ty::Amount(Cur::Const(c), Scale::Const(s)) => {
             let max = cfg
                 .max
@@ -262,13 +351,13 @@ fn bound(
                 .copied()
                 .unwrap_or(u128::from(i64::MAX.unsigned_abs()));
             match nolos_currency::max_rendered_length(c.as_str(), *s, max, &cfg.locales) {
-                Some(n) => Bound::Len(n),
+                Some(n) => Bound::Gsm7(n),
                 None => Bound::Unbounded,
             }
         }
         Ty::String => match &body.exprs[e].kind {
             ExprKind::Field { base, field } => field_max_len(package, bt, tcx, *base, field.symbol)
-                .map_or(Bound::Unbounded, Bound::Len),
+                .map_or(Bound::Unbounded, Bound::Text),
             _ => Bound::Unbounded,
         },
         _ => Bound::Unbounded,

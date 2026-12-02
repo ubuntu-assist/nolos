@@ -3148,6 +3148,141 @@ the editor and the diagnostics do with it. The roadmap's M5 item "Localised keyw
 - A package that switches from `fr` to `en` turns every French keyword back into a name, and its
   French modules stop parsing. The language server shows that as soon as `nolos.toml` changes.
 
+## ADR-0057 — N0602 counts UTF-16 code units on UCS-2 screens; an interpolated `String` makes a screen UCS-2
+**Status:** Accepted
+**Context:** The M5 review (prompt 42, R5) found that N0602 counted characters on a screen that
+is not GSM-7. USSD sends such a screen as UCS-2, which is measured in UTF-16 code units, so a
+character outside the BMP (an emoji, `𝄞`) takes two. A screen of 8 characters with three emoji
+was accepted on a 10-unit screen and is 11 units long. Prompt 43 decided to count UTF-16 code
+units. Writing the property it asked for (the worst case is never below the real length of a
+rendered screen) showed a second gap. A `@max_len(n)` `String` field may hold any text, and
+nothing checks its content at runtime. One emoji in it makes a screen with GSM-7 literals UCS-2
+at runtime, which halves the limit, and its n characters may take 2n code units. The user chose
+to assume UCS-2 for such screens.
+
+**Decision:**
+- A screen is measured as **GSM-7** when every literal character is in GSM-7 and it
+  interpolates no `String`: septets, extension characters 2, against the session's `chars`.
+- Otherwise it **may be UCS-2**: UTF-16 code units, a character outside the BMP 2, against
+  ⌊chars/2⌋. A `String` field counts 2 × its `@max_len(n)`. `@max_len(n)` counts characters
+  (Unicode scalar values).
+- `Msisdn` 16, `MerchantCode` 12, `Int` 20, `Bool` 5 and amounts render GSM-7 basic characters
+  only, so each counts the same in either unit. An amount without a `[currencies]` max is still
+  measured up to the largest `i64`.
+- N0602's message names the unit: `chars` on a GSM-7 screen, `UTF-16 code units` on a UCS-2 one.
+- `nolos_check::sessions::screen_measures` exposes each screen's worst case for tests.
+
+**Consequences:**
+- No example changes. `tests/check/pass/screens_utf16.nolos` and `fail/N0602_utf16.nolos` sit
+  exactly at the limit and one unit over. Each fail screen has fewer characters than its limit,
+  so the old rule accepted them. `fail/N0602_N0701_string_field.nolos` shows a `String` field
+  (85 units against 50; the old rule counted 45 against 100). It needs a recursive `fn`, because
+  Nolos has no record literals, so it also reports N0701.
+- `crates/nolos-tests/tests/screens.rs` generates random screens: GSM-7, extension, BMP and
+  non-BMP text, and every bounded interpolation rendered as the runtime renders it. It checks
+  that no rendering exceeds the worst case, in code units and, on a GSM-7 screen, in septets,
+  and that a screen that passes fits. Run with the old counting rules restored, it fails both
+  ways.
+- A `String` interpolation now costs a screen half its size. A team that needs longer names on
+  GSM-7 screens needs a GSM-7-only string type, enforced at runtime. That is not designed.
+
+## ADR-0058 — Escalation resolution: the `EscalationQueue` resolve API, with evidence and maker-checker
+**Status:** Proposed (prompt 43). Not implemented: this records the design for approval. It is a
+pilot precondition (P4 in `docs/pilot-plan.md`).
+**Context:** `01` §11, ADR-0023, ADR-0024 (decision 6, settled point d) and ADR-0025 define how
+a person closes an escalation, and λ-Nolos models it as R-Human-Recv, -Close, -Delivered,
+-Partial, -Refunded, -Release and -Attribute under the side condition `ok`. The runtime
+persists escalations and lists them (`EscalationQueue.list`, ADR-0035). It cannot resolve
+them: nothing leaves `Escalated`, `owed(K)` only grows, and suspense money never leaves. During
+a pilot that means operations closing escalations outside Nolos, by hand, in the ledger that
+Nolos guarantees. Prompt 43 makes resolution a pilot precondition. Settlement bounds and their
+simulation stay in M10.
+
+**Proposed decision:**
+1. **Evidence decides the outcome, not the approver.** `resolve` takes an escalation id and
+   evidence. The runtime validates the evidence and derives the outcome, the λ-Nolos rule
+   whose side condition holds. The caller also states the outcome it expects, and a mismatch
+   is refused, so nobody approves a surprise.
+
+   | Escalated | Evidence | Outcome (rule) | Ledger effect |
+   |---|---|---|---|
+   | outbound `Hold` | final commit for `n` | delivered (R-Human-Delivered) | `Escalated → Delivered`, funds to the binding's outbound account, as `post` |
+   | outbound `Hold` | final commit for `n′ < n` | partially delivered (R-Human-Partial) | `n′` out, `n − n′` back to the source wallet |
+   | outbound `Hold` | final commit for `n′ > n` | delivered, `rail_dispute` journaled | as delivered; the excess is not our money |
+   | outbound `Hold` | final failure, never sent, or the runtime's `DuplicateKey` record | refunded (R-Human-Refunded) | `n` back to the source wallet |
+   | `Collection` | final commit, recorded deposit `Dp > 0` | received (R-Human-Recv) | `Dp` from `K` to the received-collections destination; leaves `owed(K)` |
+   | `Collection` | final failure or never sent, `Dp = 0` | not received (R-Human-Close) | none; leaves `owed(K)` |
+   | suspense record | internal origin, or a final outcome for its hold | released (R-Human-Release) | in full to `dest(kind, currency)` |
+   | unattributed record | a statement line naming its `rail_ref` | attributed (R-Human-Attribute) | in full to `dest(kind, currency)` |
+   | plain probe, exception | a final outcome for its key | closed | none |
+
+   A `Collection` with `Dp > 0` and failure evidence is refused: the deposit contradicts the
+   evidence, which is itself a reconciliation exception.
+2. **Evidence kinds** (the existing `escalations.evidence_kind`):
+   - `final_status`: the runtime asks the adapter's `lookup` under the escalation's key **at
+     resolve time**. A person never types a status in. The finality rule (`aborts_final`,
+     `abort_final_after`, the amount match) decides whether the answer is final; "not found" is
+     never a failure.
+   - `statement_line`: a line of the rail's statement, `{ binding, lineRef, key, state, amount,
+     statementId }`. A committed line is final. A failed line is final only under the same
+     finality rule, timed from the line's own timestamp.
+   - `never_sent`: the runtime's own `idem_keys.never_received_at` (A4, ADR-0044 decision 8) or
+     its `DuplicateKey` record. Supplied by reference only. Allows refunded or not received only.
+   - `deposit`: the recorded deposit row of a received collection.
+   - `internal_origin`: the journal entries of the escalation's origin transaction, for suspense
+     money that came from our own ledger.
+3. **Naming `(key, hold)`.** Every evidence except `internal_origin` names a binding and a key.
+   The key must be bound by a write-ahead to the escalated hold itself (`idem_keys.hold_id`, the
+   `D(k) = (ρ, ι)` of λ-Nolos), or the evidence is refused.
+4. **One resolution per piece of evidence.** `evidence_ref` is `binding:key` for `final_status`
+   and `never_sent`, `binding:lineRef` for a statement line, the deposit id, and the origin
+   transaction id. The existing `UNIQUE (evidence_kind, evidence_ref)` enforces it (the `Rf` of
+   λ-Nolos).
+5. **Maker-checker.** `[escalation] second_approver_above = { XAF = "1000000 XAF" }` in
+   `nolos.toml`, per currency, compared **per record** with the amount the resolution moves (`n`
+   for a hold, `Dp` for a collection, the record's amount). For a resolution that moves nothing,
+   the hold's expected amount is used. Above the threshold, `resolve` stores a **proposal** (maker,
+   evidence, derived outcome) and moves nothing. `approve(proposalId, checker)` re-validates the
+   evidence, requires a different identity (the existing `approver_2 <> approver_1` check) and
+   applies the proposal. At or below it, one approver applies it directly. Identities come from
+   the host, which authenticates them; the runtime stores them.
+6. **Destinations.** Policy, never the approver's choice: `[escalation.destinations]` names an
+   account per kind (`suspense`, `unattributed`, `collection_received`) and currency. Config
+   validation (N0909) reports a kind used by the package with no destination. A record with none
+   cannot be released.
+7. **Atomicity.** One ledger transaction per resolution: the state change, the money movement,
+   the escalation row (`status`, `evidence_*`, approvers, `resolved_at`, the outcome) and a
+   journal entry `escalation_resolved`. The hold row is locked first, so a concurrent
+   `recordDeposit` sees either an open collection or a closed one. A deposit after the close
+   goes to `U(K)`, as today. Retrying `resolve` or `approve` with the same id returns the
+   recorded result.
+8. **Schema.** `holds.state` gains `Delivered`, `Refunded` and `Resolved`. The transition trigger
+   allows `Escalated → Delivered | Refunded | Resolved` and nothing out of them. `escalations`
+   gains `outcome` and `evidence_json`. A new table `escalation_proposals` holds pending
+   maker-checker proposals. `owed(K)` stops counting `Resolved` collections.
+9. **Both ledgers.** `InMemoryLedger` and `PostgresLedger` implement it, and the conformance
+   suite runs on in-memory, PGlite and Postgres 16:
+   - every outcome of the table, and every refusal: wrong key, key bound to another hold,
+     non-final evidence, `never_sent` for delivered, reused evidence, maker = checker, a
+     `Collection` with `Dp > 0` and failure evidence, a missing destination;
+   - conservation over random resolution sequences, and agreement with the evidence.
+
+**Open questions for approval:**
+- **Q-R1:** is a policy destination right for received collections too (decision 6), or does the
+  approver name an account, as `01` §11's "a named account" allows?
+- **Q-R2:** is a failed statement line final only under the adapter's finality rule (decision 2),
+  or always?
+- **Q-R3:** should closing an `exception` escalation wait until its hold is resolved, or only
+  need evidence?
+- **Q-R4:** should resolution be modelled in `nolos-sim` and the soundness suite now, or with the
+  M10 settlement-bounds item, keeping P4 to the runtime and its conformance suite?
+- **Q-R5:** what do pilot operations use to call the API: a `nolos escalations list|resolve|approve`
+  command over the Postgres store, or the host's own tool?
+
+**Consequences (once accepted):** `01` §11's status note is replaced; λ-Nolos R-Human-\* gets
+its implementation reference; `07` §1's `EscalationQueue` row and §2's schema change; the
+roadmap's precondition P4 is ticked when the conformance suite passes on all three stores.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

@@ -100,7 +100,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0501 | tariff ranges overlap (ADR-0052) | tariffs |
 | N0502 | tariff ranges leave a gap at {amount} (ADR-0052) | tariffs |
 | N0601 | session `{s}` worst case {t} exceeds budget {b}: the steps' `within` budgets add up to `t` (ADR-0052) | budgets |
-| N0602 | screen text at step `{step}` may be {n} chars (max {m}), or has no maximum length (ADR-0052) | budgets |
+| N0602 | screen text at step `{step}` may be {n} chars, or {n} UTF-16 code units on a UCS-2 screen (max {m}), or has no maximum length (ADR-0052, ADR-0057) | budgets |
 | N0603 | effect `{e}` not allowed inside reconcile (includes `reserve`, `hold_funds`, `expect`, directly or through a callee; ADR-0051) | effects |
 | N0604 | flow `{f}` (or step `{s}` of session `{x}`) worst case {t} exceeds deadline {d} (ADR-0051, ADR-0052) | budgets |
 | N0605 | loop over list of unknown length in a deadline-bound flow (ADR-0051) | budgets |

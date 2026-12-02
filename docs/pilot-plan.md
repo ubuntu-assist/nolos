@@ -5,15 +5,16 @@ next to the legacy implementation, and decide on pilot data whether Nolos contin
 
 ## 1. Preconditions
 
-The pilot does not start until all three are done. They are the open M5 items marked "before
-the pilot gate", moved here by prompt 42, and they are tracked as checkboxes under the pilot gate
-in `11-roadmap.md`.
+The pilot does not start until all four are done. P1–P3 are the open M5 items marked "before
+the pilot gate", moved here by prompt 42; P4 moved here from the M10 backlog by prompt 43. They
+are tracked as checkboxes under the pilot gate in `11-roadmap.md`.
 
 | # | Precondition | Why the pilot needs it |
 |---|---|---|
 | P1 | **Adapters:** callbacks in the generated clients (G5, ADR-0037); user adapters named in `nolos.toml` `[rails]`; `aborts_final = false` enforced in `HttpRail`, then N0917 lifted (ADR-0022, ADR-0045). With callbacks, the runtime journals and escalates a rail that contradicts a final answer (ADR-0047), and corpus entry 2 is revisited with real callbacks (ADR-0050). | The operator's GSMA endpoint answers by callback, and its real timeouts and finality windows must be configured in our own adapter file, not the built-in one. Without the contradiction journal, A1 cannot be monitored (§6). |
 | P2 | **Differential testing on PGlite and Postgres**, not only the in-memory ledger (M4 review R5). | The pilot runs on `PostgresLedger`. The simulator and the generated code must agree on the store the pilot actually uses. |
 | P3 | **Independent owned-list check:** at every stop and checkpoint, `nolos-sim` compares the IR's `live` and `owned` lists with its own live-token tracking; any difference is a P0, and the soundness suite runs it (M4 review R5). | A wrong `owned` list after a crash would lose or double a hold on restart. This is the check that the compiler's ownership bookkeeping, which recovery trusts, is right. |
+| P4 | **Escalation resolution:** the `EscalationQueue` resolve API, with evidence that names the key and the hold and is final under the finality rule, "never sent" and "internal origin" evidence, one resolution per piece of evidence, policy destinations, and per-record maker-checker (`01` §11, λ-Nolos R-Human-\*). Design: ADR-0058, **proposed**, not yet approved. | Every pilot escalation (M3) must be closed inside Nolos, with evidence, or the ledger Nolos guarantees is changed by hand. Without it `owed(K)` only grows and suspense money never leaves. Settlement bounds stay in M10. |
 
 Also required before the first transaction, though not new work: M5 accepted (the user's
 manual LSP check in VS Code), and the full CI green on the commit that is deployed.

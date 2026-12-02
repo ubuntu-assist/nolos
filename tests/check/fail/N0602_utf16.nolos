@@ -1,0 +1,15 @@
+// N0602 one code unit over the limit (ADR-0057). Each screen has fewer characters than the
+// limit, so counting characters, as before ADR-0057, accepted them all.
+
+// 20 chars: 10 code units. 11: "Paid " 5 and three 😀 of 2 (8 characters).
+session ussd Emoji(60s, 20 chars) {
+  step paid within 10s screen "Paid 😀😀😀" -> Int
+  // 11: 中 1, 文 1, " " 1, 𝄞 2, 𝄞 2, " ok!" 4 (9 characters).
+  step music within 10s screen "中文 𝄞𝄞 ok!" -> Int
+}
+
+// 44 chars: 22 code units. 23: "😀😀 code " 10, a `MerchantCode` 12, "!" 1.
+session ussd Code(60s, 44 chars) {
+  step ask within 20s screen "Code:" -> MerchantCode
+  step show within 4s screen "😀😀 code {ask}!"
+}

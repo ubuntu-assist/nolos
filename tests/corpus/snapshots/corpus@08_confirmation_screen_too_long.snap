@@ -10,4 +10,4 @@ error[N0602]: screen text at step `confirm` may be 191 chars (max 182)
 10 |   step confirm    within 40s screen "You are sending {ask_amount} to {ask_to}. The fee is {ask_fee}, taken from your wallet with the amount. Enter your PIN to confirm, or 0 to cancel:" -> Pin
    |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ up to 191 chars
    |
-   = help: a screen holds the session's `chars` in GSM-7 (half that if any text is outside GSM-7); shorten the text, give each `String` field an `@max_len(n)`, or set a currency's `max` in `nolos.toml` `[currencies]` (ADR-0052)
+   = help: a GSM-7 screen holds the session's `chars` septets; a screen with text outside GSM-7, or an interpolated `String`, may be UCS-2 and holds half as many UTF-16 code units; shorten the text, give each `String` field an `@max_len(n)`, or set a currency's `max` in `nolos.toml` `[currencies]` (ADR-0052, ADR-0057)

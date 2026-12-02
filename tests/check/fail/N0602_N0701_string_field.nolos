@@ -1,0 +1,15 @@
+// N0602 (ADR-0057): an interpolated `String` may hold any text, so the screen may be UCS-2 and
+// each of its `@max_len(n)` characters may take 2 UTF-16 code units. Here "Shop " 5 + 2 × 40 =
+// 85 code units, over half of 100 chars. Before ADR-0057 this counted 45 and passed.
+type Shop = { @max_len(40) name: String }
+
+session ussd Shops(60s, 100 chars) {
+  step ask within 20s screen "Code:" -> MerchantCode
+  step show within 4s screen "Shop {shop(ask).name}"
+}
+
+// N0701: Nolos has no record literals, so only a recursive `fn` can return a `Shop` here; the
+// recursion is reported, and the screen is still measured.
+fn shop(code: MerchantCode) -> Shop {
+  shop(code)
+}

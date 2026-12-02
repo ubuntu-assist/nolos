@@ -1,0 +1,22 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0701]: recursion is not allowed in Nolos
+   --> fail/N0602_N0701_string_field.nolos:14:3
+   |
+14 |   shop(code)
+   |   ^^^^^^^^^^ this call closes a cycle
+   |
+   = help: the cycle is `shop` -> `shop`: every call stack must have a static bound, so use `for` over a finite list (ADR-0006)
+
+
+error[N0602]: screen text at step `show` may be 85 UTF-16 code units (max 50), which is UCS-2: the screen holds 50 of its 100 chars
+  --> fail/N0602_N0701_string_field.nolos:8:30
+  |
+6 | session ussd Shops(60s, 100 chars) {
+  |                         --------- the screen size
+7 |   step ask within 20s screen "Code:" -> MerchantCode
+8 |   step show within 4s screen "Shop {shop(ask).name}"
+  |                              ^^^^^^^^^^^^^^^^^^^^^^^ up to 85 UTF-16 code units
+  |
+  = help: a GSM-7 screen holds the session's `chars` septets; a screen with text outside GSM-7, or an interpolated `String`, may be UCS-2 and holds half as many UTF-16 code units; shorten the text, give each `String` field an `@max_len(n)`, or set a currency's `max` in `nolos.toml` `[currencies]` (ADR-0052, ADR-0057)

@@ -1,0 +1,36 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0602]: screen text at step `paid` may be 11 UTF-16 code units (max 10), which is UCS-2: the screen holds 10 of its 20 chars
+  --> fail/N0602_utf16.nolos:6:31
+  |
+5 | session ussd Emoji(60s, 20 chars) {
+  |                         -------- the screen size
+6 |   step paid within 10s screen "Paid 😀😀😀" -> Int
+  |                               ^^^^^^^^^^^^^ up to 11 UTF-16 code units
+  |
+  = help: a GSM-7 screen holds the session's `chars` septets; a screen with text outside GSM-7, or an interpolated `String`, may be UCS-2 and holds half as many UTF-16 code units; shorten the text, give each `String` field an `@max_len(n)`, or set a currency's `max` in `nolos.toml` `[currencies]` (ADR-0052, ADR-0057)
+
+
+error[N0602]: screen text at step `music` may be 11 UTF-16 code units (max 10), which is UCS-2: the screen holds 10 of its 20 chars
+  --> fail/N0602_utf16.nolos:8:32
+  |
+5 | session ussd Emoji(60s, 20 chars) {
+  |                         -------- the screen size
+  .
+8 |   step music within 10s screen "中文 𝄞𝄞 ok!" -> Int
+  |                                ^^^^^^^^^^^^^ up to 11 UTF-16 code units
+  |
+  = help: a GSM-7 screen holds the session's `chars` septets; a screen with text outside GSM-7, or an interpolated `String`, may be UCS-2 and holds half as many UTF-16 code units; shorten the text, give each `String` field an `@max_len(n)`, or set a currency's `max` in `nolos.toml` `[currencies]` (ADR-0052, ADR-0057)
+
+
+error[N0602]: screen text at step `show` may be 23 UTF-16 code units (max 22), which is UCS-2: the screen holds 22 of its 44 chars
+   --> fail/N0602_utf16.nolos:14:30
+   |
+12 | session ussd Code(60s, 44 chars) {
+   |                        -------- the screen size
+13 |   step ask within 20s screen "Code:" -> MerchantCode
+14 |   step show within 4s screen "😀😀 code {ask}!"
+   |                              ^^^^^^^^^^^^^^^^^^ up to 23 UTF-16 code units
+   |
+   = help: a GSM-7 screen holds the session's `chars` septets; a screen with text outside GSM-7, or an interpolated `String`, may be UCS-2 and holds half as many UTF-16 code units; shorten the text, give each `String` field an `@max_len(n)`, or set a currency's `max` in `nolos.toml` `[currencies]` (ADR-0052, ADR-0057)

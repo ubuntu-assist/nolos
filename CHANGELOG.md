@@ -3,6 +3,14 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- N0602 counts UTF-16 code units on screens that are not GSM-7 (ADR-0057): a character outside
+  the BMP, such as an emoji, takes 2, against half the screen. An interpolated `@max_len(n)`
+  `String` may hold any text, so it makes the screen UCS-2 and counts 2n. Pass and fail cases
+  sit exactly at the limit. A property test checks that no rendering of a random screen is longer
+  than the computed worst case, and it fails with the old rules restored.
+- Escalation resolution is pilot precondition P4 (moved from the M10 backlog). Its design is the
+  proposed ADR-0058: the resolve API, evidence that names the key and the hold, maker-checker
+  and policy destinations. It is not implemented, pending approval. Settlement bounds stay in M10.
 - French keywords (ADR-0056). `[package] keywords = "fr"` in `nolos.toml` (default `"en"`,
   anything else N0909) reserves the French table of `02` §2.2 (`flux`, `soit`, `selon`,
   `differe rapproche`, `escalade`, …) next to the English one.
