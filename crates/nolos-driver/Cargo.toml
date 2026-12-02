@@ -29,3 +29,9 @@ toml = { version = "1.1.2", default-features = false, features = ["std", "parse"
 [dev-dependencies]
 nolos-codegen-ts = { version = "0.0.0", path = "../nolos-codegen-ts" }
 insta = "1.49.0"
+# The pipeline benchmark (ADR-0053); no plots or rayon.
+criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "pipeline"
+harness = false

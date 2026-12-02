@@ -65,10 +65,16 @@ crates/
   Since M3 `nolos_driver::check` loads the embedded prelude (`prelude.sig.nolos`, ADR-0028),
   lexes, parses, resolves and type-checks a package, and checks its accounts against
   `nolos.toml`. A broken prelude is an internal compiler error (exit 2).
-- M5: migrate to a `salsa` database. Queries:
-  `source_text(file)`, `tokens(file)`, `parse(file)`, `item_tree(file)`, `resolve(module)`,
-  `type_of(def)`, `mir(body)`, `check(body)`, `ir(module)`.
-- The LSP and CLI share the same database.
+- An incremental `salsa` database is **deferred** (ADR-0053): the full check, from source text
+  to verified IR, takes 3.9 ms (median) on the examples package and 24 ms (p95) on a synthetic
+  package of 50 flows, 20 fns, 5 sessions, 5 tariffs and 3 adapters
+  (`crates/nolos-driver/benches/pipeline.rs`, `scripts/bench-report.py`). The language server
+  (M5) re-runs the full check on each change, after a debounce, sharing the CLI's pipeline.
+- Revisit when the full check's p95 passes 100 ms on a real package, or when the language
+  server's latency draws complaints. ADR-0053 lists what must come first: position ids instead
+  of absolute spans, stable definition ids, adapters as inputs instead of a global lookup, type
+  checking per body over shared signatures and types, cycle-safe recursive analyses, and a query
+  list that covers sessions, tariffs, binding options, `nolos.toml`, effects and budgets.
 
 ## 5. CLI
 

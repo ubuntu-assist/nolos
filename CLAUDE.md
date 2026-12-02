@@ -54,7 +54,8 @@ Read this file first in every session. Then read the doc relevant to your curren
 - Compiler: **Rust (stable, edition 2021)**, Cargo workspace.
 - Parsing: hand-written lexer + recursive-descent parser (no parser generators).
 - Diagnostics: `codespan-reporting` (or `ariadne`).
-- Incrementality: `salsa` query engine (introduce at milestone M5; plain functions before).
+- Incrementality: plain function pipeline; a `salsa` query engine is deferred by ADR-0053 until
+  its trigger (full check p95 over 100 ms on a real package, or LSP latency complaints).
 - LSP: `tower-lsp`.
 - Tests: `cargo test`, `insta` (snapshot/golden), `proptest`, `cargo-fuzz`.
 - Runtime targets: Node.js 20+ (TypeScript), JVM 17+ (Kotlin), Go 1.22+.

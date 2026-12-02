@@ -3,6 +3,12 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- Salsa is deferred (ADR-0053, prompt 40). A criterion benchmark of the full check and the full
+  build (`cargo bench -p nolos-driver --bench pipeline`, report by `scripts/bench-report.py`)
+  covers each example, the examples package and a synthetic package of 50 flows, 20 fns,
+  5 sessions, 5 tariffs and 3 adapters: the synthetic full check is 21.8 ms median, 23.8 ms p95,
+  under the 100 ms that would call for an incremental driver. CI runs the benchmark in a
+  non-blocking job and keeps its report.
 - Crash tests sweep each flow's own effects (`docs/10-testing.md` §2): `n` is counted from a
   run with no fault, `crash_after(k)` runs for every `k` in `1..=n`, and `crash_after(n + 1)`
   must fail loudly. The fixed `crash_after(1..=6)` of the fault matrix is gone; the simulator's

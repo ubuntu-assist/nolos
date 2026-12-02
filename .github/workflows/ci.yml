@@ -166,6 +166,29 @@ jobs:
       - name: soundness suite and its regressions
         run: cargo test --release -p nolos-sim --test soundness -- --nocapture
 
+  # ADR-0053: the pipeline benchmark. It never blocks: shared runners are noisy, and the numbers
+  # are recorded (in the log and as an artifact) to watch ADR-0053's trigger, not to gate on.
+  benchmark:
+    name: pipeline benchmark (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: full check and full build, each example, the examples, the synthetic package
+        run: cargo bench -p nolos-driver --bench pipeline
+      - name: median and p95
+        run: python3 scripts/bench-report.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-report
+          path: |
+            target/bench-report.md
+            target/criterion/**/new/*.json
+
   # ADR-0050: the generated TypeScript against `nolos sim serve`, trace for trace.
   differential:
     name: differential (sim vs generated TS)

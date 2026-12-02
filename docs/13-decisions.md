@@ -2920,6 +2920,63 @@ Decisions S1–S9 were approved before any code.
   through the notifier. The simulator's session runner takes the same choice (`Store::Durable`
   or `Store::None`) and refuses the same sessions.
 
+## ADR-0053 — Salsa is deferred: the full check is fast enough, measured
+**Status:** Accepted
+**Context:** Prompt 40 planned to migrate `nolos-driver` to a `salsa` database (`04` §4, the
+M5 roadmap item). Checking the plan found that the query list predates sessions, tariffs,
+binding options, effects and budgets, and that the compiler is not ready for one: the current
+stable salsa (0.28.7) needs Rust 1.95, and several structures defeat incrementality. A proposal
+to migrate (Q1–Q7) was not approved: measure first.
+
+**Decision:**
+- **Measured.** A criterion benchmark (`crates/nolos-driver/benches/pipeline.rs`) times the
+  full check (source text → lex, parse → resolve → typeck → MIR checks → effects and budgets →
+  verified IR, no code generation) and the full build (the same, then TypeScript), from source
+  text each time, on each example, on the examples package, and on a synthetic package of 50
+  flows, 20 fns, 5 sessions, 5 tariffs and 3 adapters in 5 modules
+  (`benches/synthetic.rs`, kept compiling by `tests/synthetic.rs`). `scripts/bench-report.py`
+  gives the median and p95 of one run from criterion's samples. On an Intel i9-9980HK
+  (2.4 GHz, 16 threads), release build, 50 samples:
+
+  | case | check median | check p95 | build median | build p95 |
+  |---|---|---|---|---|
+  | p2p | 0.67 ms | 0.72 ms | 0.91 ms | 0.96 ms |
+  | cash_out | 0.93 ms | 1.01 ms | 1.29 ms | 1.38 ms |
+  | merchant_pay | 1.18 ms | 1.25 ms | 1.70 ms | 1.80 ms |
+  | payroll | 1.04 ms | 1.09 ms | 1.50 ms | 1.58 ms |
+  | remittance | 1.08 ms | 1.14 ms | 1.56 ms | 1.68 ms |
+  | examples package | 3.87 ms | 4.16 ms | 5.91 ms | 6.59 ms |
+  | synthetic package | 21.84 ms | 23.78 ms | 36.35 ms | 77.85 ms |
+
+  The synthetic build's p95 is the outliers of a shared laptop; its median is 36 ms.
+- **Deferred.** The full check of the synthetic package is under 100 ms at p95, so salsa is not
+  introduced now. The driver stays a plain function pipeline. Prompt 41's language server re-runs
+  the full check on each change, after a debounce.
+- **Trigger to revisit:** the full check's p95 over 100 ms on a real package (the benchmark's
+  method, on that package), or complaints about the language server's latency.
+- **Known prerequisites** for an incremental driver, found while planning it:
+  - **Absolute spans.** Every HIR, typeck, MIR and diagnostic node carries file offsets, so any
+    edit, a whitespace one too, changes everything after it. Position ids with per-item span
+    tables, resolved only when diagnostics are rendered, would be needed first.
+  - **Positional ids.** `DefId`s and bodies are arena indices of the whole package: adding an
+    item renumbers those after it. Ids keyed by module, name and kind would be needed.
+  - **A global adapter lookup.** The built-in adapters are `include_str!`ed and found through a
+    process-wide table (`nolos_rails::find`) from typeck, the budgets, codegen and the
+    simulator, which no query engine can track. They would have to become inputs.
+  - **Package-wide type checking.** Typeck runs over the whole package with one mutable
+    `TyCtxt`; checking one body alone needs signatures as their own results and an interned,
+    shared type table.
+  - **Recursive analyses.** Effects and worst cases follow callees; as queries they need cycle
+    recovery for programs N0701 rejects.
+  - **The query list** of `04` §4 must gain sessions, tariffs, binding options, `nolos.toml`,
+    adapters, effects and budgets; and salsa 0.28 needs the MSRV raised to 1.95.
+- **The benchmark stays.** CI runs it in a job that never blocks, and keeps the report
+  (`target/bench-report.md`) as an artifact, so the trigger can be seen when it is reached.
+
+**Consequences:**
+- The M5 item "Migrate driver to `salsa`" is deferred by this ADR, not done.
+- `criterion` (=0.8.2, without plots or rayon) is a dev-dependency of `nolos-driver`.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

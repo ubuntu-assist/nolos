@@ -170,7 +170,9 @@ sensible diagnostics and a full module.
       or remove them from the grammar; until then a value that differs from the adapter's is
       warning N0919 (ADR-0051)
 - [x] Tariffs: N0501, N0502; a tariff is a pure IR function (ADR-0052)
-- [ ] Migrate driver to `salsa`
+- [ ] Migrate driver to `salsa` — *deferred by ADR-0053* (not done): the full check is 24 ms at
+      p95 on a 50-flow synthetic package; revisit at 100 ms on a real package or on language
+      server latency complaints; the pipeline benchmark runs in CI
 - [ ] `nolos-lsp`: diagnostics, hover (types + hold state), go-to-definition
 - [ ] `nolos fmt`
 - [ ] Localised keyword table (French)
