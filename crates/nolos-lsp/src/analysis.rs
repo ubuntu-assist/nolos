@@ -1,0 +1,333 @@
+//! Hover and go-to-definition over a checked package (ADR-0055): what is at a byte offset, its
+//! type, a hold's typestate there, and where it is declared.
+
+use nolos_driver::{Checked, PackageCheck};
+use nolos_hir::{
+    BodyId, DefId, DefKind, ExprId, ExprKind, LocalId, ModRef, Package, PatKind, Res, TyKind,
+};
+use nolos_span::{FileId, Span};
+use nolos_types::Ty;
+
+use crate::builtin;
+
+/// What a position names.
+#[derive(Clone, Debug)]
+pub(crate) enum Target {
+    /// A local where it is bound.
+    Binding(BodyId, LocalId),
+    /// An expression.
+    Expr(BodyId, ExprId),
+    /// An item where it is declared.
+    Item(DefId),
+    /// A name in a type, a pattern or an import.
+    Name(Res),
+    /// A rail operation: `transfer` in `Switch::transfer`.
+    Op(DefId, String),
+    /// The adapter of a rail binding.
+    Adapter(&'static str, &'static str),
+}
+
+/// A place to jump to: a file of the package, or a built-in's document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// A span in the package.
+    Span(Span),
+    /// `keyword name` in a built-in adapter file (e.g. `op transfer`).
+    Rail {
+        /// The adapter file, e.g. `mojaloop_fspiop_v1_1.rail.nolos`.
+        file: &'static str,
+        /// `adapter` or `op`.
+        keyword: &'static str,
+        /// The name declared.
+        name: String,
+    },
+    /// `sig Name` in the prelude.
+    Prelude(&'static str),
+}
+
+/// The innermost target at `offset` of `file`, and its span.
+pub(crate) fn target_at(check: &PackageCheck, file: FileId, offset: u32) -> Option<(Target, Span)> {
+    let checked = check.checked.as_ref()?;
+    let p = &checked.package;
+    let text = check.sources.get(file).map_or("", |f| f.text());
+    let mut best: Option<(Target, Span)> = None;
+    let mut offer = |t: Target, s: Span| {
+        if s.file == file && s.start <= offset && offset <= s.end {
+            // Strictly smaller wins, so the first of equal spans (the more precise kind) stays.
+            if best.as_ref().map_or(true, |(_, b)| s.len() < b.len()) {
+                best = Some((t, s));
+            }
+        }
+    };
+    for (id, d) in p.defs.iter() {
+        offer(Target::Item(id), d.name.span);
+        if let DefKind::Rail {
+            adapter: Res::Adapter { package, name },
+            ..
+        } = d.kind
+        {
+            if d.span.file == file {
+                if let Some(s) = adapter_span(text, d.span, name) {
+                    offer(Target::Adapter(package, name), s);
+                }
+            }
+        }
+    }
+    for module in &p.modules {
+        for import in &module.imports {
+            offer(Target::Name(import.res), import.alias.span);
+        }
+    }
+    for (_, ty) in p.types.iter() {
+        if let TyKind::Path { res, .. } = &ty.kind {
+            offer(Target::Name(*res), ty.span);
+        }
+    }
+    for (bid, body) in p.bodies.iter() {
+        if body_file(p, bid) != Some(file) {
+            continue;
+        }
+        for (l, local) in body.locals.iter() {
+            offer(Target::Binding(bid, l), local.name.span);
+        }
+        for (_, pat) in body.pats.iter() {
+            if let PatKind::Variant { res, .. } = pat.kind {
+                // The variant's name only: its sub-patterns are their own targets.
+                let name_end = text
+                    .get(pat.span.range())
+                    .and_then(|t| t.find('('))
+                    .map_or(pat.span.end, |i| pat.span.start + to_u32(i));
+                offer(Target::Name(res), Span::new(file, pat.span.start, name_end));
+            }
+        }
+        for (e, expr) in body.exprs.iter() {
+            if let ExprKind::Path { res, tail } = &expr.kind {
+                if let (Res::Def(rail), [op]) = (res, tail.as_slice()) {
+                    if matches!(p.defs[*rail].kind, DefKind::Rail { .. }) {
+                        let name = p.text(op.symbol).to_owned();
+                        offer(Target::Op(*rail, name), op.span);
+                    }
+                }
+            }
+            offer(Target::Expr(bid, e), expr.span);
+        }
+    }
+    best
+}
+
+/// The span of adapter `name` after the `:` of rail binding `span`.
+fn adapter_span(text: &str, span: Span, name: &str) -> Option<Span> {
+    let item = text.get(span.range())?;
+    let colon = item.find(':')?;
+    let at = colon + item[colon..].find(name)?;
+    let start = span.start + to_u32(at);
+    Some(Span::new(span.file, start, start + to_u32(name.len())))
+}
+
+/// The file of body `bid`: its owner's module's.
+fn body_file(p: &Package, bid: BodyId) -> Option<FileId> {
+    let owner = p.bodies[bid].owner;
+    p.modules.get(p.defs[owner].module.index()).map(|m| m.file)
+}
+
+/// The hover text of `target`, as Markdown.
+pub(crate) fn hover(check: &PackageCheck, target: &Target, offset: u32) -> Option<String> {
+    let checked = check.checked.as_ref()?;
+    let p = &checked.package;
+    let ty_text = |ty| nolos_typeck::user_type_text(&checked.tcx, p, ty);
+    let (code, state) = match target {
+        Target::Binding(bid, l) => {
+            let ty = checked.types.bodies.get(*bid)?.locals.get(*l).copied()?;
+            let name = p.text(p.bodies[*bid].locals[*l].name.symbol);
+            let state = hold_state(checked, *bid, *l, offset, true, ty);
+            (format!("{name}: {}", ty_text(ty)), state)
+        }
+        Target::Expr(bid, e) => {
+            let ty = checked.types.bodies.get(*bid)?.exprs.get(*e).copied()?;
+            match &p.bodies[*bid].exprs[*e].kind {
+                ExprKind::Path {
+                    res: Res::Local(l),
+                    tail,
+                } if tail.is_empty() => {
+                    let name = p.text(p.bodies[*bid].locals[*l].name.symbol);
+                    let state = hold_state(checked, *bid, *l, offset, false, ty);
+                    (format!("{name}: {}", ty_text(ty)), state)
+                }
+                ExprKind::Path {
+                    res: Res::Def(d),
+                    tail,
+                } if tail.is_empty() => (item_text(checked, *d), None),
+                _ => (ty_text(ty), None),
+            }
+        }
+        Target::Item(d) => (item_text(checked, *d), None),
+        Target::Name(res) => (res_text(checked, *res)?, None),
+        Target::Op(rail, op) => {
+            let file = rail_file(p, *rail)?;
+            let sig = builtin::rail_text(file).and_then(|t| builtin::op_signature(t, op))?;
+            (sig, Some(format!("Defined by `rails/{file}`.")))
+        }
+        Target::Adapter(package, name) => return adapter_hover(package, name),
+    };
+    let mut out = format!("```nolos\n{code}\n```");
+    if let Some(s) = state {
+        out.push_str(&format!("\n\n{s}"));
+    }
+    Some(out)
+}
+
+/// A hold's or collection's typestate at `offset`, for hover: before the use there, or just
+/// after binding when `bound`.
+fn hold_state(
+    checked: &Checked,
+    bid: BodyId,
+    l: LocalId,
+    offset: u32,
+    bound: bool,
+    ty: nolos_types::TyId,
+) -> Option<String> {
+    if !matches!(checked.tcx.get(ty), Ty::Hold(..) | Ty::Collection(..)) {
+        return None;
+    }
+    let Some(mir) = &checked.mir else {
+        return Some("Hold state: not computed while the package has errors (N0916).".to_owned());
+    };
+    let body = mir.bodies.get(bid)?;
+    let span = checked.package.bodies[bid].locals[l].name.span;
+    let (local, _) = body
+        .locals
+        .iter()
+        .find(|(_, d)| d.name.is_some() && d.span == span)?;
+    let states = nolos_check::typestate::states_at(body, &checked.tcx);
+    let mine = states
+        .iter()
+        .filter(|s| s.local == local && s.bound == bound);
+    let found = if bound {
+        mine.map(|s| s.states).reduce(|a, b| a.join(b))
+    } else {
+        mine.filter(|s| s.span.start <= offset && offset <= s.span.end)
+            .min_by_key(|s| s.span.len())
+            .map(|s| s.states)
+    }?;
+    let when = if bound { "once bound" } else { "here" };
+    Some(format!("Hold state {when}: `{}`", found.describe()))
+}
+
+/// `kind name: type` of item `d`.
+fn item_text(checked: &Checked, d: DefId) -> String {
+    let p = &checked.package;
+    let def = &p.defs[d];
+    let name = p.text(def.name.symbol);
+    match &def.kind {
+        DefKind::Rail {
+            adapter: Res::Adapter { name: a, .. },
+            ..
+        } => format!("rail {name} : {a}"),
+        kind => match checked.types.items.get(&d) {
+            Some(ty) => format!(
+                "{} {name}: {}",
+                kind.describe(),
+                nolos_typeck::user_type_text(&checked.tcx, p, *ty)
+            ),
+            None => format!("{} {name}", kind.describe()),
+        },
+    }
+}
+
+/// What a resolved name in a type, pattern or import is.
+fn res_text(checked: &Checked, res: Res) -> Option<String> {
+    Some(match res {
+        Res::Def(d) => item_text(checked, d),
+        Res::PreludeType(t) => format!("type {} // prelude", t.as_str()),
+        Res::PreludeValue(v) => format!("{} // prelude", v.as_str()),
+        Res::Currency(c) => format!("currency {}", checked.package.text(c)),
+        Res::Module(ModRef::Package(m)) => {
+            format!("module {}", checked.package.modules.get(m.index())?.path)
+        }
+        Res::Module(ModRef::Builtin(path)) => format!("package {path} // built in"),
+        Res::BuiltinValue { package, name } => format!("{package}::{name} // built in"),
+        Res::Adapter { package, name } => format!("adapter {name} // {package}"),
+        Res::Local(_) | Res::Rounding(_) | Res::Err => return None,
+    })
+}
+
+/// The hover of an adapter name: what it is, where it comes from, and that edits to its file
+/// are checked live in that file but do not change the package check (ADR-0055 L4).
+fn adapter_hover(package: &str, name: &str) -> Option<String> {
+    let builtin = nolos_rails::find(name)?;
+    let ops: Vec<&str> = builtin
+        .adapter
+        .ops
+        .iter()
+        .map(|o| o.name.as_str())
+        .collect();
+    Some(format!(
+        "```nolos\nadapter {name} // {package}\n```\n\nOperations: {}.\n\nBuilt into this \
+         `nolos`, from `rails/{file}`. Edits to that file are checked live in its editor, but \
+         this package is checked against the built-in adapter: they take effect only in a \
+         `nolos` built from the edited file.",
+        ops.iter()
+            .map(|o| format!("`{o}`"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        file = builtin.file,
+    ))
+}
+
+/// The adapter file of rail binding `rail`.
+fn rail_file(p: &Package, rail: DefId) -> Option<&'static str> {
+    match p.defs[rail].kind {
+        DefKind::Rail {
+            adapter: Res::Adapter { name, .. },
+            ..
+        } => nolos_rails::find(name).map(|b| b.file),
+        _ => None,
+    }
+}
+
+/// Where `target` is declared.
+pub(crate) fn definition(check: &PackageCheck, target: &Target) -> Option<Place> {
+    let checked = check.checked.as_ref()?;
+    let p = &checked.package;
+    match target {
+        Target::Binding(bid, l) => Some(Place::Span(p.bodies[*bid].locals[*l].name.span)),
+        Target::Item(d) => Some(Place::Span(p.defs[*d].name.span)),
+        Target::Expr(bid, e) => match &p.bodies[*bid].exprs[*e].kind {
+            ExprKind::Path { res, .. } => res_place(p, *res, Some(*bid)),
+            _ => None,
+        },
+        Target::Name(res) => res_place(p, *res, None),
+        Target::Op(rail, op) => Some(Place::Rail {
+            file: rail_file(p, *rail)?,
+            keyword: "op",
+            name: op.clone(),
+        }),
+        Target::Adapter(_, name) => Some(Place::Rail {
+            file: nolos_rails::find(name)?.file,
+            keyword: "adapter",
+            name: (*name).to_owned(),
+        }),
+    }
+}
+
+fn res_place(p: &Package, res: Res, body: Option<BodyId>) -> Option<Place> {
+    match res {
+        Res::Local(l) => Some(Place::Span(p.bodies[body?].locals[l].name.span)),
+        Res::Def(d) => Some(Place::Span(p.defs[d].name.span)),
+        Res::PreludeType(t) => Some(Place::Prelude(t.as_str())),
+        Res::Adapter { name, .. } => Some(Place::Rail {
+            file: nolos_rails::find(name)?.file,
+            keyword: "adapter",
+            name: name.to_owned(),
+        }),
+        Res::Module(ModRef::Package(m)) => {
+            let file = p.modules.get(m.index())?.file;
+            Some(Place::Span(Span::new(file, 0, 0)))
+        }
+        _ => None,
+    }
+}
+
+fn to_u32(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}

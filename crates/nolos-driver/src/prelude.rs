@@ -12,7 +12,10 @@ use nolos_typeck::Signatures;
 /// The prelude's file name; its extension selects the dialect.
 pub const PRELUDE_FILE: &str = "prelude.sig.nolos";
 
-const PRELUDE: &str = include_str!("../prelude/prelude.sig.nolos");
+/// The prelude's text, as compiled in; the language server shows it for go-to-definition on a
+/// prelude name (ADR-0055).
+pub const PRELUDE_TEXT: &str = include_str!("../prelude/prelude.sig.nolos");
+const PRELUDE: &str = PRELUDE_TEXT;
 
 /// An internal compiler error.
 #[derive(Clone, Debug, PartialEq, Eq)]

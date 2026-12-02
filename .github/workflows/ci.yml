@@ -36,6 +36,35 @@ jobs:
       - name: test
         run: cargo test --workspace
 
+  # ADR-0055 L1: the language server's protocol libraries (lsp-server, lsp-types) build on the
+  # declared minimum Rust, 1.75, with the probe's MSRV-resolved lockfile.
+  msrv-lsp:
+    name: LSP libraries on Rust 1.75
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.75
+      - name: build the probe
+        run: cargo build --locked --manifest-path ci/msrv-lsp/Cargo.toml
+
+  # ADR-0055: the VS Code extension is built and its grammars tested; it is never published.
+  vscode:
+    name: editors/vscode (build, grammars)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.19"
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - run: npm ci
+      - name: tsc, then the grammars on every example and adapter
+        run: npm test
+
   runtime-ts:
     name: runtime/ts (Node ${{ matrix.node }})
     runs-on: ubuntu-latest

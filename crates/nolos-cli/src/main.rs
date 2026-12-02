@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use nolos_currency::CurrencyTable;
-use nolos_driver::{discover, signature_file_error, Config, Ice, PackageFiles, SourceModule};
+use nolos_driver::{discover, Config, Ice, PackageFiles, SourceModule};
 use nolos_span::SourceMap;
 
 mod fmt;
@@ -138,9 +138,20 @@ fn main() -> ExitCode {
         Command::Fmt { paths, check } => fmt::fmt(&paths, check),
         Command::Explain { code } => explain(&code),
         Command::Ir { file } => ir(&file),
-        Command::Lsp => not_implemented("lsp"),
+        Command::Lsp => lsp(),
     };
     ExitCode::from(code)
+}
+
+/// Runs the language server on stdio (ADR-0055).
+fn lsp() -> u8 {
+    match nolos_lsp::stdio() {
+        Ok(()) => EXIT_OK,
+        Err(e) => {
+            eprintln!("error: language server: {e}");
+            EXIT_ERRORS
+        }
+    }
 }
 
 fn not_implemented(command: &str) -> u8 {
@@ -497,68 +508,39 @@ fn ir_of(
 }
 
 /// Runs the pipeline on one package and prints the relevant diagnostics; returns the number
-/// of errors printed.
+/// of errors printed. The language server publishes the same diagnostics (ADR-0055).
 fn check_package(
     package: &PackageFiles,
     requested: &[PathBuf],
     currencies: &CurrencyTable,
 ) -> Result<(usize, bool), Failure> {
-    let mut sources = SourceMap::new();
-    let mut modules = Vec::new();
-    let mut shown = Vec::new();
-    for (path, file) in &package.modules {
-        let text = fs::read_to_string(file)
-            .map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
-        let id = sources
-            .add(file.display().to_string(), text)
-            .map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
-        if file.canonicalize().is_ok_and(|c| requested.contains(&c)) {
-            shown.push(id);
-        }
-        modules.push(SourceModule {
-            path: path.clone(),
-            file: id,
-        });
-    }
-    let config = match &package.config {
-        Some(path) => {
-            let text = fs::read_to_string(path)
-                .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
-            let id = sources
-                .add(path.display().to_string(), text.clone())
-                .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
-            shown.push(id);
-            match Config::parse(id, &text) {
-                Ok(config) => Some(config),
-                // N0909: the package cannot be checked meaningfully without its configuration.
-                Err(d) => {
-                    match d.render(&sources) {
-                        Ok(text) => eprint!("{text}"),
-                        Err(e) => eprintln!("error: {e}"),
-                    }
-                    return Ok((1, false));
-                }
-            }
-        }
-        None => None,
-    };
-    let mut signature_errors = Vec::new();
-    for path in &package.signature_files {
-        let id = sources
-            .add(path.display().to_string(), String::new())
-            .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
-        signature_errors.push(signature_file_error(id));
-    }
-    let checked = nolos_driver::check(&sources, &modules, config.as_ref(), currencies)
-        .map_err(Failure::Ice)?;
-    let mut errors = 0;
-    let module_errors = checked
+    let result = nolos_driver::check_package(package, &|p| fs::read_to_string(p), currencies)
+        .map_err(|e| match e {
+            nolos_driver::PackageError::Read(message) => Failure::Read(message),
+            nolos_driver::PackageError::Ice(ice) => Failure::Ice(ice),
+        })?;
+    // The requested modules and `nolos.toml`.
+    let shown: Vec<_> = result
+        .files
+        .iter()
+        .filter(|(path, _)| {
+            nolos_driver::is_config(path)
+                || path.canonicalize().is_ok_and(|c| requested.contains(&c))
+        })
+        .map(|(_, id)| *id)
+        .collect();
+    let module_errors = result
         .diagnostics
         .iter()
         .filter(|d| shown.contains(&d.primary.span.file));
-    let skipped = nolos_driver::skipped_checks(&checked, &sources);
-    for d in signature_errors.iter().chain(module_errors).chain(&skipped) {
-        match d.render(&sources) {
+    let mut errors = 0;
+    for d in result
+        .signature_errors
+        .iter()
+        .chain(module_errors)
+        .chain(&result.skipped)
+    {
+        match d.render(&result.sources) {
             Ok(text) => eprint!("{text}"),
             Err(e) => eprintln!("error: {e}"),
         }
@@ -566,7 +548,7 @@ fn check_package(
             errors += 1;
         }
     }
-    Ok((errors, skipped.is_some()))
+    Ok((errors, result.skipped.is_some()))
 }
 
 /// Expands directories into the `.nolos` files they contain (recursively, sorted). Plain paths

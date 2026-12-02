@@ -46,7 +46,7 @@ crates/
 ├── nolos-sim           fault-injection rail simulator (executes Nolos IR directly, ADR-0046)
 ├── nolos-driver        orchestrates the pipeline; salsa database (from M5)
 ├── nolos-fmt           formatter
-├── nolos-lsp           language server
+├── nolos-lsp           language server (lsp-server, ADR-0055)
 ├── nolos-cli           `nolos` binary
 └── nolos-tests         tests of a phase on compiled programs; no phase crate depends on the driver
 ```
@@ -69,7 +69,9 @@ crates/
   to verified IR, takes 3.9 ms (median) on the examples package and 24 ms (p95) on a synthetic
   package of 50 flows, 20 fns, 5 sessions, 5 tariffs and 3 adapters
   (`crates/nolos-driver/benches/pipeline.rs`, `scripts/bench-report.py`). The language server
-  (M5) re-runs the full check on each change, after a debounce, sharing the CLI's pipeline.
+  re-runs the full check of the package on each change, after a 150 ms debounce, through
+  `nolos_driver::check_package`, the function `nolos check` calls (ADR-0055); edit to
+  diagnostics is 198 ms at p95 on the synthetic package, debounce included.
 - Revisit when the full check's p95 passes 100 ms on a real package, or when the language
   server's latency draws complaints. ADR-0053 lists what must come first: position ids instead
   of absolute spans, stable definition ids, adapters as inputs instead of a global lookup, type
@@ -87,7 +89,7 @@ nolos fmt    <files|dir> [--check]                format .nolos and .rail.nolos 
                                                  --check, list unformatted files, change nothing
 nolos explain N0102                               long-form docs for a code
 nolos ir     <file>                               dump Nolos IR (debug)
-nolos lsp                                         start language server (stdio)
+nolos lsp                                         language server on stdio (ADR-0055)
 ```
 
 Exit codes: 0 ok, 1 diagnostics with errors, 2 internal compiler error.

@@ -1,0 +1,162 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Nolos rail adapter",
+  "scopeName": "source.nolos-rail",
+  "fileTypes": [
+    "rail.nolos"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#literals"
+    },
+    {
+      "include": "#paths"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.nolos",
+          "match": "///.*$"
+        },
+        {
+          "name": "comment.line.double-slash.nolos",
+          "match": "//.*$"
+        },
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "block-comment": {
+      "name": "comment.block.nolos",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "patterns": [
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.nolos",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.nolos",
+          "match": "\\\\."
+        },
+        {
+          "name": "variable.parameter.placeholder.nolos",
+          "match": "\\{[A-Za-z_][A-Za-z0-9_]*\\}"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(adapter)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.nolos"
+            },
+            "2": {
+              "name": "entity.name.type.nolos"
+            }
+          }
+        },
+        {
+          "match": "\\b(op)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.nolos"
+            },
+            "2": {
+              "name": "entity.name.function.nolos"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.declaration.nolos",
+          "match": "\\b(adapter|op)\\b"
+        },
+        {
+          "name": "keyword.other.clause.nolos",
+          "match": "\\b(custody|http|status|lookup|request|response|map_state)\\b"
+        },
+        {
+          "name": "variable.other.option.nolos",
+          "match": "\\b(idempotency|async|timeout|max_status_polls|aborts_final|abort_final_after|not_found_final_after|idempotency_retention|key_header)\\b"
+        },
+        {
+          "name": "support.constant.value.nolos",
+          "match": "\\b(replay|reject|callback|poll|inbound|outbound|internal)\\b"
+        },
+        {
+          "name": "support.function.http-method.nolos",
+          "match": "\\b(GET|POST|PUT|PATCH)\\b"
+        },
+        {
+          "name": "constant.language.nolos",
+          "match": "\\b(true|false|null)\\b"
+        }
+      ]
+    },
+    "literals": {
+      "patterns": [
+        {
+          "name": "constant.numeric.duration.nolos",
+          "match": "\\b\\d[\\d_]*(ms|s|m|h|d)\\b"
+        },
+        {
+          "name": "constant.numeric.nolos",
+          "match": "\\b\\d[\\d_]*\\b"
+        }
+      ]
+    },
+    "paths": {
+      "name": "variable.other.json-path.nolos",
+      "match": "\\$(\\.[A-Za-z_][A-Za-z0-9_]*)*"
+    },
+    "types": {
+      "name": "entity.name.type.nolos",
+      "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arrow.nolos",
+          "match": "=>|->"
+        },
+        {
+          "name": "keyword.operator.nolos",
+          "match": "[=|]"
+        }
+      ]
+    }
+  }
+}

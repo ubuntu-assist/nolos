@@ -1,0 +1,18 @@
+# ADR-0055 L1: the language server's protocol libraries must build on the workspace's declared
+# minimum Rust (1.75). CI builds this probe with toolchain 1.75 and this lockfile (`--locked`);
+# it is outside the workspace, so the probe checks the libraries alone.
+[package]
+name = "msrv-lsp"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.75"
+publish = false
+
+[dependencies]
+# The same requirements as crates/nolos-lsp/Cargo.toml.
+lsp-server = "=0.7.8"
+lsp-types = "0.95"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace]

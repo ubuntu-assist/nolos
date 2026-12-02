@@ -128,6 +128,66 @@ impl HoldStates {
     }
 }
 
+/// A hold or collection local's states at one point of its body, for an editor (ADR-0055).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StateAt {
+    /// The local.
+    pub local: Local,
+    /// Where: the use or transition, or the statement that binds it.
+    pub span: Span,
+    /// Its states there, joined over every path that reaches it.
+    pub states: States,
+    /// Whether this is where it is bound (its states just after), rather than a use or a
+    /// transition (its states just before).
+    pub bound: bool,
+}
+
+/// The states of each hold and collection local where it is bound, used or transitions: what an
+/// editor shows on hover (ADR-0055). A parameter is bound at its name, in `Reserved`.
+pub fn states_at(body: &Body, tcx: &TyCtxt) -> Vec<StateAt> {
+    let holds = analyze(body, tcx);
+    let mut out: Vec<StateAt> = body
+        .params
+        .iter()
+        .filter(|p| is_held(tcx, body.locals[**p].ty))
+        .map(|&p| StateAt {
+            local: p,
+            span: body.locals[p].span,
+            states: States::RESERVED,
+            bound: true,
+        })
+        .collect();
+    let mut blocks: Vec<BlockId> = holds.entry.keys().copied().collect();
+    blocks.sort_by_key(|b| b.into_raw().into_u32());
+    for b in blocks {
+        let Some(start) = holds.entry.get(&b) else {
+            continue;
+        };
+        let mut facts = start.clone();
+        step_block(body, tcx, b, &mut facts, &mut |at, facts| {
+            let (local, span, bound) = match at {
+                At::Use(l, s) | At::Transition(l, _, s) => (*l, *s, false),
+                At::Bound(l, s) => (*l, *s, true),
+                At::Assign(..) | At::Call(..) => return,
+            };
+            let st = facts.get(&raw(local)).copied().unwrap_or(States::RESERVED);
+            match out
+                .iter_mut()
+                .find(|e| e.local == local && e.span == span && e.bound == bound)
+            {
+                Some(e) => e.states = e.states.join(st),
+                None => out.push(StateAt {
+                    local,
+                    span,
+                    states: st,
+                    bound,
+                }),
+            }
+        });
+    }
+    out
+}
+
 pub(crate) fn raw(l: Local) -> u32 {
     l.into_raw().into_u32()
 }
@@ -220,6 +280,8 @@ pub(crate) enum At<'a> {
     Transition(Local, Op, Span),
     /// Any other use of hold `local`, including an `@copy` read.
     Use(Local, Span),
+    /// Hold `local` was just bound: the facts are those after the binding.
+    Bound(Local, Span),
 }
 
 /// The hold a call acts on, and how, if it is a transition.
@@ -334,6 +396,7 @@ pub(crate) fn step_block<'b>(
                 if place.projection.is_empty() {
                     if held(l) {
                         facts.insert(raw(l), carried.unwrap_or(States::RESERVED));
+                        see(&At::Bound(l, stmt.span), facts);
                     } else if let Some(st) = carried {
                         facts.insert(raw(l), st);
                     }
@@ -370,6 +433,7 @@ pub(crate) fn step_block<'b>(
             }
             if dest.projection.is_empty() && held(dest.local) {
                 facts.insert(raw(dest.local), States::RESERVED);
+                see(&At::Bound(dest.local, term.span), facts);
             }
         }
         TerminatorKind::Branch { cond, .. } => {

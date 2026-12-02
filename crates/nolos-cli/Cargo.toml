@@ -21,6 +21,7 @@ nolos-diagnostics = { version = "0.0.0", path = "../nolos-diagnostics" }
 nolos-driver = { version = "0.0.0", path = "../nolos-driver" }
 nolos-fmt = { version = "0.0.0", path = "../nolos-fmt" }
 nolos-ir = { version = "0.0.0", path = "../nolos-ir" }
+nolos-lsp = { version = "0.0.0", path = "../nolos-lsp" }
 nolos-codegen-ts = { version = "0.0.0", path = "../nolos-codegen-ts" }
 nolos-hir = { version = "0.0.0", path = "../nolos-hir" }
 nolos-sim = { version = "0.0.0", path = "../nolos-sim" }

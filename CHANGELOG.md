@@ -3,6 +3,23 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- `nolos lsp`, the language server (ADR-0055), built on `lsp-server` 0.7.8 + `lsp-types` 0.95,
+  which a new CI job builds with Rust 1.75.
+  - Diagnostics are those of `nolos check`, which now shares `nolos_driver::check_package` with
+    the server. Each change re-checks the package after a 150 ms debounce, unsaved text included,
+    for `.nolos` files and `nolos.toml`.
+  - An open `.rail.nolos` gets the adapter loader's diagnostics, outside the package check.
+  - Hover shows types, and for holds and collections the typestate at that point
+    (`Reserved or Pending` where paths meet).
+  - Go-to-definition covers locals, items, prelude types, adapters and rail operations. Built-in
+    adapters open in the workspace's `rails/` or as read-only `nolos-rail:` documents
+    (`nolos/railSource`), and the prelude as `nolos-prelude:` (`nolos/preludeSource`).
+  - Latency on the 50-flow synthetic package is 198 ms p95 from edit to diagnostics, debounce
+    included.
+  - `editors/vscode`: TextMate grammars for `.nolos` and `.rail.nolos`, and a client that runs
+    `nolos lsp`. CI builds it and tests the grammars; it is not published.
+  - Found: the workspace does not build on its declared Rust 1.75 (`clap_lex` 1.1.1, `toml` 1.x);
+    this is open question Q5.
 - `nolos fmt [--check]` (ADR-0054): programs are printed from the syntax tree, comments and doc
   comments kept, blank lines between constructs kept; adapters are re-indented line by line.
   Every file of `examples/`, `rails/` and `tests/` that parses, and every `docs/12` snippet,

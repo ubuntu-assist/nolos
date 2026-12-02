@@ -8,3 +8,21 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+lsp-server = "=0.7.8" # 0.7.9 needs edition 2024 (Rust 1.85); ADR-0055
+lsp-types = "0.95"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+nolos-check = { version = "0.0.0", path = "../nolos-check" }
+nolos-currency = { version = "0.0.0", path = "../nolos-currency" }
+nolos-diagnostics = { version = "0.0.0", path = "../nolos-diagnostics" }
+nolos-driver = { version = "0.0.0", path = "../nolos-driver" }
+nolos-hir = { version = "0.0.0", path = "../nolos-hir" }
+nolos-rails = { version = "0.0.0", path = "../nolos-rails" }
+nolos-span = { version = "0.0.0", path = "../nolos-span" }
+nolos-typeck = { version = "0.0.0", path = "../nolos-typeck" }
+nolos-types = { version = "0.0.0", path = "../nolos-types" }
+
+[dev-dependencies]
+nolos-syntax = { version = "0.0.0", path = "../nolos-syntax" }

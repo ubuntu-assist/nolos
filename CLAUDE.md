@@ -56,7 +56,7 @@ Read this file first in every session. Then read the doc relevant to your curren
 - Diagnostics: `codespan-reporting` (or `ariadne`).
 - Incrementality: plain function pipeline; a `salsa` query engine is deferred by ADR-0053 until
   its trigger (full check p95 over 100 ms on a real package, or LSP latency complaints).
-- LSP: `tower-lsp`.
+- LSP: `lsp-server` + `lsp-types` (ADR-0055; `lsp-server` pinned to 0.7.8 for Rust 1.75).
 - Tests: `cargo test`, `insta` (snapshot/golden), `proptest`, `cargo-fuzz`.
 - Runtime targets: Node.js 20+ (TypeScript), JVM 17+ (Kotlin), Go 1.22+.
 

@@ -173,8 +173,9 @@ sensible diagnostics and a full module.
 - [ ] Migrate driver to `salsa` — *deferred by ADR-0053* (not done): the full check is 24 ms at
       p95 on a 50-flow synthetic package; revisit at 100 ms on a real package or on language
       server latency complaints; the pipeline benchmark runs in CI
-- [ ] `nolos-lsp`: diagnostics, hover (types + hold state), go-to-definition
-- [ ] `nolos fmt`
+- [x] `nolos-lsp`: diagnostics, hover (types + hold state), go-to-definition (ADR-0055); VS Code
+      extension in `editors/vscode`
+- [x] `nolos fmt` (ADR-0054)
 - [ ] Localised keyword table (French)
 - [ ] Settlement bounds and evidence-based closing of escalations, human resolution included, in
       `nolos-sim` and checked by the soundness suite (`03` §9; moved out of the suite by

@@ -8,6 +8,7 @@
 
 mod config;
 mod package;
+mod package_check;
 mod prelude;
 
 use std::collections::BTreeMap;
@@ -23,7 +24,8 @@ use nolos_types::TyCtxt;
 
 pub use config::{check_accounts, AccountEntry, Config, LOCALES};
 pub use package::{discover, module_path, PackageFiles, CONFIG_FILE, SIGNATURE_EXTENSION};
-pub use prelude::{load_prelude, signature_file_error, Ice, PRELUDE_FILE};
+pub use package_check::{check_package, is_config, PackageCheck, PackageError};
+pub use prelude::{load_prelude, signature_file_error, Ice, PRELUDE_FILE, PRELUDE_TEXT};
 
 /// One module of a package, already in the [`SourceMap`].
 #[derive(Clone, Debug)]

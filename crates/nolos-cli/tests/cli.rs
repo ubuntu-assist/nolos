@@ -172,22 +172,55 @@ fn check_reports_unreadable_files_with_exit_1() {
 
 #[test]
 fn other_commands_are_not_implemented_with_exit_2() {
-    let cases: &[&[&str]] = &[
-        &[
-            "build",
-            "examples/p2p.nolos",
-            "--target",
-            "kotlin",
-            "--out",
-            "out",
-        ],
-        &["lsp"],
-    ];
+    let cases: &[&[&str]] = &[&[
+        "build",
+        "examples/p2p.nolos",
+        "--target",
+        "kotlin",
+        "--out",
+        "out",
+    ]];
     for args in cases {
         let out = nolos(args);
         assert_eq!(out.status.code(), Some(2), "nolos {args:?}");
         assert!(stderr(&out).contains("not implemented"), "nolos {args:?}");
     }
+}
+
+/// `nolos lsp` speaks the protocol on stdio (ADR-0055): it answers `initialize` with its
+/// capabilities, and exits 0 after `shutdown` and `exit`.
+#[test]
+fn lsp_serves_stdio_until_shutdown() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let frame = |body: &str| format!("Content-Length: {}\r\n\r\n{body}", body.len());
+    let input = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#,
+        r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"shutdown"}"#,
+        r#"{"jsonrpc":"2.0","method":"exit"}"#,
+    ]
+    .map(frame)
+    .concat();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nolos"))
+        .arg("lsp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = stdout(&out);
+    assert!(text.contains(r#""hoverProvider":true"#), "{text}");
+    assert!(text.contains(r#""definitionProvider":true"#), "{text}");
+    assert!(text.contains(r#""id":2"#), "{text}");
 }
 
 fn stdout(out: &Output) -> String {

@@ -66,7 +66,7 @@ pub fn pending_stays_local(_package: &Package, mir: &Mir, tcx: &TyCtxt) -> Vec<D
                             }
                         }
                     }
-                    At::Transition(..) | At::Use(..) => {}
+                    At::Transition(..) | At::Use(..) | At::Bound(..) => {}
                 }
             });
         }

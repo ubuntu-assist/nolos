@@ -3015,6 +3015,76 @@ three options (reformat them once; check only `rails/`; keep alignment in the fo
 **Consequences:**
 - `nolos fmt` is implemented; `nolos lsp` comes with the language server (prompt 41).
 
+## ADR-0055 — The language server: lsp-server, the full check on each change, built-in documents
+**Status:** Accepted
+**Context:** Prompt 41 asks for `nolos-lsp` (live diagnostics, hover with types and hold state,
+go-to-definition) and a VS Code extension. ADR-0053 deferred salsa, so each change re-runs the
+full check. Four choices were approved as L1–L4.
+
+**Decision:**
+- **L1, libraries.** `lsp-server` + `lsp-types` (one thread, no async runtime), not
+  `tower-lsp`: the server's work is a synchronous check, and tokio's current releases need Rust
+  1.85. `lsp-server` is pinned to `=0.7.8`, because 0.7.9 is edition 2024 (Rust 1.85);
+  `lsp-types` is 0.95. The CI job `LSP libraries on Rust 1.75` builds them with toolchain 1.75
+  through `ci/msrv-lsp/`, a probe outside the workspace with its own lockfile resolved for 1.75
+  (`url` with `idna` on `icu` 1.5, the same versions as the workspace lockfile). The tower-lsp
+  fallback (0.20, tokio 1.38) was not needed. The minimum Rust version is not raised.
+  **Found while checking:** the workspace itself does not build on 1.75 today, and did not before
+  this change: `clap = "4.5.61"` resolves `clap_lex` 1.1.1 (edition 2024) and `toml = "1.1.2"`
+  needs Rust 1.85. Nothing in CI built with 1.75. This ADR does not fix it, because restoring
+  1.75 means lowering those requirements and raising the MSRV is not allowed. It is left as an
+  open question (Q5).
+- **Diagnostics are `nolos check`'s.** `nolos_driver::check_package` is the one function both
+  `nolos check` and the server call. Each change to a `.nolos` file or `nolos.toml` (an open
+  document's unsaved text, or a watched file on disk) re-checks the whole package. The check
+  starts after a trailing debounce of 150 ms, so a burst of edits is one check. Every file of the
+  package gets the result (empty to clear it), so the editor shows what the command prints:
+  - the same codes, severities and primary spans;
+  - a message made of the rendered text without the excerpt (message, primary label, notes,
+    witness path, help);
+  - secondary labels as related information;
+  - N0910 and N0916 included.
+  Positions are UTF-8 when the client offers it, UTF-16 otherwise.
+- **Hover** shows the type of the innermost expression, local, item, type name or pattern name
+  at the cursor.
+  - For a hold or collection local it adds the typestate. At a use it is the state just before
+    that use, joined over every path that reaches it, e.g. `Pending`, or `Reserved or Pending`
+    where paths meet. At a binding it is the state just after (a parameter is `Reserved`).
+  - The states come from the typestate analysis (`nolos_check::typestate::states_at`), so they
+    exist only when MIR does. While an earlier phase has errors, hover says the state is not
+    computed (N0916).
+  - A rail operation (`Switch::transfer`) shows its adapter signature.
+- **Go-to-definition** covers locals, items, variants, modules, prelude types (their `sig` block)
+  and, through a rail binding, adapters and their operations.
+- **L3, built-in documents.** An adapter opens at the workspace's `rails/<file>` when a workspace
+  folder has one. Otherwise it opens as the read-only virtual document `nolos-rail:/<file>`,
+  whose text the client asks for with the custom request `nolos/railSource` (`{ uri }` → text).
+  The prelude has no workspace copy, so it is always `nolos-prelude:/prelude.sig.nolos`, served
+  by `nolos/preludeSource` in the same way. This extends L3, which named adapters only. The VS
+  Code extension registers a content provider for both schemes, and the protocol tests cover
+  both requests.
+- **L4, adapter files.** An open `.rail.nolos` file gets the adapter loader's diagnostics live.
+  They never enter a package check, because adapters are built into `nolos`: an edit takes
+  effect only in a `nolos` built from it. The hover on an adapter name says so.
+- **The VS Code extension** (`editors/vscode`):
+  - TextMate grammars for `.nolos` and `.rail.nolos`;
+  - a `vscode-languageclient` client that runs `nolos lsp` (setting `nolos.server.path`);
+  - the content provider for the read-only documents.
+  CI compiles it and tokenizes every example and adapter with `vscode-textmate`. A Rust test
+  keeps the grammar's keywords equal to the lexer's table. It is never published.
+- **Latency** on ADR-0053's synthetic package, from `didChange` sent to `publishDiagnostics`
+  received, debounce included (`crates/nolos-lsp/tests/latency.rs`, 30 one-line edits, release
+  build): median 193.8 ms, p95 198.2 ms, of which 150 ms is the debounce. That leaves about
+  45 ms for discovery, reading, the full check and publishing 5 files; the full check alone is
+  about 22 ms (ADR-0053).
+
+**Consequences:**
+- `nolos lsp` is implemented; the roadmap's LSP and `nolos fmt` items are done. M5's acceptance
+  criterion "diagnostics live in VS Code on all examples" is tested over the protocol: every
+  example file gets `nolos check`'s diagnostics. It has not been tried by hand in VS Code.
+- The latency stays far below ADR-0053's trigger. A slower package shows first in the
+  latency test.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?
@@ -3023,3 +3093,7 @@ three options (reformat them once; check only `rails/`; keep alignment in the fo
 - Q3: How should refunds after `Aborted` on a payout (remittance) be modelled — a standard
   library flow, or a required `on_abort` clause?
 - Q4: Localised diagnostics — ship French at M5 or later?
+- Q5: The workspace's declared minimum Rust is 1.75, but it builds only from 1.85
+  (`clap_lex` 1.1.1 is edition 2024; `toml` 1.x needs 1.85), and no CI job built it with 1.75
+  before ADR-0055. Lower `clap` and `toml` until 1.75 builds and add a workspace MSRV job, or
+  record the real minimum in an ADR?

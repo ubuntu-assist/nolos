@@ -1,0 +1,80 @@
+{
+  "name": "nolos",
+  "displayName": "Nolos",
+  "description": "Nolos language support: highlighting, and live diagnostics, hover and go-to-definition from `nolos lsp`.",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "publisher": "nolos",
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/nolos.toml"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "nolos",
+        "aliases": [
+          "Nolos",
+          "nolos"
+        ],
+        "extensions": [
+          ".nolos"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "nolos-rail",
+        "aliases": [
+          "Nolos rail adapter"
+        ],
+        "extensions": [
+          ".rail.nolos"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nolos",
+        "scopeName": "source.nolos",
+        "path": "./syntaxes/nolos.tmLanguage.json"
+      },
+      {
+        "language": "nolos-rail",
+        "scopeName": "source.nolos-rail",
+        "path": "./syntaxes/nolos-rail.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Nolos",
+      "properties": {
+        "nolos.server.path": {
+          "type": "string",
+          "default": "nolos",
+          "description": "The `nolos` executable; the extension runs `nolos lsp`."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "test": "npm run compile && node --test test/grammar.test.mjs"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "@types/vscode": "~1.82.0",
+    "typescript": "~5.9.3",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.2.0"
+  }
+}
