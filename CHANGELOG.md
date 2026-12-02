@@ -3,6 +3,30 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- French keywords (ADR-0056). `[package] keywords = "fr"` in `nolos.toml` (default `"en"`,
+  anything else N0909) reserves the French table of `02` §2.2 (`flux`, `soit`, `selon`,
+  `differe rapproche`, `escalade`, …) next to the English one.
+  - Each module is English or French, set by its first keyword of one language. A keyword of the
+    other language is the new N0017, once per module. Prelude names, named arguments and
+    adapters stay English. In English packages French words are still names.
+  - The AST is canonical: a French module has the same tree, types, MIR and IR as its English
+    twin. Found while implementing: boolean literals kept their source text, so `vrai` reached
+    HIR as `bool:vrai`. The parser now stores `true` or `false`.
+  - The driver reads the keywords before lexing. `nolos fmt` prints each module in its own
+    language, the language server checks with the package's tables, and the VS Code grammar
+    highlights both.
+  - `examples/p2p_fr.nolos` is `p2p.nolos` in French, and a test checks they parse to the same
+    tree. It is built, type-checked by `tsc`, simulated under every fault and diffed like the
+    other examples. The lexer and parser fuzz targets lex with French on odd first bytes.
+- M5 review (R4, R5). Element access on a list of holds (`parts.first()`) is now N0109, as
+  `01` §2 and `03` §3 have said since ADR-0022, instead of N0313 (drift recorded by the M4
+  review). `01` marks escalation resolution as M10 work and scale overrides as M6.
+- Roadmap: M5 is judged by its Accept line, with salsa satisfied by its deferral (ADR-0053). It
+  is not ticked until the LSP is confirmed by hand in VS Code. Three open M5 items became
+  preconditions of the pilot gate; the other five moved to a Post-M5 backlog under M6 and M10.
+- `docs/pilot-plan.md`: USSD P2P and merchant payment in XAF on GSMA, behind a feature flag.
+  It covers the metrics, the comparison with legacy, a 10-week ramp to 10%, rollback, the
+  go/no-go rule, how A1, A4 and the durable store are monitored, and the three preconditions.
 - `nolos lsp`, the language server (ADR-0055), built on `lsp-server` 0.7.8 + `lsp-types` 0.95,
   which a new CI job builds with Rust 1.75.
   - Diagnostics are those of `nolos check`, which now shares `nolos_driver::check_package` with

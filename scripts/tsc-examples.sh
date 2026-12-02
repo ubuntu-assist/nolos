@@ -17,6 +17,7 @@ examples=(
   examples/cash_out.nolos
   examples/merchant_pay.nolos
   examples/p2p.nolos
+  examples/p2p_fr.nolos
   examples/payroll.nolos
   examples/remittance.nolos
   examples/tests.nolos

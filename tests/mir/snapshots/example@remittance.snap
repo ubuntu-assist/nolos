@@ -5,8 +5,8 @@ flow remit(_1: Sender, _2: Msisdn, _3: Amount<USD, 2>, _4: IdemKey) -> Result<()
   let _0: Result<(), Reason>
   let _5: Quote<USD, XAF>  // quote
   let _6: Result<Quote<USD, XAF>, Reason>
-  let _7: Hold<USD, ι6>  // src
-  let _8: Result<Hold<USD, ι6>, Insufficient>
+  let _7: Hold<USD, ι7>  // src
+  let _8: Result<Hold<USD, ι7>, Insufficient>
   let _9: Money<USD, 2>  // funds
   let _10: (Money<XAF, 0>, Money<USD, 2>)
   let _11: Result<(Money<XAF, 0>, Money<USD, 2>), (Insufficient, Money<USD, 2>)>
@@ -17,17 +17,17 @@ flow remit(_1: Sender, _2: Msisdn, _3: Amount<USD, 2>, _4: IdemKey) -> Result<()
   let _16: Money<XAF, 0>  // xaf
   let _17: Money<USD, 2>  // dust
   let _18: ()
-  let _19: Hold<XAF, ι7>  // out
+  let _19: Hold<XAF, ι8>  // out
   let _20: ()
-  let _21: Outcome<ι7>
-  let _22: Receipt<ι7>  // rc
-  let _23: Abort<ι7>  // why
-  let _24: Probe<ι7>  // p
-  let _25: Outcome<ι7>
+  let _21: Outcome<ι8>
+  let _22: Receipt<ι8>  // rc
+  let _23: Abort<ι8>  // why
+  let _24: Probe<ι8>  // p
+  let _25: Outcome<ι8>
   let _26: ()
   let _27: ()
-  let _28: Receipt<ι7>  // rc
-  let _29: Abort<ι7>  // rc
+  let _28: Receipt<ι8>  // rc
+  let _29: Abort<ι8>  // rc
   let _30: ()
   defer#0: probe move _24, header [every = 30s, until = read _19.expiry], captures [move _19], outcome _25, entry bb22
   bb0:

@@ -10,8 +10,9 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nolos_currency::CurrencyTable;
-use nolos_lexer::lex;
+use nolos_lexer::lex_with;
 use nolos_span::SourceMap;
+use nolos_syntax::Keywords;
 
 /// insta's `glob!` keeps a process-wide stack of results, so two `glob!` tests running in
 /// parallel can blame a failure on the wrong test. Each one holds this lock.
@@ -44,7 +45,13 @@ fn snapshot(prefix: &str, path: &Path) {
     let name = path.file_name().unwrap().to_string_lossy();
     let mut map = SourceMap::new();
     let file = map.add(name.as_ref(), src.as_str()).unwrap();
-    let lexed = lex(file, &src, &CurrencyTable::iso());
+    // `examples/nolos.toml` allows French keywords (ADR-0056; checked by the driver's tests).
+    let keywords = if prefix == "example" {
+        Keywords::EnglishAndFrench
+    } else {
+        Keywords::English
+    };
+    let lexed = lex_with(file, &src, &CurrencyTable::iso(), keywords);
 
     let mut out = String::new();
     for token in &lexed.tokens {

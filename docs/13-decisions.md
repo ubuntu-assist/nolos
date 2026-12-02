@@ -3085,6 +3085,69 @@ full check. Four choices were approved as L1–L4.
 - The latency stays far below ADR-0053's trigger. A slower package shows first in the
   latency test.
 
+## ADR-0056 — French keywords: one table, one language per module, canonical AST
+**Status:** Accepted
+**Context:** `01` §15 promised a localised keyword table (`keywords = "fr"`) without saying
+which words, how a package opts in, whether a module may mix languages, or what the formatter,
+the editor and the diagnostics do with it. The roadmap's M5 item "Localised keyword table
+(French)" needed those answers. Five choices were approved as K1–K5 (prompt 42).
+
+**Decision:**
+- **K1, the table.** ASCII only, like every identifier (`02` §2.3):
+
+  | English | French | English | French | English | French |
+  |---|---|---|---|---|---|
+  | flow | flux | import | importe | for | pour |
+  | let | soit | tariff | tarif | in | dans |
+  | fn | fonction | account | compte | defer | differe |
+  | step | etape | match | selon | reconcile | rapproche |
+  | screen | ecran | if | si | escalate | escalade |
+  | within | sous | else | sinon | true | vrai |
+  | return | renvoie | false | faux | | |
+
+  `rail`, `session` and `type` are spelled the same in both. Prelude names (`Wallet`,
+  `reserve`, `Committed`, `Timeout`), named arguments (`expires`, `every`, `until`) and the
+  adapter dialect (`*.rail.nolos`) stay English: they are names, not keywords, and translating
+  them would split the prelude and the adapters in two.
+- **K2, one language per module.** Under `keywords = "fr"` both tables are reserved, in every
+  module of the package. Each module is English or French, set by its first keyword that belongs
+  to one language only; the three shared words decide nothing. A keyword of the other language is
+  N0017, reported once per module at its first occurrence, with the first keyword as a secondary
+  label and the right spelling in the help. English packages are unchanged: there French words
+  are ordinary names.
+- **K3, the setting.** `[package] keywords = "en" | "fr"` in `nolos.toml`, default `"en"`. Any
+  other value is N0909.
+- **K4, the tools.**
+  - The driver reads `nolos.toml` before lexing and lexes every module with the package's tables
+    (`nolos_lexer::lex_with`, `Lexed::language`). The prelude and the adapters are always
+    English. `nolos_driver::check_with_keywords` checks with given tables and no config, for
+    test harnesses; `package_keywords(path)` reads them from the nearest `nolos.toml`.
+  - `nolos fmt` reads the package's `nolos.toml` and prints each module in its own language,
+    boolean literals included (`nolos_fmt::format_with`).
+  - The VS Code grammar highlights both tables. It cannot read `nolos.toml`, so French words are
+    highlighted as keywords in English packages too. A Rust test keeps the grammar equal to
+    both tables; the extension's test tokenizes `p2p_fr.nolos`.
+  - Diagnostics stay in English; Q4 stays open.
+- **K5, the example.** `examples/p2p_fr.nolos` is `p2p.nolos` in French, in the examples
+  package, whose `nolos.toml` now sets `keywords = "fr"`. `docs/12` lists it, and a test
+  (`crates/nolos-parser/tests/french.rs`) checks that it parses to the same tree as `p2p.nolos`.
+- **The AST is canonical** (`01` §15): a keyword token is its English `Kw` whatever its spelling,
+  and a boolean literal's text is `true` or `false`. **Found while implementing:** the parser
+  first kept a literal's source text, so `vrai` reached HIR as `bool:vrai`, and anything reading
+  the text (the simulator compares it with `"true"`) would have read it as false. The parser now
+  stores the canonical word, and the formatter respells it in the module's language.
+
+**Consequences:**
+- A French module and its English twin have the same AST, HIR, types, MIR and IR; only the IR
+  hash of the package changes, because the package has one more module.
+- `examples/p2p_fr.nolos` goes through every example test: lexer and parser snapshots, check,
+  MIR, IR, TypeScript codegen and `tsc`, the simulator's fault matrix, `nolos fmt --check`, the
+  grammar and the language server.
+- The lexer, parser and formatter test harnesses cannot depend on the driver, so they read
+  `examples/` with both tables. A driver test pins that `examples/nolos.toml` allows French.
+- A package that switches from `fr` to `en` turns every French keyword back into a name, and its
+  French modules stop parsing. The language server shows that as soon as `nolos.toml` changes.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

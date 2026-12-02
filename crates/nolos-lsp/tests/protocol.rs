@@ -169,6 +169,35 @@ fn nolos_toml_changes_recheck_the_package() {
     c.shutdown();
 }
 
+/// A French module (ADR-0056) is checked with the package's keyword tables: clean under
+/// `keywords = "fr"`, hover gives the same hold states as in English, and dropping the setting
+/// from `nolos.toml` makes its keywords plain names again, which do not parse.
+#[test]
+fn french_modules_follow_the_package_keywords() {
+    let dir = temp_package("french");
+    let text = fs::read_to_string(repo().join("examples/p2p_fr.nolos")).unwrap();
+    let p2p = dir.join("p2p_fr.nolos");
+    let toml = dir.join("nolos.toml");
+    fs::write(&p2p, &text).unwrap();
+    let french = "[package]\nkeywords = \"fr\"\n";
+    fs::write(&toml, french).unwrap();
+    let mut c = Client::start(&[&dir], false);
+    c.open(&p2p, &text);
+    assert_eq!(c.diagnostics(&uri(&p2p)), Vec::<Value>::new());
+    let (l, ch) = at(&text, "soit hold", 0, 5);
+    let h = c.hover(&p2p, l, ch)["contents"]["value"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    assert!(h.contains("Hold state once bound: `Reserved`"), "{h}");
+    c.open(&toml, french);
+    assert_eq!(c.diagnostics(&uri(&toml)), Vec::<Value>::new());
+    c.change(&toml, 2, "[package]\n");
+    let ds = c.diagnostics(&uri(&p2p));
+    assert!(!ds.is_empty(), "English keywords only: `flux` is a name");
+    c.shutdown();
+}
+
 #[test]
 fn hover_shows_types_and_hold_states() {
     let dir = temp_package("hover");

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use nolos_currency::CurrencyTable;
 use nolos_span::SourceMap;
+use nolos_syntax::Keywords;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -31,10 +32,10 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The syntax tree of program `text`, spans left out, if it lexes and parses with no error.
-fn tree(text: &str) -> Option<String> {
+fn tree(text: &str, keywords: Keywords) -> Option<String> {
     let mut sources = SourceMap::new();
     let file = sources.add("x.nolos", text.to_owned()).unwrap();
-    let lexed = nolos_lexer::lex(file, text, &CurrencyTable::iso());
+    let lexed = nolos_lexer::lex_with(file, text, &CurrencyTable::iso(), keywords);
     let parsed = nolos_parser::parse(file, text, &lexed.tokens);
     let broken = lexed
         .diagnostics
@@ -74,9 +75,10 @@ fn comments(text: &str) -> Vec<String> {
     out
 }
 
-/// Checks one source; `None` if it is not formattable (it does not parse or load).
-fn check(name: &str, text: &str, is_adapter: bool) -> Option<()> {
-    let formatted = nolos_fmt::format(text, is_adapter).ok()?;
+/// Checks one source, of a package with keyword tables `keywords`; `None` if it is not
+/// formattable (it does not parse or load).
+fn check(name: &str, text: &str, is_adapter: bool, keywords: Keywords) -> Option<()> {
+    let formatted = nolos_fmt::format_with(text, is_adapter, keywords).ok()?;
     if is_adapter {
         assert_eq!(
             adapter(&formatted),
@@ -85,8 +87,8 @@ fn check(name: &str, text: &str, is_adapter: bool) -> Option<()> {
         );
     } else {
         assert_eq!(
-            tree(&formatted),
-            tree(text),
+            tree(&formatted, keywords),
+            tree(text, keywords),
             "{name}: the syntax tree changed"
         );
     }
@@ -95,7 +97,7 @@ fn check(name: &str, text: &str, is_adapter: bool) -> Option<()> {
         comments(text),
         "{name}: a comment changed"
     );
-    let again = nolos_fmt::format(&formatted, is_adapter).unwrap();
+    let again = nolos_fmt::format_with(&formatted, is_adapter, keywords).unwrap();
     assert_eq!(again, formatted, "{name}: formatting is not idempotent");
     Some(())
 }
@@ -111,7 +113,13 @@ fn every_program_and_adapter_keeps_its_tree_and_comments() {
         let name = f.strip_prefix(root()).unwrap_or(f).display().to_string();
         let text = fs::read_to_string(f).unwrap();
         let is_adapter = name.ends_with(".rail.nolos");
-        match check(&name, &text, is_adapter) {
+        // `examples/nolos.toml` allows French keywords (ADR-0056).
+        let keywords = if name.starts_with("examples") {
+            Keywords::EnglishAndFrench
+        } else {
+            Keywords::English
+        };
+        match check(&name, &text, is_adapter, keywords) {
             Some(()) => formatted += 1,
             None => skipped.push(name),
         }
@@ -131,11 +139,35 @@ fn every_docs_snippet_keeps_its_tree_and_comments() {
     for (i, block) in doc.split("```nolos\n").skip(1).enumerate() {
         let code = block.split("\n```").next().unwrap_or_default();
         let text = format!("{code}\n");
-        if check(&format!("docs/12 snippet {i}"), &text, false).is_some() {
+        // The snippets are the examples package's, which allows French keywords.
+        let fr = Keywords::EnglishAndFrench;
+        if check(&format!("docs/12 snippet {i}"), &text, false, fr).is_some() {
             n += 1;
         }
     }
     assert!(n >= 6, "only {n} snippets formatted");
+}
+
+/// A module keeps its keyword language (ADR-0056): French stays French, English stays English,
+/// in a package that allows both; and the two print the same tree.
+#[test]
+fn a_module_keeps_its_keyword_language() {
+    let fr = Keywords::EnglishAndFrench;
+    let french = "flux f(x: Bool) -> Bool {\n  si x { renvoie vrai } sinon { faux }\n}\n";
+    let english = "flow f(x: Bool) -> Bool {\n  if x { return true } else { false }\n}\n";
+    let f = nolos_fmt::format_with(french, false, fr).unwrap();
+    let e = nolos_fmt::format_with(english, false, fr).unwrap();
+    assert!(
+        f.starts_with("flux f(") && f.contains("si x") && f.contains("sinon"),
+        "{f}"
+    );
+    assert!(
+        e.starts_with("flow f(") && e.contains("if x") && e.contains("else"),
+        "{e}"
+    );
+    assert_eq!(tree(&f, fr), tree(&e, fr));
+    // Without `keywords = "fr"`, French is not a language: the module does not parse.
+    assert!(nolos_fmt::format(french, false).is_err());
 }
 
 #[test]

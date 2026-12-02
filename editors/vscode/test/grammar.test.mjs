@@ -62,7 +62,7 @@ const examples = readdirSync(join(repo, "examples")).filter((f) => f.endsWith(".
 const rails = readdirSync(join(repo, "rails")).filter((f) => f.endsWith(".rail.nolos"));
 
 test("every example and adapter ends at the top level", async () => {
-  assert.ok(examples.length >= 7 && rails.length >= 3);
+  assert.ok(examples.length >= 8 && rails.length >= 3);
   for (const f of examples) {
     const { depth } = await tokenize("source.nolos", readFileSync(join(repo, "examples", f), "utf8"));
     assert.equal(depth, 1, f);
@@ -94,6 +94,24 @@ test("programs: keywords, names, literals, strings and comments", async () => {
   assert.equal(depth, 1);
   has(block, " still ", "comment.block.nolos");
   has(block, "flow", "keyword.declaration.nolos");
+});
+
+test("French keywords (ADR-0056) get the scopes of their English twins", async () => {
+  const { tokens } = await tokenize("source.nolos", readFileSync(join(repo, "examples/p2p_fr.nolos"), "utf8"));
+  has(tokens, "flux", "keyword.declaration.nolos");
+  has(tokens, "p2p", "entity.name.function.nolos");
+  has(tokens, "importe", "keyword.declaration.nolos");
+  has(tokens, "soit", "keyword.declaration.nolos");
+  for (const w of ["selon", "differe", "rapproche", "escalade"]) has(tokens, w, "keyword.control.nolos");
+  const { tokens: more } = await tokenize(
+    "source.nolos",
+    "fonction f() { si vrai { renvoie } sinon { pour x dans xs { } } }\ncompte c: Account<XAF>\ntarif T",
+  );
+  has(more, "f", "entity.name.function.nolos");
+  for (const w of ["si", "sinon", "renvoie", "pour", "dans"]) has(more, w, "keyword.control.nolos");
+  has(more, "vrai", "constant.language.boolean.nolos");
+  has(more, "compte", "keyword.declaration.nolos");
+  has(more, "T", "entity.name.type.nolos");
 });
 
 test("adapters: declarations, clauses, methods and paths", async () => {

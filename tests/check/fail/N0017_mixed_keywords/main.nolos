@@ -1,0 +1,4 @@
+fonction plafond(a: Int, b: Int) -> Int {
+  // N0017: the module is French from `fonction`; `if` and `else` are English.
+  if a > b { b } else { a }
+}

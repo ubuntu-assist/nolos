@@ -3,7 +3,7 @@ source: crates/nolos-driver/tests/ir.rs
 ---
 module remittance
 rail remittance::MTN_MoMo : rails::gsma::GsmaMM_v1_2
-defer #4 (Hold<XAF, ι7>) committed=@remittance::remit$d0$committed, aborted=@remittance::remit$d0$aborted, timeout=@remittance::remit$d0$timeout
+defer #5 (Hold<XAF, ι8>) committed=@remittance::remit$d0$committed, aborted=@remittance::remit$d0$aborted, timeout=@remittance::remit$d0$timeout
 
 flow @remittance::remit(%s: Sender, %r: Msisdn, %usd: Amount<USD, 2>, %key: IdemKey) -> Result<(), Reason> effects{journal,ledger,rail(remittance::MTN_MoMo),reconcile} durable audit {
 bb0:
@@ -12,13 +12,13 @@ bb0:
   switch.result %t6, ok: bb1, err: bb2
 bb1(%quote: Quote<USD, XAF>):
   %wallet: Wallet = read %s, field=wallet
-  %t8: Result<Hold<USD, ι6>, Insufficient> = ledger.reserve %wallet, %usd, expires=5m
+  %t8: Result<Hold<USD, ι7>, Insufficient> = ledger.reserve %wallet, %usd, expires=5m
   journal.emit reserve, [%wallet, %usd, %t8]
   switch.result %t8, ok: bb3, err: bb4
 bb2(%payload: Reason):
   %t0: Result<(), Reason> = enum.make Err, %payload
   return %t0
-bb3(%src: Hold<USD, ι6>):
+bb3(%src: Hold<USD, ι7>):
   journal.emit capture, [%src]
   %funds: Money<USD, 2> = ledger.capture %src
   %t11: Result<(Money<XAF, 0>, Money<USD, 2>), (Insufficient, Money<USD, 2>)> = ledger.convert %funds, %quote, round=down
@@ -33,10 +33,10 @@ bb5(%converted: (Money<XAF, 0>, Money<USD, 2>)):
   journal.emit credit, [%part.4, remittance::fx_dust]
   ledger.credit remittance::fx_dust, %part.4
   journal.emit hold_funds, [%part.3, remittance::payout_pool]
-  %out: Hold<XAF, ι7> = ledger.hold_funds remittance::payout_pool, %part.3, expires=10m
+  %out: Hold<XAF, ι8> = ledger.hold_funds remittance::payout_pool, %part.3, expires=10m
   journal.emit rail_call, [%out, %r, %key]
   checkpoint #seg_2, live=[%out], key=%key, hold=%out, request=[%out, %r]
-  %t21: Outcome<ι7> = rail.call remittance::MTN_MoMo::credit(%out, %r), key=%key
+  %t21: Outcome<ι8> = rail.call remittance::MTN_MoMo::credit(%out, %r), key=%key
   switch.outcome %t21, committed: bb7, aborted: bb8, unknown: bb9
 bb6(%payload.2: (Insufficient, Money<USD, 2>)):
   %part: Insufficient = read %payload.2, field=0
@@ -47,38 +47,38 @@ bb6(%payload.2: (Insufficient, Money<USD, 2>)):
   %reason.1: Reason = read %part, field=reason
   %t0.2: Result<(), Reason> = enum.make Err, %reason.1
   return %t0.2
-bb7(%rc: Receipt<ι7>):
+bb7(%rc: Receipt<ι8>):
   journal.emit post, [%out, %rc]
   ledger.post %out, %rc
   jump bb10
-bb8(%why: Abort<ι7>):
+bb8(%why: Abort<ι8>):
   journal.emit void, [%out, %why]
   ledger.void %out, %why
   jump bb10
-bb9(%p: Probe<ι7>):
+bb9(%p: Probe<ι8>):
   %expiry: Instant = read %out, field=expiry
-  defer.schedule #4, probe=%p, every=30s, until=%expiry, captured=[%out]
+  defer.schedule #5, probe=%p, every=30s, until=%expiry, captured=[%out]
   jump bb10
 bb10:
   %t0.3: Result<(), Reason> = enum.make Ok, ()
   return %t0.3
 }
 
-arm @remittance::remit$d0$committed(%out: Hold<XAF, ι7>, %payload: Receipt<ι7>) -> () effects{journal,ledger} durable audit {
+arm @remittance::remit$d0$committed(%out: Hold<XAF, ι8>, %payload: Receipt<ι8>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit post, [%out, %payload]
   ledger.post %out, %payload
   return ()
 }
 
-arm @remittance::remit$d0$aborted(%out: Hold<XAF, ι7>, %payload: Abort<ι7>) -> () effects{journal,ledger} durable audit {
+arm @remittance::remit$d0$aborted(%out: Hold<XAF, ι8>, %payload: Abort<ι8>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit void, [%out, %payload]
   ledger.void %out, %payload
   return ()
 }
 
-arm @remittance::remit$d0$timeout(%out: Hold<XAF, ι7>) -> () effects{journal,ledger} durable audit {
+arm @remittance::remit$d0$timeout(%out: Hold<XAF, ι8>) -> () effects{journal,ledger} durable audit {
 bb0:
   journal.emit escalate, [%out]
   escalate %out

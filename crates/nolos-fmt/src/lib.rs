@@ -20,7 +20,7 @@ mod comments;
 mod program;
 
 pub use adapter::format_adapter;
-pub use program::format_program;
+pub use program::{format_program, format_program_with};
 
 /// Why a file cannot be formatted: it does not lex or parse. The formatter never guesses at the
 /// layout of broken code.
@@ -38,9 +38,19 @@ impl std::fmt::Display for FormatError {
 
 /// Formats `text`, a program or, when `adapter` is true, an adapter file.
 pub fn format(text: &str, adapter: bool) -> Result<String, FormatError> {
+    format_with(text, adapter, nolos_syntax::Keywords::English)
+}
+
+/// [`format`] for a program of a package whose `nolos.toml` allows `keywords` (ADR-0056). A
+/// module keeps its keyword language; adapters have only English keywords.
+pub fn format_with(
+    text: &str,
+    adapter: bool,
+    keywords: nolos_syntax::Keywords,
+) -> Result<String, FormatError> {
     if adapter {
         format_adapter(text)
     } else {
-        format_program(text)
+        format_program_with(text, keywords)
     }
 }

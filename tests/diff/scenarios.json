@@ -3,7 +3,7 @@
   "programs": [
     {
       "name": "examples",
-      "files": ["examples/cash_out.nolos", "examples/merchant_pay.nolos", "examples/p2p.nolos", "examples/payroll.nolos", "examples/remittance.nolos"],
+      "files": ["examples/cash_out.nolos", "examples/merchant_pay.nolos", "examples/p2p.nolos", "examples/p2p_fr.nolos", "examples/payroll.nolos", "examples/remittance.nolos"],
       "out": "tests/codegen/ts/out/examples"
     },
     { "name": "durable", "files": ["tests/codegen/ts/durable.nolos"], "out": "tests/codegen/ts/out/durable" },

@@ -1,0 +1,24 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module english
+  (import plafonne francais::plafonne)
+  (flow run (params) (block (tail (call francais::plafonne int:1 int:2)))))
+(module francais
+  (fn plafond
+    (params (param a#0 prelude:Int) (param b#1 prelude:Int))
+    (ret prelude:Int)
+    (block (tail (if (> a#0 b#1) (block (tail b#1)) (block (tail a#0))))))
+  (fn actif
+    (params)
+    (ret prelude:Bool)
+    (block (let oui#0 bool:true) (if oui#0 (block (return bool:false))) (tail oui#0)))
+  (flow plafonne
+    (params (param a#0 prelude:Int) (param b#1 prelude:Int))
+    (block (let x#2 (call francais::plafond a#0 b#1)))))
+
+(module english (flow run (fn() -> ())))
+(module francais
+  (fn plafond (fn(Int, Int) -> Int) (a#0 Int) (b#1 Int))
+  (fn actif (fn() -> Bool) (oui#0 Bool))
+  (flow plafonne (fn(Int, Int) -> ()) (a#0 Int) (b#1 Int) (x#2 Int)))

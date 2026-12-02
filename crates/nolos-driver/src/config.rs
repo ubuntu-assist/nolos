@@ -21,6 +21,9 @@ pub struct Config {
     /// `[currencies] C = { max = "…" }`: each currency's largest amount in minor units, which
     /// only N0602 reads (ADR-0052 S6).
     pub amount_max: std::collections::BTreeMap<String, u128>,
+    /// `[package] keywords`: `"en"` (the default) or `"fr"`, the keyword tables its modules may
+    /// use (`01` §15, ADR-0056).
+    pub keywords: nolos_syntax::Keywords,
 }
 
 /// The locales the runtime renders amounts in (ADR-0034 decision 4).
@@ -112,13 +115,46 @@ impl Config {
                 .unwrap_or(defaults.fx_quote_ms),
         };
         let amount_max = amount_max(file, &table)?;
+        let keywords = keywords(file, &table)?;
         Ok(Config {
             file,
             accounts,
             locales,
             latencies,
             amount_max,
+            keywords,
         })
+    }
+}
+
+/// `[package] keywords = "en" | "fr"` (ADR-0056); any other value is N0909.
+fn keywords(
+    file: FileId,
+    table: &toml::Spanned<DeTable<'_>>,
+) -> Result<nolos_syntax::Keywords, Box<Diagnostic>> {
+    let value = table
+        .get_ref()
+        .iter()
+        .find(|(k, _)| k.get_ref().as_ref() == "package")
+        .and_then(|(_, sec)| match sec.get_ref() {
+            DeValue::Table(sec) => sec
+                .iter()
+                .find(|(k, _)| k.get_ref().as_ref() == "keywords")
+                .map(|(_, v)| v),
+            _ => None,
+        });
+    let Some(value) = value else {
+        return Ok(nolos_syntax::Keywords::English);
+    };
+    match value.get_ref() {
+        DeValue::String(s) if s.as_ref() == "en" => Ok(nolos_syntax::Keywords::English),
+        DeValue::String(s) if s.as_ref() == "fr" => Ok(nolos_syntax::Keywords::EnglishAndFrench),
+        _ => Err(malformed(
+            file,
+            Some(value.span()),
+            "`package.keywords` in nolos.toml must be \"en\" or \"fr\"".to_owned(),
+            "write `keywords = \"fr\"` to allow French keywords (`01` §15), or leave it out for English",
+        )),
     }
 }
 

@@ -1,0 +1,21 @@
+/// The smaller of two amounts, in French keywords.
+fonction plafond(a: Int, b: Int) -> Int {
+  si a > b {
+    b
+  } sinon {
+    a
+  }
+}
+
+fonction actif() -> Bool {
+  soit oui = vrai
+  si oui {
+    renvoie faux
+  }
+  oui
+}
+
+/// A flow other modules may call (a `fn` is private to its module).
+flux plafonne(a: Int, b: Int) {
+  soit x = plafond(a, b)
+}

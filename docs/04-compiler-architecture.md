@@ -20,6 +20,9 @@
 Rule: each stage depends only on earlier stages' crates. Backends depend only on `nolos-ir`.
 Shared leaf crates (`nolos-span`, `nolos-diagnostics`, `nolos-currency`) may be used by any
 stage. The lexer takes a `&CurrencyTable` from the driver (ADR-0012).
+It also takes the package's keyword tables (`lex_with(.., Keywords)`): the driver reads
+`nolos.toml` before lexing, and `Lexed::language` says whether a module is English or French
+(ADR-0056). The prelude and adapters are always lexed as English.
 
 ## 2. Cargo workspace
 

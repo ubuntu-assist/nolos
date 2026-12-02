@@ -254,7 +254,12 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Kw::True | Kw::False) => LitKind::Bool,
             _ => LitKind::Int,
         };
-        let text = self.m.symbols.intern(self.text(token));
+        // `true`/`false` keep their canonical spelling whatever the module's language: the
+        // tree holds canonical tokens only (`01` §15, ADR-0056).
+        let text = match token.kind {
+            TokenKind::Keyword(kw) => self.m.symbols.intern(kw.as_str()),
+            _ => self.m.symbols.intern(self.text(token)),
+        };
         ScalarLit {
             kind,
             text,

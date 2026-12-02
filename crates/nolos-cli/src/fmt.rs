@@ -1,6 +1,7 @@
 //! `nolos fmt [--check] <paths>` (ADR-0054): formats `.nolos` programs and `.rail.nolos`
 //! adapters, given as files or found in directories. With `--check`, lists the files that are
 //! not formatted and changes nothing. A file that does not parse is reported and left alone.
+//! A program is read with its package's keyword tables, and keeps its language (ADR-0056).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -42,7 +43,15 @@ pub fn fmt(paths: &[PathBuf], check: bool) -> u8 {
             }
         };
         let adapter = file.to_string_lossy().ends_with(".rail.nolos");
-        let formatted = match nolos_fmt::format(&text, adapter) {
+        let keywords = match nolos_driver::package_keywords(&file) {
+            Ok(k) => k,
+            Err(e) => {
+                eprintln!("error: `{}` is not formatted:\n{e}", file.display());
+                failed = true;
+                continue;
+            }
+        };
+        let formatted = match nolos_fmt::format_with(&text, adapter, keywords) {
             Ok(f) => f,
             Err(e) => {
                 eprintln!(

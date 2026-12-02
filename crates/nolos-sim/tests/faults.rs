@@ -309,6 +309,7 @@ fn every_example_flow_passes_every_fault() {
     let flows = nolos_sim::diff::rail_flows(&module);
     for want in [
         "p2p::p2p",
+        "p2p_fr::p2p",
         "cash_out::cash_out",
         "merchant_pay::pay",
         "remittance::remit",
@@ -350,7 +351,12 @@ fn every_example_flow_passes_every_fault() {
     }
     // A fault a flow cannot meet fails loudly (no silent pass): a deposit fault on a payout (no
     // collection).
-    let payouts = ["p2p::p2p", "payroll::payroll", "remittance::remit"];
+    let payouts = [
+        "p2p::p2p",
+        "p2p_fr::p2p",
+        "payroll::payroll",
+        "remittance::remit",
+    ];
     let deposit = ["excess_deposit", "deposit_mismatch", "duplicate_callback"];
     let mut failed = Vec::new();
     for flow in &flows {

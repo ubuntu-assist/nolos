@@ -52,6 +52,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0014 | unterminated block comment | lexer |
 | N0015 | unknown or invalid escape sequence `{seq}` | lexer |
 | N0016 | unescaped `}` in string | lexer |
+| N0017 | a module mixes English and French keywords (`01` §15, ADR-0056) | lexer |
 | N0020 | expected {expected}, found {found} | parser |
 | N0021 | comparison operators cannot be chained | parser |
 | N0022 | {construct} arm has no body | parser |
@@ -63,7 +64,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0106 | linear value moved inside loop | linearity |
 | N0107 | `{op}` needs evidence for hold `{x}`, found evidence for hold `{y}` | typestate |
 | N0108 | probe for hold `{x}` must be escalated with its hold: `escalate({x}, {p})` | typestate |
-| N0109 | cannot access an element of a list of holds; iterate with `for` | linearity |
+| N0109 | cannot access an element of a list of holds; iterate with `for` (any member of a list of holds, reported by the type checker; it stops linearity, N0916) | typeck |
 | N0110 | split sum could not be proven equal (runtime assertion inserted; on failure the flow stops and everything it owns is escalated) | linearity (warning) |
 | N0111 | `Pending` hold or its evidence `{x}` cannot be {moved/passed/stored/returned}; settle it here with `post`, `void`, `escalate` or `defer reconcile` (ADR-0023) | linearity |
 | N0112 | list `{x}` may only pair holds with Copy values, and lists of linear values cannot nest | linearity |
@@ -118,7 +119,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0906 | adapter `{a}` must declare `{field}` (`not_found_final_after` and `idempotency_retention`) | rails loader |
 | N0907 | house account `{a}` is not mapped in nolos.toml (ADR-0026) | driver (config) |
 | N0908 | nolos.toml maps account `{a}`, which no module declares (ADR-0026) | driver (config) |
-| N0909 | nolos.toml is not valid TOML, `[accounts]` has the wrong shape (ADR-0026), `[build] locale` names an unknown locale (ADR-0034), or `[ledger] latency` or `[fx] quote_latency` is not a duration in `ms`, `s` or `m` (ADR-0051) | driver (config) |
+| N0909 | nolos.toml is not valid TOML, `[accounts]` has the wrong shape (ADR-0026), `[build] locale` names an unknown locale (ADR-0034), `[package] keywords` is not `"en"` or `"fr"` (ADR-0056), or `[ledger] latency` or `[fx] quote_latency` is not a duration in `ms`, `s` or `m` (ADR-0051) | driver (config) |
 | N0910 | signature files are reserved for the compiler's prelude (ADR-0028) | driver |
 | N0911 | the wildcard `_` maps to `{v}`; it may only map to `Unknown` (ADR-0037) | rails loader |
 | N0912 | the response of adapter operation `{op}` does not map `{field}` (`status` and `reference` are required, ADR-0037) | rails loader |

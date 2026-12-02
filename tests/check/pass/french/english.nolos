@@ -1,0 +1,6 @@
+// An English module of the same package calls the French one.
+import francais::plafonne
+
+flow run() {
+  plafonne(1, 2)
+}

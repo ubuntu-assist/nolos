@@ -29,7 +29,14 @@ fn compile(modules: &[(String, PathBuf)]) -> Option<Checked> {
             file: id,
         });
     }
-    let checked = nolos_driver::check(&sources, &inputs, None, &CurrencyTable::iso()).unwrap();
+    // The package's keyword tables (ADR-0056): `examples/` allows French.
+    let keywords = modules
+        .first()
+        .map(|(_, f)| nolos_driver::package_keywords(f).unwrap())
+        .unwrap_or_default();
+    let checked =
+        nolos_driver::check_with_keywords(&sources, &inputs, keywords, &CurrencyTable::iso())
+            .unwrap();
     (!checked.diagnostics.iter().any(|d| d.is_error())).then_some(checked)
 }
 
@@ -86,7 +93,8 @@ fn every_example_has_an_ir_snapshot() {
         .into_iter()
         .filter(|(path, _)| path != "offline")
         .collect();
-    assert_eq!(modules.len(), 6);
+    // Six examples, and `p2p_fr` (`p2p` in French keywords, ADR-0056).
+    assert_eq!(modules.len(), 7);
     let checked = compile(&modules).unwrap();
     let module = lowered(&checked);
     round_trip(&module, "the examples");

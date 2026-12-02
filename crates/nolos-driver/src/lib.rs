@@ -24,7 +24,7 @@ use nolos_types::TyCtxt;
 
 pub use config::{check_accounts, AccountEntry, Config, LOCALES};
 pub use package::{discover, module_path, PackageFiles, CONFIG_FILE, SIGNATURE_EXTENSION};
-pub use package_check::{check_package, is_config, PackageCheck, PackageError};
+pub use package_check::{check_package, is_config, package_keywords, PackageCheck, PackageError};
 pub use prelude::{load_prelude, signature_file_error, Ice, PRELUDE_FILE, PRELUDE_TEXT};
 
 /// One module of a package, already in the [`SourceMap`].
@@ -107,6 +107,37 @@ pub fn check_modules(
     whole_package: bool,
     currencies: &CurrencyTable,
 ) -> Result<Checked, Ice> {
+    let keywords = config.map_or(nolos_syntax::Keywords::English, |c| c.keywords);
+    run(
+        sources,
+        modules,
+        config,
+        keywords,
+        whole_package,
+        currencies,
+    )
+}
+
+/// [`check`] with no `nolos.toml` (so no account check) but with `keywords`, the keyword
+/// tables of the package the modules come from (ADR-0056): for tools and tests that check a
+/// package's modules without its configuration.
+pub fn check_with_keywords(
+    sources: &SourceMap,
+    modules: &[SourceModule],
+    keywords: nolos_syntax::Keywords,
+    currencies: &CurrencyTable,
+) -> Result<Checked, Ice> {
+    run(sources, modules, None, keywords, true, currencies)
+}
+
+fn run(
+    sources: &SourceMap,
+    modules: &[SourceModule],
+    config: Option<&Config>,
+    keywords: nolos_syntax::Keywords,
+    whole_package: bool,
+    currencies: &CurrencyTable,
+) -> Result<Checked, Ice> {
     let prelude = load_prelude(currencies)?;
     // The built-in adapters type rail calls (ADR-0037); a broken one is an internal error.
     nolos_rails::builtins().map_err(Ice)?;
@@ -114,7 +145,7 @@ pub fn check_modules(
     let mut asts = Vec::new();
     for m in modules {
         let text = sources.get(m.file).map_or("", |f| f.text());
-        let lexed = nolos_lexer::lex(m.file, text, currencies);
+        let lexed = nolos_lexer::lex_with(m.file, text, currencies, keywords);
         let parsed = nolos_parser::parse(m.file, text, &lexed.tokens);
         diagnostics.extend(lexed.diagnostics);
         diagnostics.extend(parsed.diagnostics);

@@ -6,9 +6,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use nolos_currency::CurrencyTable;
-use nolos_lexer::lex;
+use nolos_lexer::lex_with;
 use nolos_span::SourceMap;
-use nolos_syntax::TokenKind;
+use nolos_syntax::{Keywords, TokenKind};
 
 #[test]
 fn every_example_lexes_without_errors() {
@@ -31,7 +31,13 @@ fn every_example_lexes_without_errors() {
         let src = fs::read_to_string(path).unwrap();
         let name = format!("examples/{}", path.file_name().unwrap().to_string_lossy());
         let file = map.add(name.as_str(), src.as_str()).unwrap();
-        let lexed = lex(file, &src, &CurrencyTable::iso());
+        // `examples/nolos.toml` allows French keywords (ADR-0056).
+        let lexed = lex_with(
+            file,
+            &src,
+            &CurrencyTable::iso(),
+            Keywords::EnglishAndFrench,
+        );
 
         for diagnostic in lexed.diagnostics.iter().filter(|d| d.is_error()) {
             failures.push(diagnostic.render(&map).unwrap());

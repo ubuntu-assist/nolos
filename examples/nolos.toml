@@ -3,6 +3,8 @@
 [package]
 name = "nolos-examples"
 version = "0.1.0"
+# French keywords are allowed (`01` §15, ADR-0056): `p2p_fr.nolos` is `p2p.nolos` in French.
+keywords = "fr"
 
 [accounts]
 revenue = "acct:revenue"

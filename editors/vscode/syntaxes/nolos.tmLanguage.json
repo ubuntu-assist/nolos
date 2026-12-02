@@ -98,7 +98,7 @@
     "declarations": {
       "patterns": [
         {
-          "match": "\\b(flow|fn|step)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b(flow|fn|step|flux|fonction|etape)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "keyword.declaration.nolos"
@@ -123,7 +123,7 @@
           }
         },
         {
-          "match": "\\b(rail|type|tariff|account)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b(rail|type|tariff|account|tarif|compte)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "keyword.declaration.nolos"
@@ -139,15 +139,15 @@
       "patterns": [
         {
           "name": "keyword.control.nolos",
-          "match": "\\b(match|if|else|return|for|in|defer|reconcile|escalate|within)\\b"
+          "match": "\\b(match|if|else|return|for|in|defer|reconcile|escalate|within|selon|si|sinon|renvoie|pour|dans|differe|rapproche|escalade|sous)\\b"
         },
         {
           "name": "keyword.declaration.nolos",
-          "match": "\\b(flow|rail|session|step|screen|let|type|fn|import|tariff|account)\\b"
+          "match": "\\b(flow|rail|session|step|screen|let|type|fn|import|tariff|account|flux|etape|ecran|soit|fonction|importe|tarif|compte)\\b"
         },
         {
           "name": "constant.language.boolean.nolos",
-          "match": "\\b(true|false)\\b"
+          "match": "\\b(true|false|vrai|faux)\\b"
         }
       ]
     },

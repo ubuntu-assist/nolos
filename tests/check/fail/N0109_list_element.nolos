@@ -1,0 +1,30 @@
+// N0109 (`01` §2, `03` §3, ADR-0022): `for` is the only way into a list of holds. Taking one
+// part out would leave the others with nobody responsible for them. Until R4 of the M5 review
+// this was N0313 (no such method), the drift recorded by R4 of the M4 review.
+type Employee = { id: String, salary: Amount<XAF, 0> }
+
+flow first_part(company: Wallet, staff: [Employee]) -> Result<(), Insufficient> {
+  let pool = company.reserve(1000 XAF, expires = 2h)?
+  let parts = pool.split_by(staff, e -> e.salary)
+  let one = parts.first()
+  Ok(())
+}
+
+flow get_part(company: Wallet, staff: [Employee]) -> Result<(), Insufficient> {
+  let pool = company.reserve(1000 XAF, expires = 2h)?
+  let parts = pool.split_by(staff, e -> e.salary)
+  let one = parts.get(0)
+  Ok(())
+}
+
+flow field_of_parts(company: Wallet, staff: [Employee]) -> Result<(), Insufficient> {
+  let pool = company.reserve(1000 XAF, expires = 2h)?
+  let parts = pool.split_by(staff, e -> e.salary)
+  let n = parts.len
+  Ok(())
+}
+
+fn plain(staff: [Employee]) {
+  // A list of Copy values has no `first` either, but nothing linear is at stake: N0313.
+  let e = staff.first()
+}

@@ -377,3 +377,28 @@ fn pending_cases_fail_once_their_phase_exists() {
         }
     }
 }
+
+/// The lexer, parser and formatter tests read `examples/` with both keyword tables, since they
+/// cannot depend on the driver; this pins what they assume: `examples/nolos.toml` allows French
+/// keywords (ADR-0056), and a file outside any package is English.
+#[test]
+fn the_examples_package_allows_french_keywords() {
+    use nolos_syntax::Keywords;
+    let keywords = |p: &str| nolos_driver::package_keywords(&root().join(p)).unwrap();
+    assert_eq!(
+        keywords("examples/p2p_fr.nolos"),
+        Keywords::EnglishAndFrench
+    );
+    assert_eq!(
+        keywords("tests/check/pass/french/francais.nolos"),
+        Keywords::EnglishAndFrench
+    );
+    assert_eq!(
+        keywords("tests/check/pass/package/billing.nolos"),
+        Keywords::English
+    );
+    let bad = nolos_driver::package_keywords(
+        &root().join("tests/check/fail/N0909_bad_keywords/main.nolos"),
+    );
+    assert!(bad.is_err_and(|e| e.contains("N0909")));
+}

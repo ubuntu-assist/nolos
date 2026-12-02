@@ -36,7 +36,13 @@ pub fn compile(modules: &[(String, PathBuf)]) -> Module {
         });
     }
     let currencies = CurrencyTable::iso();
-    let checked = nolos_driver::check(&sources, &inputs, None, &currencies).unwrap();
+    // The package's keyword tables (ADR-0056): `examples/` allows French.
+    let keywords = modules
+        .first()
+        .map(|(_, f)| nolos_driver::package_keywords(f).unwrap())
+        .unwrap_or_default();
+    let checked =
+        nolos_driver::check_with_keywords(&sources, &inputs, keywords, &currencies).unwrap();
     let errors: Vec<_> = checked
         .diagnostics
         .iter()

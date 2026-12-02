@@ -45,7 +45,14 @@ fn check(modules: &[(String, PathBuf)]) -> Checked {
             file: id,
         });
     }
-    let checked = nolos_driver::check(&sources, &inputs, None, &CurrencyTable::iso()).unwrap();
+    // The package's keyword tables (ADR-0056): `examples/` allows French.
+    let keywords = modules
+        .first()
+        .map(|(_, f)| nolos_driver::package_keywords(f).unwrap())
+        .unwrap_or_default();
+    let checked =
+        nolos_driver::check_with_keywords(&sources, &inputs, keywords, &CurrencyTable::iso())
+            .unwrap();
     let mut want = Vec::new();
     for (_, file) in modules {
         want.extend(expected(&fs::read_to_string(file).unwrap()));
@@ -115,7 +122,8 @@ fn every_example_has_a_mir_snapshot() {
         .into_iter()
         .filter(|(path, _)| path != "offline")
         .collect();
-    assert_eq!(modules.len(), 6);
+    // Six examples, and `p2p_fr` (`p2p` in French keywords, ADR-0056).
+    assert_eq!(modules.len(), 7);
     let checked = check(&modules);
     for (path, _) in &modules {
         snapshot(&format!("example@{path}"), &module_text(&checked, path));

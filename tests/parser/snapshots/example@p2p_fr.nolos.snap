@@ -1,0 +1,31 @@
+---
+source: crates/nolos-parser/tests/golden.rs
+input_file: examples/p2p_fr.nolos
+---
+(module
+  (import rails::mojaloop)
+  (rail Switch Mojaloop_FSPIOP_v1_1 (opt idempotency replay))
+  (flow p2p
+    (doc)
+    (params
+      (param from Wallet)
+      (param to Msisdn)
+      (param amt (Amount XAF int:0))
+      (param key IdemKey))
+    (-> (Result (tuple) Insufficient))
+    (block
+      (let hold (? (method from reserve amt (= expires duration:120s))))
+      (expr
+        (match
+          (call Switch::transfer hold to key)
+          (arm (variant Committed r) (method hold post r))
+          (arm (variant Aborted why) (method hold void why))
+          (arm
+            (variant Unknown p)
+            (defer p
+              (= every duration:30s)
+              (= until (field hold expiry))
+              (arm (variant Committed r) (method hold post r))
+              (arm (variant Aborted r) (method hold void r))
+              (arm (variant Timeout) (escalate hold))))))
+      (tail (call Ok (tuple))))))

@@ -20,6 +20,7 @@ that made the call, and flow signatures are Copy: flows that can fail return
 | File | Milestone | Shows |
 |---|---|---|
 | `p2p.nolos` | M3 | reserve, outbound rail call, Outcome, defer reconcile |
+| `p2p_fr.nolos` | M5 | `p2p.nolos` in French keywords (`01` §15, ADR-0056); the same tree |
 | `payroll.nolos` | M4 | split_by, derived keys, for-loop over holds |
 | `remittance.nolos` | M4 | capture, FX conversion, dust, `?` from `Outcome` and `Result` into `Result<(), Reason>` |
 | `cash_out.nolos` | M5 | tariff, internal-custody debit (`R::expect`), Money split, Remainder |
@@ -43,6 +44,34 @@ flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<
       Committed(r) => hold.post(r)
       Aborted(r) => hold.void(r)
       Timeout => escalate(hold)
+    }
+  }
+  Ok(())
+}
+```
+
+## p2p_fr.nolos
+
+`p2p.nolos` written with French keywords. `examples/nolos.toml` sets `keywords = "fr"`, so
+each module of the package may be English or French (`01` §15, ADR-0056). Prelude names
+(`Wallet`, `reserve`, `Committed`), named arguments (`expires`, `every`, `until`) and rail
+adapters stay English. CI checks that this file parses to the same tree as `p2p.nolos`
+(`crates/nolos-parser/tests/french.rs`).
+
+```nolos
+importe rails::mojaloop
+rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
+
+/// Wallet-to-wallet transfer through the national switch.
+flux p2p(from: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  soit hold = from.reserve(amt, expires = 120s)?
+  selon Switch::transfer(hold, to, key) {
+    Committed(r) => hold.post(r) // garde sortante : post renvoie ()
+    Aborted(why) => hold.void(why)
+    Unknown(p) => differe rapproche(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => escalade(hold)
     }
   }
   Ok(())

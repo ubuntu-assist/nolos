@@ -7,9 +7,10 @@
 
 use libfuzzer_sys::fuzz_target;
 use nolos_currency::CurrencyTable;
-use nolos_lexer::lex;
+use nolos_lexer::lex_with;
 use nolos_parser::parse;
 use nolos_span::{SourceMap, Span};
+use nolos_syntax::Keywords;
 
 fuzz_target!(|data: &[u8]| {
     let src = String::from_utf8_lossy(data);
@@ -17,7 +18,13 @@ fuzz_target!(|data: &[u8]| {
     let Ok(file) = map.add("fuzz.nolos", src.as_ref()) else {
         return;
     };
-    let lexed = lex(file, &src, &CurrencyTable::iso());
+    // An odd first byte allows French keywords too (ADR-0056).
+    let keywords = if data.first().is_some_and(|b| b & 1 == 1) {
+        Keywords::EnglishAndFrench
+    } else {
+        Keywords::English
+    };
+    let lexed = lex_with(file, &src, &CurrencyTable::iso(), keywords);
     let parsed = parse(file, &src, &lexed.tokens);
     let m = &parsed.module;
 

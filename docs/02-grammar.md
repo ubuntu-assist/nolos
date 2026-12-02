@@ -35,6 +35,23 @@ defer reconcile escalate within true false
 
 `account` became a keyword with ADR-0026, and `screen` with ADR-0052.
 
+**French keywords** (`01` §15, ADR-0056), reserved only in packages with `[package] keywords =
+"fr"`. Each is lexed as the canonical token of its English twin:
+
+| English | French | English | French | English | French |
+|---|---|---|---|---|---|
+| flow | flux | import | importe | for | pour |
+| let | soit | tariff | tarif | in | dans |
+| fn | fonction | account | compte | defer | differe |
+| step | etape | match | selon | reconcile | rapproche |
+| screen | ecran | if | si | escalate | escalade |
+| within | sous | else | sinon | true | vrai |
+| return | renvoie | false | faux | | |
+
+`rail`, `session` and `type` are the same in both languages. Under `"fr"` both tables are
+reserved; a module whose keywords come from both languages is N0017 (shared words do not count).
+The adapter dialect (§7.2) has no French keywords.
+
 These are **not** keywords; they are ordinary names resolved in the prelude (ADR-0015):
 `Committed Aborted Unknown Timeout` (outcome variants and reconcile arms), `Reserved Pending
 Posted Voided Captured Split Expired Escalated` (hold typestates), `assert`. `expires`, `every` and `until` are plain

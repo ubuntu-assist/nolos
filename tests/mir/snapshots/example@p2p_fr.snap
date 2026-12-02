@@ -1,0 +1,79 @@
+---
+source: crates/nolos-driver/tests/mir.rs
+---
+flow p2p(_1: Wallet, _2: Msisdn, _3: Amount<XAF, 0>, _4: IdemKey) -> Result<(), Insufficient> {
+  let _0: Result<(), Insufficient>
+  let _5: Hold<XAF, ι4>  // hold
+  let _6: Result<Hold<XAF, ι4>, Insufficient>
+  let _7: ()
+  let _8: Outcome<ι4>
+  let _9: Receipt<ι4>  // r
+  let _10: Abort<ι4>  // why
+  let _11: Probe<ι4>  // p
+  let _12: Outcome<ι4>
+  let _13: ()
+  let _14: ()
+  let _15: Receipt<ι4>  // r
+  let _16: Abort<ι4>  // r
+  let _17: ()
+  defer#0: probe move _11, header [every = 30s, until = read _5.expiry], captures [move _5], outcome _12, entry bb11
+  bb0:
+    call method reserve(copy _1, copy _3, expires = 120s) -> _6, bb1
+  bb1:
+    switch _6 [Ok: bb2, Err: bb3]
+  bb2:
+    _5 = move _6.Ok.0
+    call rail p2p_fr::Switch::transfer(read _5, copy _2, copy _4) -> _8, bb4
+  bb3:
+    _0 = Err(copy _6.Err.0)
+    return
+  bb4:
+    switch _8 [Committed: bb6, Aborted: bb7, Unknown: bb8]
+  bb5:
+    dead _8
+    _17 = ()
+    _0 = Ok(copy _17)
+    dead _6
+    dead _5
+    return
+  bb6:
+    _9 = move _8.Committed.0
+    call method post(move _5, move _9) -> _7, bb9
+  bb7:
+    _10 = move _8.Aborted.0
+    call method void(move _5, move _10) -> _7, bb10
+  bb8:
+    _11 = move _8.Unknown.0
+    defer#0 -> bb19
+  bb9:
+    dead _9
+    goto bb5
+  bb10:
+    dead _10
+    goto bb5
+  bb11:
+    switch _12 [Committed: bb13, Aborted: bb14, Timeout: bb15]
+  bb12:
+    dead _12
+    defer_end
+  bb13:
+    _15 = move _12.Committed.0
+    call method post(move _5, move _15) -> _14, bb16
+  bb14:
+    _16 = move _12.Aborted.0
+    call method void(move _5, move _16) -> _14, bb17
+  bb15:
+    call escalate(move _5) -> _14, bb18
+  bb16:
+    dead _15
+    goto bb12
+  bb17:
+    dead _16
+    goto bb12
+  bb18:
+    goto bb12
+  bb19:
+    _7 = ()
+    dead _11
+    goto bb5
+}

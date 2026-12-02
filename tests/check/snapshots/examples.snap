@@ -188,6 +188,31 @@ source: crates/nolos-driver/tests/check.rs
             (arm (variant prelude:Aborted r#9) (method hold#4 void r#9))
             (arm (variant prelude:Timeout) (escalate hold#4)))))
       (tail (call prelude:Ok ())))))
+(module p2p_fr
+  (import mojaloop mod:rails::mojaloop)
+  (rail Switch rails::mojaloop::Mojaloop_FSPIOP_v1_1)
+  (flow p2p
+    (params
+      (param from#0 prelude:Wallet)
+      (param to#1 prelude:Msisdn)
+      (param amt#2 (prelude:Amount cur:XAF int:0))
+      (param key#3 prelude:IdemKey))
+    (ret (prelude:Result () prelude:Insufficient))
+    (block
+      (let hold#4 (? (method from#0 reserve amt#2 (= expires duration:120s))))
+      (match
+        (call (path p2p_fr::Switch transfer) hold#4 to#1 key#3)
+        (arm (variant prelude:Committed r#5) (method hold#4 post r#5))
+        (arm (variant prelude:Aborted why#6) (method hold#4 void why#6))
+        (arm
+          (variant prelude:Unknown p#7)
+          (defer p#7
+            (= every duration:30s)
+            (= until (field hold#4 expiry))
+            (arm (variant prelude:Committed r#8) (method hold#4 post r#8))
+            (arm (variant prelude:Aborted r#9) (method hold#4 void r#9))
+            (arm (variant prelude:Timeout) (escalate hold#4)))))
+      (tail (call prelude:Ok ())))))
 (module payroll
   (import gsma mod:rails::gsma)
   (rail MTN_MoMo rails::gsma::GsmaMM_v1_2)
@@ -374,6 +399,19 @@ source: crates/nolos-driver/tests/check.rs
     (p#7 Probe<ι3>)
     (r#8 Receipt<ι3>)
     (r#9 Abort<ι3>)))
+(module p2p_fr
+  (flow p2p
+    (fn(Wallet, Msisdn, Amount<XAF, 0>, IdemKey) -> Result<(), Insufficient>)
+    (from#0 Wallet)
+    (to#1 Msisdn)
+    (amt#2 Amount<XAF, 0>)
+    (key#3 IdemKey)
+    (hold#4 Hold<XAF, ι4>)
+    (r#5 Receipt<ι4>)
+    (why#6 Abort<ι4>)
+    (p#7 Probe<ι4>)
+    (r#8 Receipt<ι4>)
+    (r#9 Abort<ι4>)))
 (module payroll
   (flow payroll
     (fn(Wallet, [Employee], IdemKey) -> Result<(), Insufficient>)
@@ -382,11 +420,11 @@ source: crates/nolos-driver/tests/check.rs
     (batch#2 IdemKey)
     (e#3 Employee)
     (total#4 Amount<XAF, 0>)
-    (pool#5 Hold<XAF, ι4>)
+    (pool#5 Hold<XAF, ι5>)
     (e#6 Employee)
     (parts#7 [∃ι*.(Employee, Hold<XAF, ι*>)])
     (e#8 Employee)
-    (part#9 Hold<XAF, ι5>))
+    (part#9 Hold<XAF, ι6>))
   (fn pay_one
     (fn(Employee, Hold<XAF, ι0>, IdemKey) -> ())
     (e#0 Employee)
@@ -405,18 +443,18 @@ source: crates/nolos-driver/tests/check.rs
     (usd#2 Amount<USD, 2>)
     (key#3 IdemKey)
     (quote#4 Quote<USD, XAF>)
-    (src#5 Hold<USD, ι6>)
+    (src#5 Hold<USD, ι7>)
     (funds#6 Money<USD, 2>)
     (converted#7 (Money<XAF, 0>, Money<USD, 2>))
     (why#8 Insufficient)
     (back#9 Money<USD, 2>)
     (xaf#10 Money<XAF, 0>)
     (dust#11 Money<USD, 2>)
-    (out#12 Hold<XAF, ι7>)
-    (rc#13 Receipt<ι7>)
-    (why#14 Abort<ι7>)
-    (p#15 Probe<ι7>)
-    (rc#16 Receipt<ι7>)
-    (rc#17 Abort<ι7>)))
+    (out#12 Hold<XAF, ι8>)
+    (rc#13 Receipt<ι8>)
+    (why#14 Abort<ι8>)
+    (p#15 Probe<ι8>)
+    (rc#16 Receipt<ι8>)
+    (rc#17 Abort<ι8>)))
 (module tests
   (fn cash_out_survives_late_success (fn() -> ()) (sim#0 Sim) (before#1 Amount<XAF, 0>)))

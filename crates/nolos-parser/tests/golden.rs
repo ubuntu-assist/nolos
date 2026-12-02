@@ -11,16 +11,21 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nolos_currency::CurrencyTable;
 use nolos_diagnostics::Diagnostic;
-use nolos_lexer::lex;
+use nolos_lexer::lex_with;
 use nolos_parser::parse;
 use nolos_span::SourceMap;
-use nolos_syntax::print;
+use nolos_syntax::{print, Keywords};
 
 /// Lexes and parses `src`; returns the snapshot text and the number of diagnostics.
 fn run(name: &str, src: &str) -> (String, usize) {
+    run_with(name, src, Keywords::English)
+}
+
+/// [`run`] with the keyword tables `keywords` (ADR-0056).
+fn run_with(name: &str, src: &str, keywords: Keywords) -> (String, usize) {
     let mut map = SourceMap::new();
     let file = map.add(name, src).unwrap();
-    let lexed = lex(file, src, &CurrencyTable::iso());
+    let lexed = lex_with(file, src, &CurrencyTable::iso(), keywords);
     let parsed = parse(file, src, &lexed.tokens);
     let diagnostics: Vec<&Diagnostic> = lexed
         .diagnostics
@@ -38,7 +43,13 @@ fn run(name: &str, src: &str) -> (String, usize) {
 fn snapshot(prefix: &str, path: &Path) -> usize {
     let src = fs::read_to_string(path).unwrap();
     let name = path.file_name().unwrap().to_string_lossy();
-    let (out, count) = run(&name, &src);
+    // `examples/nolos.toml` allows French keywords (ADR-0056; checked by the driver's tests).
+    let keywords = if prefix == "example" {
+        Keywords::EnglishAndFrench
+    } else {
+        Keywords::English
+    };
+    let (out, count) = run_with(&name, &src, keywords);
     insta::with_settings!({
         snapshot_path => "../../../tests/parser/snapshots",
         prepend_module_to_snapshot => false,

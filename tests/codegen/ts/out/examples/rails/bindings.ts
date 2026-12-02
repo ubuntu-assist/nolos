@@ -5,6 +5,7 @@ export const timeouts: Readonly<Record<string, number>> = {
   "cash_out::Orange_Money": 3000,
   "merchant_pay::MTN_MoMo": 1500,
   "p2p::Switch": 2000,
+  "p2p_fr::Switch": 2000,
   "payroll::MTN_MoMo": 3000,
   "remittance::MTN_MoMo": 3000,
 };

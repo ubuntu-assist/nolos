@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0909]: `package.keywords` in nolos.toml must be "en" or "fr"
+  --> fail/N0909_bad_keywords/nolos.toml:2:12
+  |
+2 | keywords = "de"
+  |            ^^^^ here
+  |
+  = help: write `keywords = "fr"` to allow French keywords (`01` §15), or leave it out for English

@@ -1,0 +1,37 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0109]: cannot access an element of a list of holds: `first` on `[(Employee, Hold<XAF>)]`
+  --> fail/N0109_list_element.nolos:9:19
+  |
+9 |   let one = parts.first()
+  |                   ^^^^^ element access
+  |
+  = help: iterate with `for`: it visits each hold exactly once, under a fresh hold name (`03` §3, ADR-0022)
+
+
+error[N0109]: cannot access an element of a list of holds: `get` on `[(Employee, Hold<XAF>)]`
+   --> fail/N0109_list_element.nolos:16:19
+   |
+16 |   let one = parts.get(0)
+   |                   ^^^ element access
+   |
+   = help: iterate with `for`: it visits each hold exactly once, under a fresh hold name (`03` §3, ADR-0022)
+
+
+error[N0109]: cannot access an element of a list of holds: `len` on `[(Employee, Hold<XAF>)]`
+   --> fail/N0109_list_element.nolos:23:17
+   |
+23 |   let n = parts.len
+   |                 ^^^ element access
+   |
+   = help: iterate with `for`: it visits each hold exactly once, under a fresh hold name (`03` §3, ADR-0022)
+
+
+error[N0313]: no method, field or operation `first` on `[Employee]`
+   --> fail/N0109_list_element.nolos:29:17
+   |
+29 |   let e = staff.first()
+   |                 ^^^^^ unknown here
+   |
+   = help: see the standard signatures in `01` §3.6

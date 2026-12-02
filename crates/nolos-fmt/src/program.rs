@@ -8,7 +8,7 @@ use nolos_syntax::ast::{
     Module, Name, PatId, Path, PatternKind, RailVal, StmtId, StmtKind, StrPart, TariffVal, TypeArg,
     TypeBody, TypeExprKind, TypeId, UnOp,
 };
-use nolos_syntax::Symbol;
+use nolos_syntax::{Keywords, Kw, Lang, Symbol};
 
 use crate::comments::{in_gap, Comment};
 use crate::FormatError;
@@ -16,8 +16,15 @@ use crate::FormatError;
 /// The widest a record type is kept on one line.
 const RECORD_WIDTH: usize = 100;
 
-/// Formats program `text`. It must lex and parse with no error.
+/// Formats program `text`, in a package with English keywords. It must lex and parse with no
+/// error.
 pub fn format_program(text: &str) -> Result<String, FormatError> {
+    format_program_with(text, Keywords::English)
+}
+
+/// Formats program `text` of a package whose `nolos.toml` allows `keywords`. The module keeps
+/// its language: a French module is printed with French keywords (ADR-0056).
+pub fn format_program_with(text: &str, keywords: Keywords) -> Result<String, FormatError> {
     let currencies = CurrencyTable::iso();
     let mut sources = SourceMap::new();
     let file = sources
@@ -25,7 +32,7 @@ pub fn format_program(text: &str) -> Result<String, FormatError> {
         .map_err(|e| FormatError {
             messages: vec![e.to_string()],
         })?;
-    let lexed = nolos_lexer::lex(file, text, &currencies);
+    let lexed = nolos_lexer::lex_with(file, text, &currencies, keywords);
     let parsed = nolos_parser::parse(file, text, &lexed.tokens);
     let errors: Vec<String> = lexed
         .diagnostics
@@ -71,6 +78,7 @@ pub fn format_program(text: &str) -> Result<String, FormatError> {
     }
     comments.sort_by_key(|c| c.start);
     let mut p = Printer {
+        lang: lexed.language.unwrap_or(Lang::En),
         src: text,
         m: &parsed.module,
         out: String::new(),
@@ -84,6 +92,8 @@ pub fn format_program(text: &str) -> Result<String, FormatError> {
 }
 
 struct Printer<'a> {
+    /// The module's keyword language.
+    lang: Lang,
     src: &'a str,
     m: &'a Module,
     out: String,
@@ -249,7 +259,7 @@ impl Printer<'_> {
         }
         match &item.kind {
             ItemKind::Import { path, alias } => {
-                self.put("import ");
+                self.kw_space(Kw::Import);
                 self.path(path);
                 if let Some(a) = alias {
                     self.put(" as ");
@@ -262,7 +272,7 @@ impl Printer<'_> {
                 generics,
                 body,
             } => {
-                self.put("type ");
+                self.kw_space(Kw::Type);
                 self.name(*name);
                 if !generics.is_empty() {
                     self.put("<");
@@ -339,7 +349,7 @@ impl Printer<'_> {
                 adapter,
                 options,
             } => {
-                self.put("rail ");
+                self.kw_space(Kw::Rail);
                 self.name(*name);
                 self.put(" : ");
                 self.path(adapter);
@@ -363,7 +373,7 @@ impl Printer<'_> {
                                 }
                             }
                             RailVal::Lit(l) => {
-                                let t = self.text(l.text).to_owned();
+                                let t = self.scalar(l);
                                 self.put(&t);
                             }
                         }
@@ -379,7 +389,7 @@ impl Printer<'_> {
                 screen,
                 steps,
             } => {
-                self.put("session ");
+                self.kw_space(Kw::Session);
                 self.name(*channel);
                 self.put(" ");
                 self.name(*name);
@@ -393,13 +403,17 @@ impl Printer<'_> {
                 self.indent += 1;
                 for (i, s) in steps.iter().enumerate() {
                     self.before(s.span.start, i == 0, false);
-                    self.put("step ");
+                    self.kw_space(Kw::Step);
                     self.name(s.name);
-                    let within = format!(" within {}", self.text(s.within.text));
+                    let within = format!(
+                        " {} {}",
+                        Kw::Within.spelled(self.lang),
+                        self.text(s.within.text)
+                    );
                     self.put(&within);
                     let mut anchor = s.within.span.end;
                     if let Some(e) = s.screen {
-                        self.put(" screen ");
+                        self.put(&format!(" {} ", Kw::Screen.spelled(self.lang)));
                         self.expr(e);
                         anchor = self.m[e].span.end;
                     }
@@ -422,15 +436,15 @@ impl Printer<'_> {
                 self.put("}");
                 self.end_line(item.span.end);
             }
-            ItemKind::Flow(c) => self.callable("flow", c, item),
-            ItemKind::Fn(c) => self.callable("fn", c, item),
+            ItemKind::Flow(c) => self.callable(Kw::Flow, c, item),
+            ItemKind::Fn(c) => self.callable(Kw::Fn, c, item),
             ItemKind::Tariff {
                 name,
                 input,
                 output,
                 rows,
             } => {
-                self.put("tariff ");
+                self.kw_space(Kw::Tariff);
                 self.name(*name);
                 self.put(": ");
                 self.ty(*input);
@@ -477,7 +491,7 @@ impl Printer<'_> {
                 self.end_line(item.span.end);
             }
             ItemKind::Account { name, ty } => {
-                self.put("account ");
+                self.kw_space(Kw::Account);
                 self.name(*name);
                 self.put(": ");
                 self.ty(*ty);
@@ -499,9 +513,25 @@ impl Printer<'_> {
             .any(|c| c.start > a && c.start < b)
     }
 
-    fn callable(&mut self, kw: &str, c: &Callable, item: &Item) {
-        self.put(kw);
+    /// A literal's source text; `true` and `false`, which the tree keeps in English, in the
+    /// module's language (ADR-0056).
+    fn scalar(&self, l: &nolos_syntax::ast::ScalarLit) -> String {
+        let text = self.text(l.text);
+        match (l.kind, text) {
+            (nolos_syntax::ast::LitKind::Bool, "true") => Kw::True.spelled(self.lang).to_owned(),
+            (nolos_syntax::ast::LitKind::Bool, "false") => Kw::False.spelled(self.lang).to_owned(),
+            _ => text.to_owned(),
+        }
+    }
+
+    /// Keyword `kw` in the module's language, then a space.
+    fn kw_space(&mut self, kw: Kw) {
+        self.put(kw.spelled(self.lang));
         self.put(" ");
+    }
+
+    fn callable(&mut self, kw: Kw, c: &Callable, item: &Item) {
+        self.kw_space(kw);
         self.name(c.name);
         self.put("(");
         for (i, p) in c.params.iter().enumerate() {
@@ -518,7 +548,7 @@ impl Printer<'_> {
             self.ty(r);
         }
         if let Some(w) = c.within {
-            let w = format!(" within {}", self.text(w.text));
+            let w = format!(" {} {}", Kw::Within.spelled(self.lang), self.text(w.text));
             self.put(&w);
         }
         self.put(" ");
@@ -539,7 +569,7 @@ impl Printer<'_> {
                 .iter()
                 .map(|x| match x {
                     AnnoArg::Ident(n) => self.text(n.symbol).to_owned(),
-                    AnnoArg::Lit(Lit::Scalar(l)) => self.text(l.text).to_owned(),
+                    AnnoArg::Lit(Lit::Scalar(l)) => self.scalar(l),
                     AnnoArg::Lit(Lit::Str(parts)) => self.str_text(parts),
                 })
                 .collect();
@@ -609,7 +639,7 @@ impl Printer<'_> {
         let stmt = self.m[s].clone();
         match &stmt.kind {
             StmtKind::Let { pat, ty, init } => {
-                self.put("let ");
+                self.kw_space(Kw::Let);
                 self.pat(*pat);
                 if let Some(t) = ty {
                     self.put(": ");
@@ -619,15 +649,15 @@ impl Printer<'_> {
                 self.expr(*init);
             }
             StmtKind::For { pat, iter, body } => {
-                self.put("for ");
+                self.kw_space(Kw::For);
                 self.pat(*pat);
-                self.put(" in ");
+                self.put(&format!(" {} ", Kw::In.spelled(self.lang)));
                 self.expr(*iter);
                 self.put(" ");
                 self.block(*body);
             }
             StmtKind::Return(e) => {
-                self.put("return");
+                self.put(Kw::Return.spelled(self.lang));
                 if let Some(e) = e {
                     self.put(" ");
                     self.expr(*e);
@@ -688,7 +718,7 @@ impl Printer<'_> {
         let expr = self.m[e].clone();
         match &expr.kind {
             ExprKind::Lit(Lit::Scalar(l)) => {
-                let t = self.text(l.text).to_owned();
+                let t = self.scalar(l);
                 self.put(&t);
             }
             ExprKind::Lit(Lit::Str(parts)) => {
@@ -769,17 +799,17 @@ impl Printer<'_> {
                 then,
                 otherwise,
             } => {
-                self.put("if ");
+                self.kw_space(Kw::If);
                 self.expr(*cond);
                 self.put(" ");
                 self.block(*then);
                 if let Some(o) = otherwise {
-                    self.put(" else ");
+                    self.put(&format!(" {} ", Kw::Else.spelled(self.lang)));
                     self.expr_bare(*o);
                 }
             }
             ExprKind::Match { scrutinee, arms } => {
-                self.put("match ");
+                self.kw_space(Kw::Match);
                 self.expr(*scrutinee);
                 self.put(" {");
                 let anchor = self.m[*scrutinee].span.end;
@@ -791,7 +821,8 @@ impl Printer<'_> {
                 self.expr(*body);
             }
             ExprKind::Escalate { value, evidence } => {
-                self.put("escalate(");
+                self.put(Kw::Escalate.spelled(self.lang));
+                self.put("(");
                 self.expr(*value);
                 if let Some(ev) = evidence {
                     self.put(", ");
@@ -800,7 +831,9 @@ impl Printer<'_> {
                 self.put(")");
             }
             ExprKind::Defer { probe, args, arms } => {
-                self.put("defer reconcile(");
+                self.kw_space(Kw::Defer);
+                self.put(Kw::Reconcile.spelled(self.lang));
+                self.put("(");
                 self.expr(*probe);
                 if !args.is_empty() {
                     self.put(", ");

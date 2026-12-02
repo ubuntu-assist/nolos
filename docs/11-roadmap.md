@@ -157,7 +157,6 @@ sensible diagnostics and a full module.
 
 ## M5 — Sessions, budgets, tariffs, incrementality, LSP (≈6 weeks)
 
-- [ ] Default scale overrides in `nolos.toml` `[currencies]` (`01` §3.1: planned)
 - [x] Effects + budgets (G4): N0603–N0606 (ADR-0051): inferred effect rows, verifier rule 9's
       reconciliation part, worst cases on the costs of decisions D2–D3, a binding's `timeout`
       end to end (N0918), and the simulator's latency meter and deadline invariant; with the
@@ -166,9 +165,6 @@ sensible diagnostics and a full module.
       (ADR-0052); session budgets N0601, screen length N0602 and the collected PIN N0609; step
       bodies as synthetic flows, the IR `session` item (rule 14), `rt.session` over a
       `UssdGateway`, and sessions on the simulator; corpus 7 and 8
-- [ ] Rail binding `idempotency` and `async`: give them an effect (client, simulator, checker)
-      or remove them from the grammar; until then a value that differs from the adapter's is
-      warning N0919 (ADR-0051)
 - [x] Tariffs: N0501, N0502; a tariff is a pure IR function (ADR-0052)
 - [ ] Migrate driver to `salsa` — *deferred by ADR-0053* (not done): the full check is 24 ms at
       p95 on a 50-flow synthetic package; revisit at 100 ms on a real package or on language
@@ -176,15 +172,26 @@ sensible diagnostics and a full module.
 - [x] `nolos-lsp`: diagnostics, hover (types + hold state), go-to-definition (ADR-0055); VS Code
       extension in `editors/vscode`
 - [x] `nolos fmt` (ADR-0054)
-- [ ] Localised keyword table (French)
-- [ ] Settlement bounds and evidence-based closing of escalations, human resolution included, in
-      `nolos-sim` and checked by the soundness suite (`03` §9; moved out of the suite by
-      ADR-0049); with it, the
-      `EscalationQueue` resolve API for collections (shrinks `owed(K)`, ADR-0023), outbound
-      holds, suspense money and `U(K)`, with required evidence and optional maker-checker
-      (ADR-0024); evidence naming `(key, hold)` under the finality rule, "never sent" and
-      "internal origin" evidence, partial delivery, per-record release to policy
-      destinations, one resolution per deposit or statement line (ADR-0025) (moved from M4, ADR-0050)
+- [x] Localised keyword table (French): `[package] keywords = "fr"`, one language per module,
+      N0017; `examples/p2p_fr.nolos` (ADR-0056)
+
+**Accept:** corpus items 7, 8 rejected; LSP shows diagnostics live in VS Code on all examples.
+
+M5 is judged by this Accept line alone (prompt 42). The `salsa` item is satisfied by its
+deferral in ADR-0053, not failed. The other open items of M5 moved: three to the pilot gate's
+preconditions below, the rest to the Post-M5 backlog. M5 is not ticked done until the
+diagnostics have been confirmed by hand in VS Code; the protocol test
+(`diagnostics_on_every_example_are_those_of_nolos_check`) is not that confirmation.
+
+## ★ Pilot gate (after M5)
+
+Run the USSD P2P + merchant-payment pilot (Cameroon, XAF) behind a feature flag. Measure
+reconciliation exceptions per 10k transactions vs the legacy implementation. **Go/no-go**:
+if Nolos does not reduce incidents, fall back to a TS linter + SDK (see ADR-0001).
+
+Plan: `docs/pilot-plan.md`. **Preconditions:** the pilot does not start until these three are
+done (moved from M5, prompt 42):
+
 - [ ] Adapters: callbacks in the generated clients (G5, ADR-0037); adapter files named in
       `nolos.toml` `[rails]` (user adapters); an FX adapter's `rate_source`, which lets lowering
       skip the quote checkpoint (ADR-0033); enforce `aborts_final = false` in `HttpRail` (a
@@ -195,30 +202,40 @@ sensible diagnostics and a full module.
       revisited with real callbacks (ADR-0047 models them without), and so is corpus entry 2 (ported
       without callbacks, ADR-0050). Never resending, and polling as the program's `defer reconcile`, are settled
       by ADR-0039 (moved from M4 to before the pilot gate, ADR-0050)
-- [ ] Multi-currency test balances: `sim.balance` in the currency the test asks for, not only
-      `Amount<XAF, 0>` (ADR-0047) (moved from M4, ADR-0050)
-- [ ] N0110: prove Σ parts ≤ amount statically where possible, otherwise warn N0110 (`01` §3.3,
-      §5; today no phase emits it, R4 of the M4 review); then add `// Warnings: N0110` to corpus
-      entry 10. Settles open question Q1 (`13-decisions.md`)
 - [ ] Differential testing on PGlite and Postgres, not only the in-memory ledger (before the
       pilot gate; M4 review R5)
 - [ ] Independent owned-list check: at every stop and checkpoint, `nolos-sim` compares the IR's
       `live` and `owned` lists with its own live-token tracking; any difference is a P0, and it
       runs in the soundness suite (before the pilot gate; M4 review R5)
 
-**Accept:** corpus items 7, 8 rejected; LSP shows diagnostics live in VS Code on all examples.
-
-## ★ Pilot gate (after M5)
-
-Run the USSD P2P + merchant-payment pilot (Cameroon, XAF) behind a feature flag. Measure
-reconciliation exceptions per 10k transactions vs the legacy implementation. **Go/no-go**:
-if Nolos does not reduce incidents, fall back to a TS linter + SDK (see ADR-0001).
-
 Post-pilot candidates (decided only on pilot data, no ADR until then):
 
 - [ ] Opt-in `not_found_aborts`, only if pilot data shows never-sent escalations are frequent.
       Until then a lookup's "not found" stays `Unknown` to programs, always (ADR-0025 H1,
       ADR-0044 decision 8)
+
+## Post-M5 backlog
+
+Open M5 items that do not block the pilot (prompt 42), each with the milestone it now belongs
+to. A milestone is not done while one of its backlog items is open.
+
+- [ ] **M6.** Default scale overrides in `nolos.toml` `[currencies]` (`01` §3.1: planned)
+- [ ] **M6.** Rail binding `idempotency` and `async`: give them an effect (client, simulator, checker)
+      or remove them from the grammar; until then a value that differs from the adapter's is
+      warning N0919 (ADR-0051)
+- [ ] **M6.** Multi-currency test balances: `sim.balance` in the currency the test asks for, not only
+      `Amount<XAF, 0>` (ADR-0047) (moved from M4, ADR-0050)
+- [ ] **M10.** N0110: prove Σ parts ≤ amount statically where possible, otherwise warn N0110 (`01` §3.3,
+      §5; today no phase emits it, R4 of the M4 review); then add `// Warnings: N0110` to corpus
+      entry 10. Settles open question Q1 (`13-decisions.md`)
+- [ ] **M10.** Settlement bounds and evidence-based closing of escalations, human resolution included, in
+      `nolos-sim` and checked by the soundness suite (`03` §9; moved out of the suite by
+      ADR-0049); with it, the
+      `EscalationQueue` resolve API for collections (shrinks `owed(K)`, ADR-0023), outbound
+      holds, suspense money and `U(K)`, with required evidence and optional maker-checker
+      (ADR-0024); evidence naming `(key, hold)` under the finality rule, "never sent" and
+      "internal origin" evidence, partial delivery, per-record release to policy
+      destinations, one resolution per deposit or statement line (ADR-0025) (moved from M4, ADR-0050)
 
 ## M6 — Kotlin backend (≈4 weeks)
 

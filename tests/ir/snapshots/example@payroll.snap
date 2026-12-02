@@ -4,17 +4,17 @@ source: crates/nolos-driver/tests/ir.rs
 module payroll
 type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF, 0> }
 rail payroll::MTN_MoMo : rails::gsma::GsmaMM_v1_2
-defer #3 (Hold<XAF, ι0>) committed=@payroll::pay_one$d0$committed, aborted=@payroll::pay_one$d0$aborted, timeout=@payroll::pay_one$d0$timeout
+defer #4 (Hold<XAF, ι0>) committed=@payroll::pay_one$d0$committed, aborted=@payroll::pay_one$d0$aborted, timeout=@payroll::pay_one$d0$timeout
 
 flow @payroll::payroll(%company: Wallet, %staff: [Employee], %batch: IdemKey) -> Result<(), Insufficient> effects{journal,ledger,rail(payroll::MTN_MoMo),reconcile} durable audit {
 bb0:
   %t6: fn(Employee) -> Amount<XAF, 0> = closure.make @payroll::payroll$c0, captured=[]
   %t5: [Amount<XAF, 0>] = list.map %staff, %t6
   %total: Amount<XAF, 0> = amount.sum %t5
-  %t10: Result<Hold<XAF, ι4>, Insufficient> = ledger.reserve %company, %total, expires=2h
+  %t10: Result<Hold<XAF, ι5>, Insufficient> = ledger.reserve %company, %total, expires=2h
   journal.emit reserve, [%company, %total, %t10]
   switch.result %t10, ok: bb1, err: bb2
-bb1(%pool: Hold<XAF, ι4>):
+bb1(%pool: Hold<XAF, ι5>):
   %t12: fn(Employee) -> Amount<XAF, 0> = closure.make @payroll::payroll$c1, captured=[]
   journal.emit split_by, [%pool, %staff, %t12]
   %parts: [∃ι*.(Employee, Hold<XAF, ι*>)] = ledger.split_by %pool, %staff, %t12, owned=[]
@@ -24,9 +24,9 @@ bb2(%payload: Insufficient):
   return %t0
 bb3(%batch.1: IdemKey, %t15: [∃ι*.(Employee, Hold<XAF, ι*>)]):
   switch.list %t15, cons: bb4, nil: bb5
-bb4(%item: (Employee, Hold<XAF, ι5>), %rest: [∃ι*.(Employee, Hold<XAF, ι*>)]):
+bb4(%item: (Employee, Hold<XAF, ι6>), %rest: [∃ι*.(Employee, Hold<XAF, ι*>)]):
   %part: Employee = read %item, field=0
-  %part.1: Employee, %part.2: Hold<XAF, ι5> = tuple.unpack %item
+  %part.1: Employee, %part.2: Hold<XAF, ι6> = tuple.unpack %item
   %id: Int = read %part.2, field=id
   %t20: IdemKey = idem.derive %batch.1, %id
   call @payroll::pay_one(%part, %part.2, %t20), frame=#seg_1, live=[%batch.1, %rest]
@@ -53,7 +53,7 @@ bb2(%why: Abort<ι0>):
   jump bb4
 bb3(%p: Probe<ι0>):
   %expiry: Instant = read %part, field=expiry
-  defer.schedule #3, probe=%p, every=1m, until=%expiry, captured=[%part]
+  defer.schedule #4, probe=%p, every=1m, until=%expiry, captured=[%part]
   jump bb4
 bb4:
   return ()

@@ -354,7 +354,7 @@ impl<'p> Checker<'p> {
                     .to_owned(),
             );
         } else {
-            self.no_member(method.span, &name, &on);
+            self.no_member_on(method.span, &name, &on, r);
         }
         // After N0103 on a collection, a lambda argument has no signature to be checked against:
         // inferring it alone would add N0315 to the same mistake.
@@ -417,8 +417,31 @@ impl<'p> Checker<'p> {
     }
 
     fn unknown_field(&mut self, span: Span, name: &str, on: TyId) -> TyId {
-        let on = format!("`{}`", self.show(on));
-        self.no_member(span, name, &on);
+        let shown = format!("`{}`", self.show(on));
+        self.no_member_on(span, name, &shown, on);
         self.error_ty()
+    }
+
+    /// N0313 for an unknown member of `on` (shown as `shown`), except on a list of holds, where
+    /// any member but iteration is element access: N0109 (`01` §2, `03` §3, ADR-0022).
+    fn no_member_on(&mut self, span: Span, name: &str, shown: &str, on: TyId) {
+        let holds = match self.tcx.get(on) {
+            Ty::List(e) => Some(*e),
+            _ => None,
+        }
+        .is_some_and(|e| self.tcx.kind(e) != Kind::Copy);
+        if !holds {
+            self.no_member(span, name, shown);
+            return;
+        }
+        self.error(
+            nolos_diagnostics::codes::N0109,
+            span,
+            format!("cannot access an element of a list of holds: `{name}` on {shown}"),
+            "element access",
+            "iterate with `for`: it visits each hold exactly once, under a fresh hold name \
+             (`03` §3, ADR-0022)"
+                .to_owned(),
+        );
     }
 }

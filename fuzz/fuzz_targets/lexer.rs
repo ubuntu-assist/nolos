@@ -6,9 +6,10 @@
 
 use libfuzzer_sys::fuzz_target;
 use nolos_currency::CurrencyTable;
-use nolos_lexer::lex;
+use nolos_diagnostics::codes;
+use nolos_lexer::lex_with;
 use nolos_span::SourceMap;
-use nolos_syntax::TokenKind;
+use nolos_syntax::{Keywords, TokenKind};
 
 fuzz_target!(|data: &[u8]| {
     // Source files are UTF-8; invalid bytes become U+FFFD, which the lexer must also handle.
@@ -17,7 +18,13 @@ fuzz_target!(|data: &[u8]| {
     let Ok(file) = map.add("fuzz.nolos", src.as_ref()) else {
         return;
     };
-    let lexed = lex(file, &src, &CurrencyTable::iso());
+    // An odd first byte allows French keywords too (ADR-0056).
+    let keywords = if data.first().is_some_and(|b| b & 1 == 1) {
+        Keywords::EnglishAndFrench
+    } else {
+        Keywords::English
+    };
+    let lexed = lex_with(file, &src, &CurrencyTable::iso(), keywords);
 
     // Exactly one Eof, at the end.
     assert_eq!(lexed.tokens.last().map(|t| t.kind), Some(TokenKind::Eof));
@@ -37,13 +44,25 @@ fuzz_target!(|data: &[u8]| {
     }
     assert!(lexed.tokens.first().is_some_and(|t| !t.preceded_by_newline));
 
-    // Every Error token has its diagnostic, and every diagnostic points into the source.
+    // Every Error token has its diagnostic, and every diagnostic points into the source. The
+    // one exception is N0017, on a keyword token: at most once, only with French allowed, and
+    // only once the module has a language.
     let errors = lexed
         .tokens
         .iter()
         .filter(|t| t.kind == TokenKind::Error)
         .count();
-    assert_eq!(errors, lexed.diagnostics.len());
+    let mixed = lexed
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == codes::N0017)
+        .count();
+    assert_eq!(errors + mixed, lexed.diagnostics.len());
+    assert!(mixed <= 1);
+    assert!(mixed == 0 || (keywords == Keywords::EnglishAndFrench && lexed.language.is_some()));
+    if keywords == Keywords::English {
+        assert!(lexed.language.is_none_or(|l| l == nolos_syntax::Lang::En));
+    }
     for diagnostic in &lexed.diagnostics {
         let labels = std::iter::once(&diagnostic.primary).chain(&diagnostic.secondary);
         for label in labels {

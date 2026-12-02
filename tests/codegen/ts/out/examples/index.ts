@@ -3,6 +3,7 @@
 export * as cash_out from "./cash_out.js";
 export * as merchant_pay from "./merchant_pay.js";
 export * as p2p from "./p2p.js";
+export * as p2p_fr from "./p2p_fr.js";
 export * as payroll from "./payroll.js";
 export * as remittance from "./remittance.js";
 export * as tests from "./tests.js";

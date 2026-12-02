@@ -21,7 +21,7 @@ use std::ops::Range;
 use nolos_currency::CurrencyTable;
 use nolos_diagnostics::{codes, Diagnostic, Label};
 use nolos_span::{FileId, Span};
-use nolos_syntax::{Kw, Token, TokenKind, P};
+use nolos_syntax::{Keywords, Kw, Lang, Token, TokenKind, P};
 
 /// The output of [`lex`].
 #[derive(Debug, Default)]
@@ -30,16 +30,30 @@ pub struct Lexed {
     pub tokens: Vec<Token>,
     /// Lexical errors, in source order.
     pub diagnostics: Vec<Diagnostic>,
+    /// The module's keyword language: that of its first keyword spelled differently in
+    /// English and French; `None` when it has none (ADR-0056).
+    pub language: Option<Lang>,
 }
 
-/// Lexes `src`, the text of `file`, recognising the currency codes in `currencies`.
+/// Lexes `src`, the text of `file`, recognising the currency codes in `currencies` and the
+/// English keywords.
 ///
 /// `src` must fit in `u32` byte offsets, which `SourceMap::add` guarantees.
 pub fn lex(file: FileId, src: &str, currencies: &CurrencyTable) -> Lexed {
+    lex_with(file, src, currencies, Keywords::English)
+}
+
+/// [`lex`] with the keyword tables of the package (`01` §15, ADR-0056). Under
+/// [`Keywords::EnglishAndFrench`] a module uses one language: a keyword of the other one is
+/// N0017, reported once, at the first such keyword.
+pub fn lex_with(file: FileId, src: &str, currencies: &CurrencyTable, keywords: Keywords) -> Lexed {
     let mut lexer = Lexer {
         file,
         src,
         currencies,
+        keywords,
+        first: None,
+        mixed: false,
         pos: 0,
         newline: false,
         delims: Vec::new(),
@@ -55,6 +69,11 @@ struct Lexer<'s> {
     file: FileId,
     src: &'s str,
     currencies: &'s CurrencyTable,
+    keywords: Keywords,
+    /// The first keyword that is spelled differently in English and French, and its language.
+    first: Option<(Lang, Span)>,
+    /// Whether N0017 was reported.
+    mixed: bool,
     pos: usize,
     /// Whether a `\n` was skipped since the last token.
     newline: bool,
@@ -212,8 +231,13 @@ impl Lexer<'_> {
         while matches!(self.peek(0), Some(b) if b.is_ascii_alphanumeric() || b == b'_') {
             self.pos += 1;
         }
-        let kind = match Kw::from_ident(&self.src[start..self.pos]) {
-            Some(kw) => TokenKind::Keyword(kw),
+        let kind = match Kw::from_ident_in(&self.src[start..self.pos], self.keywords) {
+            Some((kw, lang)) => {
+                if let Some(lang) = lang {
+                    self.language(kw, lang, start);
+                }
+                TokenKind::Keyword(kw)
+            }
             None => TokenKind::Ident,
         };
         self.push(kind, start);
@@ -479,6 +503,42 @@ impl Lexer<'_> {
             Label::new(self.span(start, self.pos), "not valid Nolos syntax"),
             help,
         ));
+    }
+
+    /// Records keyword `kw`, spelled in `lang` at `start`: the first one sets the module's
+    /// language, and one in the other language is N0017 (ADR-0056).
+    fn language(&mut self, kw: Kw, lang: Lang, start: usize) {
+        let span = self.span(start, self.pos);
+        match self.first {
+            None => {
+                self.first = Some((lang, span));
+                self.out.language = Some(lang);
+            }
+            Some((first, at)) if first != lang && !self.mixed => {
+                self.mixed = true;
+                self.out.diagnostics.push(
+                    Diagnostic::error(
+                        codes::N0017,
+                        format!(
+                            "this module mixes {} and {} keywords",
+                            first.name(),
+                            lang.name()
+                        ),
+                        Label::new(span, format!("{} keyword", lang.name())),
+                        format!(
+                            "write the whole module in {}: here, `{}`",
+                            first.name(),
+                            kw.spelled(first)
+                        ),
+                    )
+                    .with_secondary(Label::new(
+                        at,
+                        format!("the module is {} from here", first.name()),
+                    )),
+                );
+            }
+            Some(_) => {}
+        }
     }
 
     fn push(&mut self, kind: TokenKind, start: usize) {

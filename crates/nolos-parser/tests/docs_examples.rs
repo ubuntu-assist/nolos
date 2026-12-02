@@ -140,5 +140,5 @@ fn canonical_examples_match_their_files() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 7, "expected the 7 canonical examples");
+    assert_eq!(checked, 8, "expected the 8 canonical examples");
 }

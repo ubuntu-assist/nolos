@@ -137,3 +137,31 @@ pub fn check_package(
 pub fn is_config(path: &Path) -> bool {
     path.file_name().is_some_and(|n| n == CONFIG_FILE)
 }
+
+/// The keyword tables of the package containing `file` (ADR-0056): its nearest `nolos.toml`'s
+/// `[package] keywords`, English when there is none. `Err` is the rendered N0909 of a broken
+/// `nolos.toml`, or why it cannot be read.
+pub fn package_keywords(file: &Path) -> Result<nolos_syntax::Keywords, String> {
+    let start = file.parent().unwrap_or(Path::new("."));
+    let start = if start.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        start
+    };
+    let Some(config) = start
+        .ancestors()
+        .map(|d| d.join(CONFIG_FILE))
+        .find(|p| p.is_file())
+    else {
+        return Ok(nolos_syntax::Keywords::English);
+    };
+    let text = std::fs::read_to_string(&config)
+        .map_err(|e| format!("cannot read `{}`: {e}", config.display()))?;
+    let mut sources = SourceMap::new();
+    let id = sources
+        .add(config.display().to_string(), text.clone())
+        .map_err(|e| e.to_string())?;
+    Config::parse(id, &text)
+        .map(|c| c.keywords)
+        .map_err(|d| d.render(&sources).unwrap_or_else(|_| d.message.clone()))
+}

@@ -59,6 +59,8 @@ pub mod codes {
     pub const N0015: Code = Code::new(15);
     /// Unescaped `}` in a string.
     pub const N0016: Code = Code::new(16);
+    /// A module mixes English and French keywords (ADR-0056).
+    pub const N0017: Code = Code::new(17);
     /// Expected one construct, found another.
     pub const N0020: Code = Code::new(20);
     /// Chained comparison operators.

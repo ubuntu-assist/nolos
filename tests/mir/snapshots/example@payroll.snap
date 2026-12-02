@@ -8,16 +8,16 @@ flow payroll(_1: Wallet, _2: [Employee], _3: IdemKey) -> Result<(), Insufficient
   let _6: fn(Employee) -> Amount<XAF, 0>
   let _7: Amount<XAF, 0>
   let _8: Employee  // e
-  let _9: Hold<XAF, ι4>  // pool
-  let _10: Result<Hold<XAF, ι4>, Insufficient>
+  let _9: Hold<XAF, ι5>  // pool
+  let _10: Result<Hold<XAF, ι5>, Insufficient>
   let _11: [∃ι*.(Employee, Hold<XAF, ι*>)]  // parts
   let _12: fn(Employee) -> Amount<XAF, 0>
   let _13: Amount<XAF, 0>
   let _14: Employee  // e
   let _15: [∃ι*.(Employee, Hold<XAF, ι*>)]
-  let _16: Option<(Employee, Hold<XAF, ι5>)>
+  let _16: Option<(Employee, Hold<XAF, ι6>)>
   let _17: Employee  // e
-  let _18: Hold<XAF, ι5>  // part
+  let _18: Hold<XAF, ι6>  // part
   let _19: ()
   let _20: IdemKey
   let _21: ()

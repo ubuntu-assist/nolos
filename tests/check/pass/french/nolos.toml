@@ -1,0 +1,3 @@
+# French keywords are allowed (`01` §15, ADR-0056): each module is English or French.
+[package]
+keywords = "fr"

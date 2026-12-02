@@ -131,7 +131,8 @@ pub struct Path {
 pub struct ScalarLit {
     /// What kind of literal.
     pub kind: LitKind,
-    /// The source text, e.g. `5000 XAF`, `1_000`, `30s`, `+237670000000`.
+    /// The source text, e.g. `5000 XAF`, `1_000`, `30s`, `+237670000000`; a boolean is always
+    /// `true` or `false`, in whatever language it was written (ADR-0056).
     pub text: Symbol,
     /// Where it appears.
     pub span: Span,

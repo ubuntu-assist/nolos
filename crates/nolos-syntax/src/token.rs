@@ -171,6 +171,90 @@ impl Kw {
     pub fn from_ident(text: &str) -> Option<Kw> {
         Kw::ALL.iter().copied().find(|kw| kw.as_str() == text)
     }
+
+    /// The French spelling (`01` §15, ADR-0056). `rail`, `session` and `type` are spelled the
+    /// same in both languages.
+    pub const fn french(self) -> &'static str {
+        match self {
+            Kw::Flow => "flux",
+            Kw::Rail => "rail",
+            Kw::Session => "session",
+            Kw::Step => "etape",
+            Kw::Screen => "ecran",
+            Kw::Let => "soit",
+            Kw::Type => "type",
+            Kw::Fn => "fonction",
+            Kw::Import => "importe",
+            Kw::Tariff => "tarif",
+            Kw::Account => "compte",
+            Kw::Match => "selon",
+            Kw::If => "si",
+            Kw::Else => "sinon",
+            Kw::Return => "renvoie",
+            Kw::For => "pour",
+            Kw::In => "dans",
+            Kw::Defer => "differe",
+            Kw::Reconcile => "rapproche",
+            Kw::Escalate => "escalade",
+            Kw::Within => "sous",
+            Kw::True => "vrai",
+            Kw::False => "faux",
+        }
+    }
+
+    /// The spelling in `lang`.
+    pub const fn spelled(self, lang: Lang) -> &'static str {
+        match lang {
+            Lang::En => self.as_str(),
+            Lang::Fr => self.french(),
+        }
+    }
+
+    /// The keyword spelled `text` in the tables `keywords` accepts, and its language: `None`
+    /// for a word both languages spell alike. `None` overall for an ordinary identifier.
+    pub fn from_ident_in(text: &str, keywords: Keywords) -> Option<(Kw, Option<Lang>)> {
+        let shared = |kw: Kw| kw.as_str() == kw.french();
+        if let Some(kw) = Kw::from_ident(text) {
+            return Some((kw, (!shared(kw)).then_some(Lang::En)));
+        }
+        match keywords {
+            Keywords::English => None,
+            Keywords::EnglishAndFrench => Kw::ALL
+                .iter()
+                .copied()
+                .find(|kw| kw.french() == text)
+                .map(|kw| (kw, Some(Lang::Fr))),
+        }
+    }
+}
+
+/// A language of keywords (`01` §15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Lang {
+    /// English, the canonical spelling.
+    En,
+    /// French.
+    Fr,
+}
+
+impl Lang {
+    /// The language's name in diagnostics.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::Fr => "French",
+        }
+    }
+}
+
+/// The keyword tables a package accepts (`nolos.toml` `[package] keywords`, ADR-0056).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Keywords {
+    /// `keywords = "en"`, the default: English only; French words are identifiers.
+    #[default]
+    English,
+    /// `keywords = "fr"`: both tables are reserved, and each module uses one of them.
+    EnglishAndFrench,
 }
 
 spelled_enum! {

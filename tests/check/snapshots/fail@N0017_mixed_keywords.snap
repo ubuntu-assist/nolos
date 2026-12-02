@@ -1,0 +1,13 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0017]: this module mixes French and English keywords
+  --> fail/N0017_mixed_keywords/main.nolos:3:3
+  |
+1 | fonction plafond(a: Int, b: Int) -> Int {
+  | -------- the module is French from here
+2 |   // N0017: the module is French from `fonction`; `if` and `else` are English.
+3 |   if a > b { b } else { a }
+  |   ^^ English keyword
+  |
+  = help: write the whole module in French: here, `si`

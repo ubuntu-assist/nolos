@@ -158,7 +158,8 @@ but it can only *move* funds it actually holds, and must account for all of them
 
 `5000 XAF` has type `Amount<XAF, default_scale(XAF)>`; `12.50 USD` has type `Amount<USD,2>`.
 Fractional digits beyond the scale → N0011. Default scales come from a built-in ISO 4217
-table. Overriding them in `nolos.toml` is *planned* (M5); until then the table is fixed. There
+table. Overriding them in `nolos.toml` is *planned* (M6, in the roadmap's Post-M5 backlog); until
+then the table is fixed. There
 is no way to write a `Money` literal. `nolos.toml` may give a currency a largest amount,
 `[currencies] XAF = { max = "10000000" }` in minor units, which only screen-length checks read
 (§9, ADR-0052); without one they assume the largest `i64`.
@@ -655,6 +656,10 @@ are moved to a named account and journaled; or not received: it is closed), it l
 otherwise pass a collection account's ID as a `Wallet`.
 
 **Escalation and human resolution (ADR-0024).**
+*Status:* the rules below are the target. Escalation into suspense and the escalation records
+exist; the resolve API, the evidence checks, `[escalation]` in `nolos.toml` and maker-checker
+are not implemented yet. They are the M10 item of the roadmap's Post-M5 backlog. Until then an
+escalation is closed by operations outside Nolos.
 - Escalated `Money` (from a stopped flow, or `escalate` of money parked by the runtime) moves
   to a durable **suspense account** (one per currency), in the same ledger transaction as the
   escalation, as one **suspense record** (currency, amount, origin) per escalation
@@ -718,11 +723,24 @@ lines may come in any order before an item (ADR-0015).
 Inside `@test` functions, the prelude function `assert(cond: Bool)` fails the test when
 `cond` is false. Calling it anywhere else is N0702.
 
-## 15. Localized keywords
+## 15. Localized keywords (ADR-0056)
 
-The lexer may load a keyword table (`nolos.toml: keywords = "fr"`) mapping localized keywords
-to canonical tokens (e.g. `flux` → `flow`, `soit` → `let`). The AST and all diagnostics use
-canonical tokens; diagnostics are printed in the configured language when translations exist.
+A package may allow French keywords with `[package] keywords = "fr"` in `nolos.toml` (default
+`"en"`; any other value is N0909). The French table (`02` §2.2) maps each French keyword to its
+canonical token, for example `flux` → `flow` and `soit` → `let`.
+
+- **One language per module.** Under `"fr"` both tables are reserved in every module. Each
+  module is English or French, set by its first keyword that belongs to one language only.
+  `rail`, `session` and `type` are the same in both and decide nothing. A keyword of the other
+  language is N0017, reported once per module.
+- **English packages are unchanged.** Without `"fr"`, French words are ordinary names.
+- **Names stay English.** Prelude names, named arguments (`expires`, `every`, `until`) and the
+  adapter dialect are not keywords and are not translated. The prelude and adapters are English.
+- **The AST is canonical.** It holds canonical tokens only, and a boolean literal is `true` or
+  `false` whatever its spelling, so a French module and its English twin have the same AST and
+  everything after it.
+- **Tools.** `nolos fmt` prints each module in its own language. Diagnostics are in English;
+  localised diagnostics are open question Q4.
 
 ## 16. Durability (ADR-0024)
 

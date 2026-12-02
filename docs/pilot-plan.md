@@ -1,0 +1,108 @@
+# Pilot plan — USSD P2P and merchant payment in XAF
+
+The pilot gate of `11-roadmap.md` (after M5): run Nolos on real traffic behind a feature flag,
+next to the legacy implementation, and decide on pilot data whether Nolos continues.
+
+## 1. Preconditions
+
+The pilot does not start until all three are done. They are the open M5 items marked "before
+the pilot gate", moved here by prompt 42, and they are tracked as checkboxes under the pilot gate
+in `11-roadmap.md`.
+
+| # | Precondition | Why the pilot needs it |
+|---|---|---|
+| P1 | **Adapters:** callbacks in the generated clients (G5, ADR-0037); user adapters named in `nolos.toml` `[rails]`; `aborts_final = false` enforced in `HttpRail`, then N0917 lifted (ADR-0022, ADR-0045). With callbacks, the runtime journals and escalates a rail that contradicts a final answer (ADR-0047), and corpus entry 2 is revisited with real callbacks (ADR-0050). | The operator's GSMA endpoint answers by callback, and its real timeouts and finality windows must be configured in our own adapter file, not the built-in one. Without the contradiction journal, A1 cannot be monitored (§6). |
+| P2 | **Differential testing on PGlite and Postgres**, not only the in-memory ledger (M4 review R5). | The pilot runs on `PostgresLedger`. The simulator and the generated code must agree on the store the pilot actually uses. |
+| P3 | **Independent owned-list check:** at every stop and checkpoint, `nolos-sim` compares the IR's `live` and `owned` lists with its own live-token tracking; any difference is a P0, and the soundness suite runs it (M4 review R5). | A wrong `owned` list after a crash would lose or double a hold on restart. This is the check that the compiler's ownership bookkeeping, which recovery trusts, is right. |
+
+Also required before the first transaction, though not new work: M5 accepted (the user's
+manual LSP check in VS Code), and the full CI green on the commit that is deployed.
+
+## 2. What is piloted
+
+| Flow | Source | Rail binding | Channel |
+|---|---|---|---|
+| Merchant payment | `examples/merchant_pay.nolos`: the `PayMerchant` USSD session and the `pay` flow (1% fee to the `fees` house account) | GSMA Mobile Money API v1.2 (`GsmaMM_v1_2`) | USSD, 182 characters, 180 s session |
+| P2P transfer | `examples/p2p.nolos`, the `p2p` flow | GSMA (`GsmaMM_v1_2::credit`) instead of the Mojaloop switch | USSD |
+
+**Pilot work, not yet built** (it is not a precondition, but no traffic moves without it):
+- `p2p.nolos` binds the Mojaloop switch. The pilot copy binds GSMA. GSMA's `credit(hold, to,
+  key)` has the same shape as Mojaloop's `transfer`, so only the `rail` line and the call
+  change.
+- There is no USSD session for P2P. The pilot adds one, on the model of `PayMerchant`: ask the
+  recipient, the amount and the PIN, then call `p2p` in an `execute` step. Its budgets must pass
+  N0601 and N0602 like `PayMerchant`'s.
+- The house account `fees` and each binding's collection account are mapped in the pilot
+  package's `nolos.toml`.
+
+Currency: XAF only, scale 0. Market: Cameroon, one operator.
+
+## 3. Metrics
+
+Collected for both implementations, over the same weeks, from the same sources (the ledger,
+the rail statements and the support ticket system), and reported weekly.
+
+| # | Metric | Definition | Source |
+|---|---|---|---|
+| M1 | **Reconciliation exceptions per 10,000 transactions** | Daily statement reconciliation: each line where our ledger and the operator's statement disagree on a transaction's fate or amount, after the rail's own finality windows have passed. Divided by transactions started, times 10,000. | Nolos: the reconciliation exceptions the runtime opens (`kind = "exception"`) plus the daily statement comparison. Legacy: its reconciliation report. |
+| M2 | **"Debited but not received" tickets** | Support tickets where the sender was debited and the recipient or merchant did not receive the funds, confirmed by support after investigation. Per 10,000 transactions as well as absolute. | Ticket system, tagged by the implementation that processed the transaction. |
+| M3 | **Escalations per 10,000 transactions** | Holds, collections and suspense records escalated to humans (`escalate`, or a stopped flow), per 10,000 transactions started; with the median time to close. | Nolos: escalation records. Legacy: its manual-review queue. |
+| M4 | **USSD session time, median and p95** | From the first screen to the last screen (or the session's end), per completed session. | USSD gateway logs, for both implementations. |
+
+M1–M3 are incidents. M4 is a guardrail: Nolos must not make the subscriber wait longer.
+
+## 4. Comparison with the legacy implementation
+
+- **Assignment:** a feature flag at the USSD gateway routes each **new** session to Nolos or to
+  legacy by a stable hash of the subscriber's MSISDN. A subscriber stays on one implementation
+  for the whole pilot, and a session never switches midway.
+- **Same population:** the hash is uniform, both arms see the same hours, merchants and amounts,
+  and the weekly report compares the arms on transaction count, amount distribution and
+  merchant mix before comparing the metrics.
+- **Same measurement:** M1 runs the same statement comparison on both arms' transactions; M2 is
+  tagged by the routing decision, not by guessing from symptoms.
+
+## 5. Duration, traffic share and rollback
+
+**Duration:** 10 weeks.
+
+| Weeks | Nolos share | Purpose |
+|---|---|---|
+| 1 | staff and friendly merchants only (allow-list) | End-to-end check on real money, small amounts |
+| 2 | 1% of subscribers | First production traffic |
+| 3 | 5% | |
+| 4–10 | 10% | The measurement window for the go/no-go decision |
+
+The ramp moves up only if the previous step had no P0 (money lost, created or duplicated, or a
+hold left unreconciled past its `until`), and no M1–M3 rate above legacy's by more than its own
+week-to-week variation. The decision is taken on weeks 4–10. If those weeks hold fewer than
+100,000 Nolos transactions, the window is extended until they do, because M1 is a rate per
+10,000 and a smaller sample cannot separate the arms.
+
+**Rollback:** turning the flag off routes new sessions to legacy at once. It never abandons
+work in flight: the Nolos runtime, its scheduler and its durable store keep running until every
+hold, collection and `defer reconcile` opened under Nolos is settled or escalated, and the
+escalations are closed. Rollback is automatic on any P0, and manual on a decision by the pilot's
+owner.
+
+## 6. Go / no-go
+
+Unchanged from `11-roadmap.md`:
+
+> **Go/no-go**: if Nolos does not reduce incidents, fall back to a TS linter + SDK (see
+> ADR-0001).
+
+Incidents are M1–M3 (§3), measured on weeks 4–10 (§5) against legacy over the same weeks.
+
+## 7. Assumptions the pilot relies on, and how each is monitored
+
+Nolos's guarantee that the ledger agrees with the rail holds under these assumptions
+(`01` §4, `03` §9). The pilot does not assume they hold: it watches them.
+
+| Assumption | What it says | How it is monitored |
+|---|---|---|
+| **A1** (rail honesty per key, ADR-0024; with A1′ for rails whose failures are not final) | Every report the rail makes about one idempotency key agrees with one fate, and a final report never changes. | Precondition P1 gives the runtime's journal entry and escalation for every report that contradicts a final one. Each such entry is a page to the pilot owner and the operator's contact. The daily statement comparison (M1) also counts commits on keys we hold as finally failed. Any breach is reported to the operator; the pilot continues only if it was a one-off. |
+| **A4** (honest "not found", ADR-0025) | A lookup that answers "not found" `not_found_final_after` after the request means the request never arrived, and the rail will not commit it later. | Each escalation closed as "never sent" or "not received" is checked against the next statements for the same key. A later commit for such a key is an A4 breach: same paging and reporting as A1. The number of "not found" answers per day is charted, because a jump means the rail's lookup is failing, not that requests are lost. |
+| **A durable store for sessions** (ADR-0052) | A session whose steps move money runs only on a durable store. `createRuntime` refuses to start without one (`SessionNeedsDurableStore`). | The service fails closed: a deployment without the Postgres store does not start, and the deployment check asserts that it started with `segments` and `durable`. In operation: Postgres availability and replication lag, the scheduler's lease age, and the outbox backlog (screens and SMS written but not sent) are alerted on. An outbox item older than its session's budget is a P1. |
+
+Each breach found during the pilot is written up as a corpus entry with `/corpus-case`.
