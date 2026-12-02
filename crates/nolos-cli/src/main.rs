@@ -16,6 +16,7 @@ use nolos_currency::CurrencyTable;
 use nolos_driver::{discover, signature_file_error, Config, Ice, PackageFiles, SourceModule};
 use nolos_span::SourceMap;
 
+mod fmt;
 mod serve;
 mod test;
 
@@ -71,10 +72,10 @@ enum Command {
     },
     /// Format source files.
     Fmt {
-        /// `.nolos` files, or directories to search for them.
+        /// `.nolos` and `.rail.nolos` files, or directories to search for them.
         #[arg(required = true)]
         paths: Vec<PathBuf>,
-        /// Report unformatted files instead of rewriting them.
+        /// List unformatted files and exit 1, instead of rewriting them.
         #[arg(long)]
         check: bool,
     },
@@ -134,7 +135,7 @@ fn main() -> ExitCode {
         Command::Sim {
             command: SimCommand::Serve { paths, port },
         } => serve::serve(&paths, port),
-        Command::Fmt { .. } => not_implemented("fmt"),
+        Command::Fmt { paths, check } => fmt::fmt(&paths, check),
         Command::Explain { code } => explain(&code),
         Command::Ir { file } => ir(&file),
         Command::Lsp => not_implemented("lsp"),

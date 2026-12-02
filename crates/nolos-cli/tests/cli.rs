@@ -181,7 +181,6 @@ fn other_commands_are_not_implemented_with_exit_2() {
             "--out",
             "out",
         ],
-        &["fmt", "examples", "--check"],
         &["lsp"],
     ];
     for args in cases {
@@ -378,4 +377,33 @@ fn usage_errors_exit_1_not_2() {
         Some(1)
     );
     assert_eq!(nolos(&["--help"]).status.code(), Some(0));
+}
+
+/// ADR-0054: `nolos fmt --check` passes on the formatted examples and adapters, and fails, naming
+/// the file and changing nothing, on one that is not formatted; `nolos fmt` then formats it.
+#[test]
+fn fmt_checks_and_formats() {
+    let out = nolos(&["fmt", "--check", "examples", "rails"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let dir = std::env::temp_dir().join(format!("nolos-fmt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("messy.nolos");
+    let messy = "flow f(a:Amount<XAF,0>)->Result<(),Insufficient>{\n    Ok(())  // done\n}\n";
+    std::fs::write(&file, messy).unwrap();
+    let path = file.to_str().unwrap();
+    let out = nolos(&["fmt", "--check", path]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("messy.nolos"));
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        messy,
+        "--check changes nothing"
+    );
+    let out = nolos(&["fmt", path]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "flow f(a: Amount<XAF, 0>) -> Result<(), Insufficient> {\n  Ok(()) // done\n}\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -3,6 +3,12 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- `nolos fmt [--check]` (ADR-0054): programs are printed from the syntax tree, comments and doc
+  comments kept, blank lines between constructs kept; adapters are re-indented line by line.
+  Every file of `examples/`, `rails/` and `tests/` that parses, and every `docs/12` snippet,
+  keeps its tree and comments and formats idempotently. `examples/`, `rails/` and the `docs/12`
+  snippets are reformatted (only the lexer's example snapshots change); CI runs
+  `nolos fmt --check examples rails`.
 - Salsa is deferred (ADR-0053, prompt 40). A criterion benchmark of the full check and the full
   build (`cargo bench -p nolos-driver --bench pipeline`, report by `scripts/bench-report.py`)
   covers each example, the examples package and a synthetic package of 50 flows, 20 fns,

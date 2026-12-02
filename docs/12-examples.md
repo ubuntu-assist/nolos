@@ -34,15 +34,15 @@ import rails::mojaloop
 rail Switch : Mojaloop_FSPIOP_v1_1 { idempotency = replay }
 
 /// Wallet-to-wallet transfer through the national switch.
-flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF,0>, key: IdemKey) -> Result<(), Insufficient> {
+flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
   let hold = from.reserve(amt, expires = 120s)?
   match Switch::transfer(hold, to, key) {
-    Committed(r) => hold.post(r)                 // outbound custody: post returns ()
+    Committed(r) => hold.post(r) // outbound custody: post returns ()
     Aborted(why) => hold.void(why)
-    Unknown(p)   => defer reconcile(p, every = 30s, until = hold.expiry) {
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
       Committed(r) => hold.post(r)
-      Aborted(r)   => hold.void(r)
-      Timeout      => escalate(hold)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
     }
   }
   Ok(())
@@ -55,12 +55,12 @@ flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF,0>, key: IdemKey) -> Result<(
 import rails::gsma
 rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject }
 
-type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF,0> }
+type Employee = { id: String, msisdn: Msisdn, salary: Amount<XAF, 0> }
 
 flow payroll(company: Wallet, staff: [Employee], batch: IdemKey) -> Result<(), Insufficient> {
   let total = sum(staff.map(e -> e.salary))
-  let pool  = company.reserve(total, expires = 2h)?
-  let parts = pool.split_by(staff, e -> e.salary)   // Σ parts == total, checked
+  let pool = company.reserve(total, expires = 2h)?
+  let parts = pool.split_by(staff, e -> e.salary) // Σ parts == total, checked
   for (e, part) in parts {
     pay_one(e, part, batch.derive(part.id))
   }
@@ -70,11 +70,11 @@ flow payroll(company: Wallet, staff: [Employee], batch: IdemKey) -> Result<(), I
 fn pay_one(e: Employee, part: Hold<XAF>, key: IdemKey) {
   match MTN_MoMo::credit(part, e.msisdn, key) {
     Committed(r) => part.post(r)
-    Aborted(why) => part.void(why)                   // salary returns to the company wallet
-    Unknown(p)   => defer reconcile(p, every = 1m, until = part.expiry) {
+    Aborted(why) => part.void(why) // salary returns to the company wallet
+    Unknown(p) => defer reconcile(p, every = 1m, until = part.expiry) {
       Committed(r) => part.post(r)
-      Aborted(r)   => part.void(r)
-      Timeout      => escalate(part)
+      Aborted(r) => part.void(r)
+      Timeout => escalate(part)
     }
   }
 }
@@ -90,28 +90,28 @@ account fx_dust: Account<USD>
 account payout_pool: Account<XAF>
 
 /// USD wallet (sender, in our ledger) → XAF mobile money (recipient).
-flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Result<(), Reason> {
-  let quote = fx::quote(USD, XAF, valid = 60s, max = usd)?  // Err → return; affine Quote
+flow remit(s: Sender, r: Msisdn, usd: Amount<USD, 2>, key: IdemKey) -> Result<(), Reason> {
+  let quote = fx::quote(USD, XAF, valid = 60s, max = usd)? // Err → return; affine Quote
 
-  let src   = s.wallet.reserve(usd, expires = 5m)?       // Insufficient → Err(reason)
-  let funds = src.capture()                            // Money<USD,2>, linear
+  let src = s.wallet.reserve(usd, expires = 5m)? // Insufficient → Err(reason)
+  let funds = src.capture() // Money<USD,2>, linear
   let (xaf, dust) = match convert(funds, quote, round = down) {
     Ok(converted) => converted
-    Err((why, back)) => {                              // the desk cannot convert: refund
+    Err((why, back)) => { // the desk cannot convert: refund
       s.wallet.credit(back)
       return Err(why.reason)
     }
   }
-  fx_dust.credit(dust)                                 // leftover cents must go somewhere
+  fx_dust.credit(dust) // leftover cents must go somewhere
 
   let out = payout_pool.hold_funds(xaf, expires = 10m) // Hold<XAF>
   match MTN_MoMo::credit(out, r, key) {
     Committed(rc) => out.post(rc)
-    Aborted(why)  => out.void(why)                     // funds stay in payout_pool; refund flow handles it
-    Unknown(p)    => defer reconcile(p, every = 30s, until = out.expiry) {
+    Aborted(why) => out.void(why) // funds stay in payout_pool; refund flow handles it
+    Unknown(p) => defer reconcile(p, every = 30s, until = out.expiry) {
       Committed(rc) => out.post(rc)
-      Aborted(rc)   => out.void(rc)
-      Timeout       => escalate(out)
+      Aborted(rc) => out.void(rc)
+      Timeout => escalate(out)
     }
   }
   Ok(())
@@ -123,33 +123,33 @@ flow remit(s: Sender, r: Msisdn, usd: Amount<USD,2>, key: IdemKey) -> Result<(),
 ```nolos
 import rails::gsma
 rail Orange_Money : GsmaMM_v1_2 { idempotency = reject, timeout = 3s }
-account revenue: Account<XAF>                  // ledger id in nolos.toml (ADR-0026)
+account revenue: Account<XAF> // ledger id in nolos.toml (ADR-0026)
 
-tariff cash_out_fee: Amount<XAF,0> -> Amount<XAF,0> {
-  0 XAF ..= 5000 XAF     => 100 XAF
+tariff cash_out_fee: Amount<XAF, 0> -> Amount<XAF, 0> {
+  0 XAF ..= 5000 XAF => 100 XAF
   5001 XAF ..= 50000 XAF => 1.5% round up
-  50001 XAF ..           => 750 XAF
+  50001 XAF .. => 750 XAF
 }
 
 /// Customer pays an agent from their Orange Money wallet; agent gives cash.
 @audit
-flow cash_out(c: Customer, a: Agent, amt: Amount<XAF,0>, key: IdemKey) {
-  let fee  = cash_out_fee(amt)
-  let hold = Orange_Money::expect(amt + fee, expires = 90s)   // on the collection account
+flow cash_out(c: Customer, a: Agent, amt: Amount<XAF, 0>, key: IdemKey) {
+  let fee = cash_out_fee(amt)
+  let hold = Orange_Money::expect(amt + fee, expires = 90s) // on the collection account
 
   match Orange_Money::debit(hold, c.msisdn, key) {
-    Committed(r) => settle(hold.post(r), a, amt)       // internal custody: post returns Money
+    Committed(r) => settle(hold.post(r), a, amt) // internal custody: post returns Money
     Aborted(why) => hold.void(why)
-    Unknown(p)   => defer reconcile(p, every = 20s, until = hold.expiry) {
+    Unknown(p) => defer reconcile(p, every = 20s, until = hold.expiry) {
       Committed(r) => settle(hold.post(r), a, amt)
-      Aborted(r)   => hold.void(r)
-      Timeout      => escalate(hold)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
     }
   }
 }
 
-fn settle(funds: Money<XAF,0>, a: Agent, amt: Amount<XAF,0>) {
-  let (to_agent, commission) = split(funds, [amt])     // commission is the Remainder
+fn settle(funds: Money<XAF, 0>, a: Agent, amt: Amount<XAF, 0>) {
+  let (to_agent, commission) = split(funds, [amt]) // commission is the Remainder
   a.float.credit(to_agent)
   revenue.credit(commission)
 }
@@ -163,22 +163,22 @@ rail MTN_MoMo : GsmaMM_v1_2 { idempotency = reject, timeout = 1500ms }
 account fees: Account<XAF>
 
 session ussd PayMerchant(180s, 182 chars) {
-  step ask_code   within 20s screen "Merchant code:" -> MerchantCode
-  step ask_amount within 20s screen "Amount to pay merchant {ask_code}:" -> Amount<XAF,0>
-  step confirm    within 30s screen "Pay {ask_amount} + 1% fee to {ask_code}? PIN:" -> Pin
-  step execute    within 4s  screen "Request received. You will get an SMS." {
+  step ask_code within 20s screen "Merchant code:" -> MerchantCode
+  step ask_amount within 20s screen "Amount to pay merchant {ask_code}:" -> Amount<XAF, 0>
+  step confirm within 30s screen "Pay {ask_amount} + 1% fee to {ask_code}? PIN:" -> Pin
+  step execute within 4s screen "Request received. You will get an SMS." {
     match customer.verify_pin(confirm) {
-      Ok(_)  => match Merchant::find(ask_code) {
+      Ok(_) => match Merchant::find(ask_code) {
         Some(m) => pay(customer, m, ask_amount, key)
-        None    => sms(customer.msisdn, "Unknown merchant {ask_code}")
+        None => sms(customer.msisdn, "Unknown merchant {ask_code}")
       }
       Err(_) => sms(customer.msisdn, "Wrong PIN, nothing was paid")
     }
   }
 }
 
-flow pay(c: Customer, m: Merchant, amt: Amount<XAF,0>, key: IdemKey) within 4s {
-  let fee  = amt.percent(1%, round = up)
+flow pay(c: Customer, m: Merchant, amt: Amount<XAF, 0>, key: IdemKey) within 4s {
+  let fee = amt.percent(1%, round = up)
   let hold = MTN_MoMo::expect(amt + fee, expires = 120s)
 
   match MTN_MoMo::debit(hold, c.msisdn, key) {
@@ -187,15 +187,15 @@ flow pay(c: Customer, m: Merchant, amt: Amount<XAF,0>, key: IdemKey) within 4s {
       sms(c.msisdn, "Paid {amt} to {m.name}")
     }
     Aborted(why) => hold.void(why)
-    Unknown(p)   => defer reconcile(p, every = 30s, until = hold.expiry) {
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
       Committed(r) => pay_out(hold.post(r), m, amt)
-      Aborted(r)   => hold.void(r)
-      Timeout      => escalate(hold)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
     }
   }
 }
 
-fn pay_out(funds: Money<XAF,0>, m: Merchant, amt: Amount<XAF,0>) {
+fn pay_out(funds: Money<XAF, 0>, m: Merchant, amt: Amount<XAF, 0>) {
   let (to_m, fee) = split(funds, [amt])
   m.wallet.credit(to_m)
   fees.credit(fee)
@@ -209,9 +209,9 @@ flow prepare_offline(w: Wallet, d: Device) -> Allowance<XAF> {
   w.grant_allowance(d, limit = 20000 XAF, valid = 48h)
 }
 
-flow offline_pay(al: Allowance<XAF>, m: Merchant, amt: Amount<XAF,0>) -> Allowance<XAF> {
-  let (spent, rest) = al.spend(amt)?     // spent: Money<XAF,0>; fails if amt > remaining
-  m.pending.queue(spent)                 // settled when either side reconnects
+flow offline_pay(al: Allowance<XAF>, m: Merchant, amt: Amount<XAF, 0>) -> Allowance<XAF> {
+  let (spent, rest) = al.spend(amt)? // spent: Money<XAF,0>; fails if amt > remaining
+  m.pending.queue(spent) // settled when either side reconnects
   rest
 }
 ```
@@ -224,11 +224,11 @@ import cash_out::Orange_Money
 
 @test
 fn cash_out_survives_late_success() {
-  let sim    = simulate(Orange_Money, [timeout, late_success(after = 75s)])
+  let sim = simulate(Orange_Money, [timeout, late_success(after = 75s)])
   let before = sim.balance(test_customer)
   cash_out(test_customer, test_agent, 5000 XAF, IdemKey::new())
   sim.run_until_idle()
-  assert(sim.balance(test_customer) + 5100 XAF == before)   // charged once, not twice
+  assert(sim.balance(test_customer) + 5100 XAF == before) // charged once, not twice
   assert(ledger.balanced())
 }
 ```

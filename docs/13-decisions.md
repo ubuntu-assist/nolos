@@ -2977,6 +2977,44 @@ to migrate (Q1–Q7) was not approved: measure first.
 - The M5 item "Migrate driver to `salsa`" is deferred by this ADR, not done.
 - `criterion` (=0.8.2, without plots or rayon) is a dev-dependency of `nolos-driver`.
 
+## ADR-0054 — The formatter: one layout from the tree, comments kept, examples reformatted
+**Status:** Accepted
+**Context:** Prompt 41 adds `nolos fmt [--check]` and runs `--check` on `examples/` and `rails/`
+in CI. The examples were hand-aligned (`step ask_code   within 20s`, `let fee  =`, trailing
+comments in a column), which no formatter produces, and they feed span-carrying snapshots. Of
+three options (reformat them once; check only `rails/`; keep alignment in the formatter), option
+(a) was approved (L2).
+
+**Decision:**
+- **Programs** are printed from the syntax tree (`nolos-fmt`): two spaces per level, one
+  statement, match or defer arm, session step, tariff row or record field per line, a single
+  space around binary operators and `=>`, after commas and colons, and none inside brackets.
+  Parentheses are put back exactly where precedence needs them (the tree does not keep them): a
+  lambda as an operand, a lower-binding operand, either operand of a comparison. Literals keep
+  their source text, and string text its escapes. The last expression statement of a block with
+  no value keeps its `;` (`02` §3.2). A record type stays on one line up to 100 characters.
+- **Comments** are not in the tree; they are what lies between tokens (`//` lines and nestable
+  `/* */` blocks), and a doc comment attached to no item. Each is put back: a trailing one at the
+  end of the line its construct prints on, an own-line one before the construct that follows it.
+  One blank line is kept where the source had at least one between items, statements, arms,
+  steps or rows; none at the start of a block or before its `}`. Doc lines and annotations keep
+  their order, even interleaved.
+- **Adapters** (`.rail.nolos`) are line-oriented: each line keeps its tokens and comments; only
+  indentation (two spaces per brace, two more inside an `op` section) and spacing change.
+- **Broken code is refused.** A file that does not lex, parse or load is reported and left alone.
+- **Guarantees, tested** (`crates/nolos-fmt/tests/roundtrip.rs`): on every file of `examples/`,
+  `rails/` and `tests/` that parses, and every snippet of `docs/12`, the formatted text parses to
+  the same syntax tree (an adapter loads to the same adapter), keeps every comment, and is a
+  fixed point (`format(format(x)) == format(x)`).
+- **L2:** `examples/`, `rails/` and the `docs/12` snippets are reformatted once; `tests/`
+  inputs are not touched. Only the lexer's example snapshots change (token spans); the parser,
+  check, MIR, IR and codegen snapshots of the examples are byte-identical, which shows the trees
+  are unchanged. `08` §1 shows the reformatted adapters. CI runs
+  `nolos fmt --check examples rails`.
+
+**Consequences:**
+- `nolos fmt` is implemented; `nolos lsp` comes with the language server (prompt 41).
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

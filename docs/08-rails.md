@@ -16,18 +16,18 @@ is built in (ADR-0045).
 /// A generic payment aggregator (PawaPay or Paystack style: create, then a callback or a status):
 /// `import rails::aggregator` (`08` §1, ADR-0045). Our key is the aggregator's id for the request.
 adapter Aggregator_Generic {
-  idempotency = reject            // a repeated id is refused (409): delivered as Unknown, no lookup
+  idempotency = reject // a repeated id is refused (409): delivered as Unknown, no lookup
   async = callback | poll
   timeout = 5s
-  aborts_final = true             // a reported failure is final (ADR-0022)
-  not_found_final_after = 120s    // a lookup "not found" this long after the request is final (A4)
-  idempotency_retention = 30d     // how long the aggregator remembers an id
+  aborts_final = true // a reported failure is final (ADR-0022)
+  not_found_final_after = 120s // a lookup "not found" this long after the request is final (A4)
+  idempotency_retention = 30d // how long the aggregator remembers an id
 
   op payout(hold: Hold<C, h>, to: Msisdn, key: IdemKey) -> Outcome<h>
-    custody = outbound            // Committed: the funds have left through the aggregator
+    custody = outbound // Committed: the funds have left through the aggregator
     http POST "/payouts"
     status GET "/payouts/{key}"
-    lookup GET "/payouts/{key}"   // id = key: key-addressable (ADR-0025)
+    lookup GET "/payouts/{key}" // id = key: key-addressable (ADR-0025)
     request {
       id: key,
       amount: hold.amount,
@@ -37,7 +37,7 @@ adapter Aggregator_Generic {
     response {
       status = $.status,
       reference = $.providerReference,
-      key = $.id,                   // our key, echoed: an answer about another request is Unknown
+      key = $.id, // our key, echoed: an answer about another request is Unknown
       amount = $.amount,
       reason = $.failureReason,
     }
@@ -51,10 +51,10 @@ adapter Aggregator_Generic {
     }
 
   op charge(c: Collection<R, C, h>, payer: Msisdn, key: IdemKey) -> Outcome<h>
-    custody = internal            // Committed: the funds are deposited in our collection account
+    custody = internal // Committed: the funds are deposited in our collection account
     http POST "/charges"
     status GET "/charges/{key}"
-    lookup GET "/charges/{key}"   // id = key: key-addressable (ADR-0025)
+    lookup GET "/charges/{key}" // id = key: key-addressable (ADR-0025)
     request {
       id: key,
       amount: c.amount,
@@ -82,17 +82,17 @@ adapter Aggregator_Generic {
 ```nolos
 /// GSMA Mobile Money API v1.2 (subset): `import rails::gsma` (`08` §1, ADR-0037).
 adapter GsmaMM_v1_2 {
-  idempotency = reject            // a duplicate correlation id is rejected: delivered as Unknown
+  idempotency = reject // a duplicate correlation id is rejected: delivered as Unknown
   async = callback | poll
-  timeout = 3s                    // worst-case synchronous latency per call (G4, M5)
+  timeout = 3s // worst-case synchronous latency per call (G4, M5)
   max_status_polls = 20
-  aborts_final = true             // a reported failure is final (ADR-0022)
-  not_found_final_after = 60s     // a lookup "not found" this long after the request is final (A4)
-  idempotency_retention = 7d      // how long the rail remembers a correlation id
-  key_header = "X-CorrelationID"  // the idempotency key travels as a header
+  aborts_final = true // a reported failure is final (ADR-0022)
+  not_found_final_after = 60s // a lookup "not found" this long after the request is final (A4)
+  idempotency_retention = 7d // how long the rail remembers a correlation id
+  key_header = "X-CorrelationID" // the idempotency key travels as a header
 
   op debit(c: Collection<R, C, h>, payer: Msisdn, key: IdemKey) -> Outcome<h>
-    custody = internal            // Committed: the funds are deposited in our collection account
+    custody = internal // Committed: the funds are deposited in our collection account
     http POST "/transactions/type/merchantpay"
     status GET "/requeststates/{serverCorrelationId}"
     lookup GET "/responses/{key}"
@@ -112,7 +112,7 @@ adapter GsmaMM_v1_2 {
     map_state { "completed" => Committed, "failed" => Aborted, "pending" => Unknown, _ => Unknown }
 
   op credit(hold: Hold<C, h>, to: Msisdn, key: IdemKey) -> Outcome<h>
-    custody = outbound            // Committed: the funds have left through the rail
+    custody = outbound // Committed: the funds have left through the rail
     http POST "/transactions/type/disbursement"
     status GET "/requeststates/{serverCorrelationId}"
     lookup GET "/responses/{key}"
@@ -136,7 +136,7 @@ adapter GsmaMM_v1_2 {
 ```nolos
 /// Mojaloop FSPIOP v1.1 (subset): `import rails::mojaloop` (`08` §1, ADR-0037).
 adapter Mojaloop_FSPIOP_v1_1 {
-  idempotency = replay            // a duplicate POST re-sends the same callback
+  idempotency = replay // a duplicate POST re-sends the same callback
   async = callback
   timeout = 2s
   not_found_final_after = 30s
@@ -146,7 +146,7 @@ adapter Mojaloop_FSPIOP_v1_1 {
     custody = outbound
     http POST "/transfers"
     status GET "/transfers/{key}"
-    lookup GET "/transfers/{key}"   // transferId = key: key-addressable (ADR-0025)
+    lookup GET "/transfers/{key}" // transferId = key: key-addressable (ADR-0025)
     request {
       transferId: key,
       payee: { partyIdInfo: { partyIdType: "MSISDN", partyIdentifier: payee } },
@@ -155,7 +155,7 @@ adapter Mojaloop_FSPIOP_v1_1 {
     response {
       status = $.transferState,
       reference = $.transferId,
-      key = $.transferId,             // our key, echoed: an answer about another transfer is Unknown
+      key = $.transferId, // our key, echoed: an answer about another transfer is Unknown
       amount = $.amount.amount,
     }
     map_state {

@@ -83,7 +83,8 @@ nolos check  <files|dir>                          diagnostics only
 nolos build  <files|dir> --target ts|kotlin|go --out DIR
 nolos test   <files|dir> [--simulate faults]      run @test fns on nolos-sim (ADR-0047); a file
                                                  without them runs its flows with fixtures
-nolos fmt    <files|dir> [--check]
+nolos fmt    <files|dir> [--check]                format .nolos and .rail.nolos (ADR-0054); with
+                                                 --check, list unformatted files, change nothing
 nolos explain N0102                               long-form docs for a code
 nolos ir     <file>                               dump Nolos IR (debug)
 nolos lsp                                         start language server (stdio)

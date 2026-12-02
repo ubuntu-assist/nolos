@@ -577,6 +577,7 @@ dependencies = [
  "nolos-currency",
  "nolos-diagnostics",
  "nolos-driver",
+ "nolos-fmt",
  "nolos-hir",
  "nolos-ir",
  "nolos-rails",
@@ -642,6 +643,15 @@ dependencies = [
 [[package]]
 name = "nolos-fmt"
 version = "0.0.0"
+dependencies = [
+ "nolos-currency",
+ "nolos-diagnostics",
+ "nolos-lexer",
+ "nolos-parser",
+ "nolos-rails",
+ "nolos-span",
+ "nolos-syntax",
+]
 
 [[package]]
 name = "nolos-hir"
