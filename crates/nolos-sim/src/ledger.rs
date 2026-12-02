@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use nolos_currency::CurrencyTable;
 
+pub use crate::resolve::{ResolutionRec, SuspenseRec};
 use crate::value::{divide, pow10, Amount, HoldKind, HoldRef, Rounding, Value};
 use crate::SimError;
 
@@ -29,6 +30,12 @@ pub enum HoldState {
     Escalated,
     /// Expired before it was sent.
     Expired,
+    /// Resolved by a person: delivered, in full or in part (ADR-0058).
+    Delivered,
+    /// Resolved by a person: refunded to its source.
+    Refunded,
+    /// A collection resolved by a person: received, or not received.
+    Resolved,
 }
 
 /// One leg of a transaction.
@@ -98,6 +105,8 @@ pub struct Unattributed {
     pub amount: Amount,
     /// The rail's reference.
     pub rail_ref: String,
+    /// Attributed by a resolution, and released to its destination.
+    pub released: bool,
 }
 
 /// Accounts that pay to or receive from outside the ledger, so may go negative.
@@ -122,6 +131,12 @@ pub struct Ledger {
     pub unattributed: Vec<Unattributed>,
     /// Every escalation, in order.
     pub escalations: Vec<Escalation>,
+    /// Money in suspense, one record per escalation of money.
+    pub suspense: Vec<SuspenseRec>,
+    /// Every resolution, in order (ADR-0058).
+    pub resolutions: Vec<ResolutionRec>,
+    /// `[escalation] second_approver_above`, per currency, in minor units.
+    pub second_approver_above: BTreeMap<String, i128>,
     escalation_of: BTreeMap<String, String>,
     exceptions: BTreeSet<(String, String)>,
     /// Keys bound by write-ahead.
@@ -153,6 +168,9 @@ impl Ledger {
             deposits: BTreeMap::new(),
             unattributed: Vec::new(),
             escalations: Vec::new(),
+            suspense: Vec::new(),
+            resolutions: Vec::new(),
+            second_approver_above: BTreeMap::new(),
             escalation_of: BTreeMap::new(),
             exceptions: BTreeSet::new(),
             keys: BTreeMap::new(),
@@ -198,7 +216,13 @@ impl Ledger {
         self.balances.iter()
     }
 
-    fn mv(&mut self, from: &str, to: &str, currency: &str, minor: i128) -> Result<(), SimError> {
+    pub(crate) fn mv(
+        &mut self,
+        from: &str,
+        to: &str,
+        currency: &str,
+        minor: i128,
+    ) -> Result<(), SimError> {
         if minor < 0 {
             return Err(SimError::Runtime(format!("a negative move of {minor}")));
         }
@@ -538,6 +562,7 @@ impl Ledger {
                 binding: r.binding.unwrap_or_else(|| "?".into()),
                 amount: Amount::of(r.deposited, &r.amount.currency, r.amount.scale)?,
                 rail_ref: format!("void:{}", hold.id),
+                released: false,
             });
         }
         Ok(())
@@ -709,6 +734,11 @@ impl Ledger {
             Value::Money { .. } | Value::Remainder { .. } => {
                 let a = self.spend(target)?;
                 self.mv("custody", "suspense", &a.currency, a.minor)?;
+                self.suspense.push(SuspenseRec {
+                    escalation: id.clone(),
+                    amount: a,
+                    released: false,
+                });
                 ("suspense", None)
             }
             Value::Probe { .. } => ("probe", None),
@@ -826,7 +856,12 @@ impl Ledger {
         });
         if let Some(id) = id {
             if let Some(r) = self.holds.get_mut(&id) {
-                let open = matches!(r.state, HoldState::Pending | HoldState::Reserved);
+                // An escalated collection is still open: a person resolves it with its deposit
+                // (`01` §11, ADR-0058).
+                let open = matches!(
+                    r.state,
+                    HoldState::Pending | HoldState::Reserved | HoldState::Escalated
+                );
                 if r.kind == HoldKind::Collection
                     && r.binding.as_deref() == Some(binding)
                     && r.amount.currency == amount.currency
@@ -847,6 +882,7 @@ impl Ledger {
                 binding: binding.to_owned(),
                 amount: Amount::of(left, &amount.currency, amount.scale)?,
                 rail_ref: rail_ref.to_owned(),
+                released: false,
             });
         }
         self.deposits.insert(k, (collection, amount.minor));

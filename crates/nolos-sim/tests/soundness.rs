@@ -15,7 +15,9 @@ use std::fs;
 
 use nolos_currency::CurrencyTable;
 use nolos_driver::SourceModule;
+use nolos_sim::check::{after, unresolved};
 use nolos_sim::faults::FaultSet;
+use nolos_sim::resolve::resolve_all;
 use nolos_sim::testing::{run_case, TestRun, CUSTOMER};
 use nolos_sim::value::Decimal;
 use nolos_sim::world::World;
@@ -126,6 +128,9 @@ struct Case {
     switch: Vec<Fault>,
     momo: Vec<Fault>,
     process: Vec<Fault>,
+    /// After the run, the operations team resolves what it left, with this XAF threshold for
+    /// a second approver (ADR-0058, Q-R4); `None`: no resolution.
+    resolve: Option<u32>,
 }
 
 // --- strategies ---------------------------------------------------------------------------------
@@ -255,9 +260,10 @@ fn case() -> impl Strategy<Value = Case> {
         binding_faults(),
         binding_faults(),
         process_faults(),
+        prop_oneof![1 => Just(None), 3 => amt().prop_map(Some)],
     )
         .prop_map(
-            |((body, within), wallet, usd, net, gross, switch, momo, process)| Case {
+            |((body, within), wallet, usd, net, gross, switch, momo, process, resolve)| Case {
                 body,
                 within,
                 wallet,
@@ -267,6 +273,7 @@ fn case() -> impl Strategy<Value = Case> {
                 switch,
                 momo,
                 process,
+                resolve,
             },
         )
 }
@@ -567,6 +574,7 @@ impl Case {
         let _ = writeln!(h, "// Switch: {}", list(&self.switch));
         let _ = writeln!(h, "// Momo: {}", list(&self.momo));
         let _ = writeln!(h, "// process: {}", list(&self.process));
+        let _ = writeln!(h, "// resolve: {:?}", self.resolve);
         h
     }
 }
@@ -685,7 +693,29 @@ fn run(case: &Case, source: &str) -> Result<bool, String> {
         &by_binding,
         &faults(&case.process),
     );
-    verdict(case, &r).map(|()| true)
+    verdict(case, &r)?;
+    let Some(threshold) = case.resolve else {
+        return Ok(true);
+    };
+    // Q-R4: the run's escalations resolved, then every invariant again, and no orphan.
+    let mut w = r.world.as_deref().ok_or("the run left no world")?.clone();
+    w.ledger
+        .second_approver_above
+        .insert("XAF".into(), i128::from(threshold));
+    resolve_all(&mut w, &p).map_err(|e| format!("resolution did not end: {e}"))?;
+    let mut violations = after(&w);
+    violations.extend(unresolved(&w));
+    let resolved = TestRun {
+        name: r.name.clone(),
+        fault: r.fault.clone(),
+        result: Ok(()),
+        violations,
+        world: Some(Box::new(w)),
+        effects: r.effects,
+    };
+    verdict(case, &resolved)
+        .map(|()| true)
+        .map_err(|e| format!("after resolution: {e}"))
 }
 
 /// ADR-0049 decisions 1 and 3: the run ended, and broke nothing; with
@@ -833,6 +863,15 @@ fn regressions_hold() {
             switch: parse_faults(&field("Switch")),
             momo: parse_faults(&field("Momo")),
             process: parse_faults(&field("process")),
+            // Cases older than ADR-0058 have no `// resolve:` line: they are resolved too.
+            resolve: source
+                .lines()
+                .find_map(|l| l.strip_prefix("// resolve: "))
+                .map_or(Some(1_000), |r| {
+                    r.strip_prefix("Some(")
+                        .and_then(|n| n.strip_suffix(')'))
+                        .map(|n| n.parse().unwrap())
+                }),
         };
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         match run(&case, &source) {

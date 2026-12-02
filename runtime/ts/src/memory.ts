@@ -9,6 +9,18 @@ import { err, ok, Result } from "./outcome.js";
 import { Quote } from "./quote.js";
 import { divide, pow10, Rounding } from "./rounding.js";
 import { JsonValue } from "./jcs.js";
+import * as res from "./memory-resolution.js";
+import {
+  DepositView,
+  EscalationRecord,
+  KeyRecord,
+  plain,
+  Proposal,
+  ResolutionPlan,
+  ResolutionRecord,
+  ResolutionStore,
+  Subject,
+} from "./resolution.js";
 
 /** One leg of a double-entry transaction. */
 export interface Entry {
@@ -35,10 +47,14 @@ interface HoldRecord {
 }
 
 interface Unattributed {
+  id: string;
   binding: string;
   currency: string;
   minor: bigint;
   railRef: string;
+  createdAt: number;
+  status: "open" | "released";
+  destination?: string;
 }
 
 interface State {
@@ -47,8 +63,13 @@ interface State {
   holds: Map<string, HoldRecord>;
   deposits: Map<string, DepositResult>;
   unattributed: Unattributed[];
-  suspense: { currency: string; minor: bigint; escalation: string }[];
+  suspense: { currency: string; minor: bigint; escalation: string; originTx: number; status: "open" | "released"; destination?: string }[];
   escalations: Escalation[];
+  /** Each escalation's record, as `07` §2 persists it (ADR-0058). */
+  meta: Map<string, res.EscalationMeta>;
+  resolutions: Map<string, res.StoredResolution>;
+  evidenceUsed: Set<string>;
+  proposals: Proposal[];
   /** The escalation of each escalated hold or collection. */
   escalationOf: Map<string, string>;
   /** `holdId|cause` of each reconciliation exception opened (ADR-0044 decision 6). */
@@ -67,7 +88,7 @@ const key = (account: string, currency: string) => `${account}|${currency}`;
  * A complete ledger in memory: the reference the other backends are tested against
  * (ADR-0034 decision 11). Every operation is a balanced double-entry transaction.
  */
-export class InMemoryLedger implements Ledger {
+export class InMemoryLedger implements Ledger, ResolutionStore {
   /** Shared by every handle on this ledger, so a transaction's handle sees the same state. */
   private readonly st: {
     s: State;
@@ -84,6 +105,10 @@ export class InMemoryLedger implements Ledger {
       unattributed: [],
       suspense: [],
       escalations: [],
+      meta: new Map(),
+      resolutions: new Map(),
+      evidenceUsed: new Set(),
+      proposals: [],
       exceptions: new Set(),
       escalationOf: new Map(),
       keys: new Map(),
@@ -141,9 +166,11 @@ export class InMemoryLedger implements Ledger {
     return this.st.s.balances.get(key(account, currency)) ?? 0n;
   }
 
-  /** Every unattributed record of `binding`. */
-  unattributedOf(binding: string): readonly { currency: string; minor: bigint; railRef: string }[] {
-    return this.st.s.unattributed.filter((u) => u.binding === binding);
+  /** Every open unattributed record of `binding`. */
+  unattributedOf(binding: string): readonly { binding: string; currency: string; minor: bigint; railRef: string }[] {
+    return this.st.s.unattributed
+      .filter((u) => u.binding === binding && u.status === "open")
+      .map((u) => ({ binding: u.binding, currency: u.currency, minor: u.minor, railRef: u.railRef }));
   }
 
   /**
@@ -276,7 +303,7 @@ export class InMemoryLedger implements Ledger {
 
   private unattributedTotal(binding: string, currency: string): bigint {
     return this.st.s.unattributed
-      .filter((u) => u.binding === binding && u.currency === currency)
+      .filter((u) => u.binding === binding && u.currency === currency && u.status === "open")
       .reduce((a, u) => a + u.minor, 0n);
   }
 
@@ -388,10 +415,13 @@ export class InMemoryLedger implements Ledger {
       } else if (r.deposited > 0n) {
         // A deposit for a collection that will not be posted is nobody's (ADR-0025).
         this.st.s.unattributed.push({
+          id: this.id("u"),
           binding: r.binding ?? "?",
           currency: r.currency,
           minor: r.deposited,
           railRef: `void:${hold.id}`,
+          createdAt: this.clock.now(),
+          status: "open",
         });
       }
     });
@@ -492,15 +522,25 @@ export class InMemoryLedger implements Ledger {
     return this.run(() => {
       const id = this.id("e");
       let kind: Escalation["kind"];
+      let refId: string | null = null;
+      let payload: Record<string, unknown>;
       if (target instanceof Money || target instanceof Remainder) {
         invariant(evidence === undefined, "money is escalated without evidence");
         this.use(target, target instanceof Money ? "Money" : "Remainder");
         this.move("custody", "suspense", target.amount.currency, target.amount.minor);
-        this.st.s.suspense.push({ currency: target.amount.currency, minor: target.amount.minor, escalation: id });
+        this.st.s.suspense.push({
+          currency: target.amount.currency,
+          minor: target.amount.minor,
+          escalation: id,
+          originTx: this.st.tx?.id ?? 0,
+          status: "open",
+        });
         kind = "suspense";
+        payload = { amount: target.amount };
       } else if (target instanceof Probe) {
         invariant(evidence === undefined, "a probe is its own evidence");
         kind = "probe";
+        payload = { binding: target.binding, key: target.key };
       } else {
         const r = this.record(target);
         this.expectState(target, r, "Reserved", "Pending");
@@ -509,8 +549,12 @@ export class InMemoryLedger implements Ledger {
         }
         r.state = "Escalated";
         kind = r.kind;
+        refId = target.id;
+        payload = res.escalationPayload(evidence);
         this.st.s.escalationOf.set(target.id, id);
       }
+      const full = plain(context === undefined ? payload : { ...payload, context });
+      this.st.s.meta.set(id, { refId, payload: full, status: "open", createdAt: this.clock.now() });
       const escalation: Escalation = Object.freeze(context === undefined ? { id, kind } : { id, kind, context });
       this.st.s.escalations.push(escalation);
       return escalation;
@@ -564,6 +608,7 @@ export class InMemoryLedger implements Ledger {
       const id = this.id("e");
       const full = { cause, holdId, ...(context === undefined ? {} : { detail: context }) };
       const escalation: Escalation = Object.freeze({ id, kind: "exception", context: full });
+      this.st.s.meta.set(id, { refId: holdId, payload: plain({ context: full }), status: "open", createdAt: this.clock.now() });
       this.st.s.exceptions.add(k);
       this.st.s.escalations.push(escalation);
       return escalation;
@@ -603,7 +648,9 @@ export class InMemoryLedger implements Ledger {
       // ADR-0049: only the collection the key names, never a guess such as the oldest open one.
       const id = key === undefined ? undefined : this.st.s.keys.get(`${binding}|${key}`)?.hold;
       const r = id === undefined ? undefined : this.st.s.holds.get(id);
-      const open = r !== undefined && (r.state === "Pending" || r.state === "Reserved");
+      // An escalated collection is still open: its deposit is what a person resolves it with
+      // (`01` §11, ADR-0058). Only a closed one's goes to `U(K)`.
+      const open = r !== undefined && (r.state === "Pending" || r.state === "Reserved" || r.state === "Escalated");
       if (r !== undefined && id !== undefined && open && r.kind === "collection" && r.binding === binding && r.currency === amount.currency) {
         // Up to its expected amount; the excess goes to `U(K)`.
         const room = r.minor - r.deposited;
@@ -615,7 +662,15 @@ export class InMemoryLedger implements Ledger {
         }
       }
       if (left > 0n) {
-        this.st.s.unattributed.push({ binding, currency: amount.currency, minor: left, railRef });
+        this.st.s.unattributed.push({
+          id: this.id("u"),
+          binding,
+          currency: amount.currency,
+          minor: left,
+          railRef,
+          createdAt: this.clock.now(),
+          status: "open",
+        });
       }
       const result: DepositResult = {
         ...(collection === undefined ? {} : { collection }),
@@ -654,6 +709,58 @@ export class InMemoryLedger implements Ledger {
     return this.record(hold).state;
   }
 
+  // --- resolving escalations (ADR-0058) -------------------------------------------------------
+
+  async escalationList(status?: EscalationRecord["status"]): Promise<EscalationRecord[]> {
+    await this.gate();
+    return res.escalationList(this.st.s, status);
+  }
+
+  async subject(target: string): Promise<Subject | undefined> {
+    await this.gate();
+    return res.subject(this.st.s, target);
+  }
+
+  async keyRecord(binding: string, key: string): Promise<KeyRecord | undefined> {
+    await this.gate();
+    const k = this.st.s.keys.get(`${binding}|${key}`);
+    return k === undefined ? undefined : { holdId: k.hold, at: k.at, ...(k.neverReceivedAt === undefined ? {} : { neverReceivedAt: k.neverReceivedAt }) };
+  }
+
+  async depositView(binding: string, railRef: string): Promise<DepositView | undefined> {
+    await this.gate();
+    return res.depositView(this.st.s, binding, railRef);
+  }
+
+  async applyResolution(plan: ResolutionPlan): Promise<void> {
+    await this.gate();
+    this.run(() => res.applyResolution(this.st.s, plan, (f, t, c, m) => this.move(f, t, c, m)));
+  }
+
+  async resolutionOf(target: string): Promise<ResolutionRecord | undefined> {
+    await this.gate();
+    return res.resolutionOf(this.st.s, target);
+  }
+
+  async addProposal(p: Omit<Proposal, "id" | "status">): Promise<Proposal> {
+    await this.gate();
+    return this.run(() => {
+      const proposal: Proposal = { ...p, evidence: { ...p.evidence }, id: this.id("p"), status: "open" };
+      this.st.s.proposals.push(proposal);
+      return proposal;
+    });
+  }
+
+  async proposal(id: string): Promise<Proposal | undefined> {
+    await this.gate();
+    return this.st.s.proposals.find((p) => p.id === id);
+  }
+
+  async proposalList(status?: Proposal["status"]): Promise<Proposal[]> {
+    await this.gate();
+    return this.st.s.proposals.filter((p) => status === undefined || p.status === status);
+  }
+
   /** Waits while a transaction this handle is not part of is running. */
   private async gate(): Promise<void> {
     while (!this.inside && this.st.tx !== undefined) {
@@ -686,3 +793,4 @@ export class InMemoryLedger implements Ledger {
     return turn;
   }
 }
+

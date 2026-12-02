@@ -1,0 +1,6 @@
+[escalation]
+second_approver_above = { XAF = "1000000 XAF" }
+
+[escalation.destinations]
+suspense = { XAF = "acct:suspense-xaf" }
+unattributed = { XAF = "acct:unattributed-xaf" }

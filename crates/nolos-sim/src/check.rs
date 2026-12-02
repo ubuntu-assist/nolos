@@ -69,10 +69,31 @@ pub fn conservation(w: &World) -> Vec<String> {
             out.push(format!("hold {id} ({:?}) holds {has}, not {want}", r.state));
         }
     }
+    // Suspense holds exactly the records not released yet (ADR-0025, ADR-0058).
+    let mut open: BTreeMap<String, i128> = BTreeMap::new();
+    for s in w.ledger.suspense.iter().filter(|s| !s.released) {
+        *open.entry(s.amount.currency.clone()).or_default() += s.amount.minor;
+    }
+    for ((account, c), b) in w.ledger.balances() {
+        if account == "suspense" && open.get(c).copied().unwrap_or(0) != *b {
+            out.push(format!(
+                "suspense holds {b} {c}, but its open records add up to {}",
+                open.get(c).copied().unwrap_or(0)
+            ));
+        }
+    }
+    for (c, n) in &open {
+        if w.ledger.raw("suspense", c) == 0 && *n != 0 {
+            out.push(format!(
+                "suspense holds 0 {c}, but its open records add up to {n}"
+            ));
+        }
+    }
     out
 }
 
-/// Every invariant but crash equivalence, once a scenario is done.
+/// Every invariant but crash equivalence and no orphan after resolution, once a scenario is
+/// done.
 pub fn after(w: &World) -> Vec<Violation> {
     let mut out: Vec<Violation> = conservation(w)
         .into_iter()
@@ -116,6 +137,38 @@ pub fn after(w: &World) -> Vec<Violation> {
                     format!("hold {id} is voided, but its rail has {other:?}"),
                 ),
             },
+            // Resolutions (ADR-0058): a delivered hold, or a received collection, was committed
+            // by its rail; a refunded hold, or a collection not received, was not.
+            HoldState::Delivered => match req {
+                Some(q) if q.hold == *id && matches!(q.fate, Final::Committed(_)) => {}
+                other => v(
+                    "agreement",
+                    format!("hold {id} was resolved as delivered, but its rail has {other:?}"),
+                ),
+            },
+            HoldState::Refunded => match req {
+                Some(q) if bound_here && q.hold == *id && !matches!(q.fate, Final::Aborted(_)) => {
+                    v(
+                        "agreement",
+                        format!("hold {id} was refunded, but its rail has {:?}", q.fate),
+                    )
+                }
+                _ => {}
+            },
+            HoldState::Resolved => {
+                let committed =
+                    req.is_some_and(|q| bound_here && matches!(q.fate, Final::Committed(_)));
+                if committed != (r.deposited > 0) {
+                    v(
+                        "agreement",
+                        format!(
+                            "collection {id} was resolved with a deposit of {}, but its rail has {:?}",
+                            r.deposited,
+                            req.map(|q| &q.fate)
+                        ),
+                    );
+                }
+            }
             _ => {}
         }
     }
@@ -146,6 +199,135 @@ pub fn after(w: &World) -> Vec<Violation> {
         if !sent.insert(s) {
             v("sms twice", format!("`{s}` was sent twice"));
         }
+    }
+    out.extend(resolution(w));
+    out
+}
+
+/// Evidence once and maker-checker, over every resolution (ADR-0058): no evidence resolved two
+/// targets, nothing was resolved twice, and a resolution weighing more than its currency's
+/// `second_approver_above`, or in a currency with none, has two different approvers.
+pub fn resolution(w: &World) -> Vec<Violation> {
+    let mut out = Vec::new();
+    let mut evidence: BTreeMap<&(&'static str, String), &str> = BTreeMap::new();
+    let mut targets = BTreeSet::new();
+    for r in &w.ledger.resolutions {
+        if !targets.insert(&r.target) {
+            out.push(Violation {
+                invariant: "evidence once",
+                detail: format!("{} was resolved twice", r.target),
+            });
+        }
+        if let Some(other) = evidence.insert(&r.evidence, &r.target) {
+            out.push(Violation {
+                invariant: "evidence once",
+                detail: format!(
+                    "{} {} resolved both {other} and {}",
+                    r.evidence.0, r.evidence.1, r.target
+                ),
+            });
+        }
+        let Some(a) = &r.weight else { continue };
+        let two = match w.ledger.second_approver_above.get(&a.currency) {
+            Some(t) => a.minor > *t,
+            None => true,
+        };
+        let distinct: BTreeSet<&String> = r.approvers.iter().collect();
+        if two && distinct.len() < 2 {
+            out.push(Violation {
+                invariant: "maker-checker",
+                detail: format!(
+                    "{} moved {} {} with approvers {:?}",
+                    r.target, a.minor, a.currency, r.approvers
+                ),
+            });
+        }
+    }
+    out
+}
+
+/// No orphan after resolution (ADR-0058): once the rails have settled and the team has resolved,
+/// nothing whose evidence is final is left open. A request the rail never decides
+/// (`stuck_pending`), a collection whose deposit contradicts its rail, a plain probe, and an
+/// exception whose hold is still open may stay.
+pub fn unresolved(w: &World) -> Vec<Violation> {
+    let mut out = Vec::new();
+    let done = |t: &str| w.ledger.resolutions.iter().any(|r| r.target == t);
+    let mut v = |detail: String| {
+        out.push(Violation {
+            invariant: "no orphan",
+            detail,
+        })
+    };
+    for e in &w.ledger.escalations {
+        if done(&e.id) {
+            continue;
+        }
+        let Some(h) = e
+            .hold
+            .as_ref()
+            .and_then(|h| w.ledger.holds.get(h).map(|r| (h, r)))
+        else {
+            continue;
+        };
+        let (id, r) = h;
+        match e.kind {
+            "hold" | "collection" if r.state == HoldState::Escalated => {
+                let (Some(b), Some(k)) = (&r.binding, &r.key) else {
+                    v(format!(
+                        "escalation {} of {id}, never sent, is still open",
+                        e.id
+                    ));
+                    continue;
+                };
+                let key = (b.clone(), k.clone());
+                let mine = w.ledger.keys.get(&key).is_some_and(|x| &x.hold == id);
+                let fate = w.rails.requests.get(&key).map(|q| &q.fate);
+                let decided = match fate {
+                    _ if !mine => true,
+                    None => true,
+                    Some(Final::Pending(_)) => false,
+                    Some(Final::Committed(_)) => r.kind != HoldKind::Collection || r.deposited > 0,
+                    Some(Final::Aborted(_)) => r.kind != HoldKind::Collection || r.deposited == 0,
+                };
+                if decided {
+                    v(format!(
+                        "escalation {} of {id} is still open, with its rail at {fate:?}",
+                        e.id
+                    ));
+                }
+            }
+            "exception"
+                if !matches!(
+                    r.state,
+                    HoldState::Reserved | HoldState::Pending | HoldState::Escalated
+                ) =>
+            {
+                v(format!(
+                    "exception {} is still open, though {id} is {:?}",
+                    e.id, r.state
+                ));
+            }
+            _ => {}
+        }
+    }
+    for s in w.ledger.suspense.iter().filter(|s| !s.released) {
+        v(format!(
+            "suspense escalation {} is still open",
+            s.escalation
+        ));
+    }
+    for (i, u) in w
+        .ledger
+        .unattributed
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| !u.released)
+    {
+        v(format!(
+            "unattributed record u{i} ({}) is still open",
+            u.rail_ref
+        ));
     }
     out
 }

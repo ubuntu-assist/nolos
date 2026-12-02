@@ -24,6 +24,9 @@ pub struct Config {
     /// `[package] keywords`: `"en"` (the default) or `"fr"`, the keyword tables its modules may
     /// use (`01` §15, ADR-0056).
     pub keywords: nolos_syntax::Keywords,
+    /// `[escalation]`: maker-checker thresholds and policy destinations (ADR-0058), validated
+    /// by [`crate::escalation::check`].
+    pub escalation: Option<crate::escalation::EscalationConfig>,
 }
 
 /// The locales the runtime renders amounts in (ADR-0034 decision 4).
@@ -40,14 +43,14 @@ pub struct AccountEntry {
     pub span: Span,
 }
 
-fn span(file: FileId, range: std::ops::Range<usize>) -> Span {
+pub(crate) fn span(file: FileId, range: std::ops::Range<usize>) -> Span {
     let start = u32::try_from(range.start).unwrap_or(u32::MAX);
     let end = u32::try_from(range.end).unwrap_or(u32::MAX);
     Span::new(file, start, end)
 }
 
 /// N0909: `nolos.toml` is not valid TOML, or `[accounts]` has the wrong shape (ADR-0026).
-fn malformed(
+pub(crate) fn malformed(
     file: FileId,
     range: Option<std::ops::Range<usize>>,
     message: String,
@@ -116,6 +119,7 @@ impl Config {
         };
         let amount_max = amount_max(file, &table)?;
         let keywords = keywords(file, &table)?;
+        let escalation = crate::escalation::parse(file, &table)?;
         Ok(Config {
             file,
             accounts,
@@ -123,6 +127,7 @@ impl Config {
             latencies,
             amount_max,
             keywords,
+            escalation,
         })
     }
 }

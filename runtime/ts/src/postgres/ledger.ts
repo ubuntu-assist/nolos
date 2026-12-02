@@ -10,7 +10,19 @@ import { ISSUE, Money, Remainder, spend, unspend } from "../money.js";
 import { err, ok, Result } from "../outcome.js";
 import { Quote } from "../quote.js";
 import { divide, pow10, Rounding } from "../rounding.js";
+import { escalationPayload } from "../memory-resolution.js";
+import {
+  DepositView,
+  EscalationRecord,
+  KeyRecord,
+  Proposal,
+  ResolutionPlan,
+  ResolutionRecord,
+  ResolutionStore,
+  Subject,
+} from "../resolution.js";
 import { Db, internal, Sql } from "./db.js";
+import * as res from "./resolution.js";
 
 interface HoldRow {
   id: string;
@@ -60,7 +72,7 @@ const HOLD_COLUMNS = `id, kind, state, currency, scale, amount_minor::text AS am
  * transaction, retried on a serialization failure, and the database itself enforces
  * conservation, the hold typestate and write-ahead.
  */
-export class PostgresLedger implements Ledger {
+export class PostgresLedger implements Ledger, ResolutionStore {
   /** The transaction this handle belongs to, if it is a transaction's handle. */
   private sql: Sql | undefined;
   /** How to undo what the current attempt used in this process. */
@@ -290,7 +302,7 @@ export class PostgresLedger implements Ledger {
     const rows = await this.run((_, sql) =>
       sql.query<{ binding: string; currency: string; minor: string; rail_ref: string }>(
         `SELECT binding, currency, amount_minor::text AS minor, rail_ref FROM unattributed
-         WHERE binding = $1 ORDER BY id`,
+         WHERE binding = $1 AND status = 'open' ORDER BY id`,
         [binding],
       ),
     );
@@ -494,8 +506,8 @@ export class PostgresLedger implements Ledger {
         await h.move(sql, `hold:${hold.id}`, r.source, r.currency, BigInt(r.amount));
       } else if (BigInt(r.deposited) > 0n) {
         await sql.query(
-          "INSERT INTO unattributed (binding, currency, amount_minor, rail_ref) VALUES ($1, $2, $3::numeric, $4)",
-          [r.binding, r.currency, r.deposited, `void:${hold.id}`],
+          "INSERT INTO unattributed (binding, currency, amount_minor, rail_ref, created_at) VALUES ($1, $2, $3::numeric, $4, $5)",
+          [r.binding, r.currency, r.deposited, `void:${hold.id}`, h.clock.now()],
         );
       }
     });
@@ -609,8 +621,7 @@ export class PostgresLedger implements Ledger {
         h.evidence(evidence, target.id);
       }
       await h.setState(sql, target.id, "Escalated");
-      const kind = evidence instanceof Receipt ? "receipt" : evidence instanceof Abort ? "abort" : evidence === undefined ? "none" : "probe";
-      return h.escalation(sql, r.kind, target.id, { evidence: kind }, context);
+      return h.escalation(sql, r.kind, target.id, escalationPayload(evidence), context);
     });
   }
 
@@ -651,7 +662,7 @@ export class PostgresLedger implements Ledger {
               `SELECT h.id, h.amount_minor::text AS amount, h.deposited_minor::text AS deposited
                FROM idem_keys k JOIN holds h ON h.id = k.hold_id
                WHERE k.binding = $1 AND k.key = $2 AND h.kind = 'collection' AND h.binding = $1
-                 AND h.currency = $3 AND h.state IN ('Pending', 'Reserved')
+                 AND h.currency = $3 AND h.state IN ('Pending', 'Reserved', 'Escalated')
                  AND h.deposited_minor < h.amount_minor
                FOR UPDATE OF h`,
               [binding, key, amount.currency],
@@ -682,9 +693,9 @@ export class PostgresLedger implements Ledger {
       );
       if (left > 0n) {
         await sql.query(
-          `INSERT INTO unattributed (binding, currency, amount_minor, deposit_id, rail_ref)
-           VALUES ($1, $2, $3::numeric, $4, $5)`,
-          [binding, amount.currency, left.toString(), dep?.id, railRef],
+          `INSERT INTO unattributed (binding, currency, amount_minor, deposit_id, rail_ref, created_at)
+           VALUES ($1, $2, $3::numeric, $4, $5, $6)`,
+          [binding, amount.currency, left.toString(), dep?.id, railRef, h.clock.now()],
         );
       }
       return {
@@ -731,5 +742,48 @@ export class PostgresLedger implements Ledger {
 
   async transaction<T>(fn: (ledger: Ledger) => Promise<T>): Promise<T> {
     return this.run((h) => fn(h));
+  }
+
+  // --- resolving escalations (ADR-0058) -------------------------------------------------------
+
+  async escalationList(status?: EscalationRecord["status"]): Promise<EscalationRecord[]> {
+    return this.run((_, sql) => res.escalationList(sql, status));
+  }
+
+  async subject(target: string): Promise<Subject | undefined> {
+    return this.run((_, sql) => res.subject(sql, target));
+  }
+
+  async keyRecord(binding: string, key: string): Promise<KeyRecord | undefined> {
+    return this.run((_, sql) => res.keyRecord(sql, binding, key));
+  }
+
+  async depositView(binding: string, railRef: string): Promise<DepositView | undefined> {
+    return this.run((_, sql) => res.depositView(sql, binding, railRef));
+  }
+
+  async applyResolution(plan: ResolutionPlan): Promise<void> {
+    await this.run((h, sql) =>
+      res.applyResolution(sql, plan, {
+        move: (from, to, currency, minor) => h.move(sql, from, to, currency, minor),
+        setState: (id, state) => h.setState(sql, id, state),
+      }),
+    );
+  }
+
+  async resolutionOf(target: string): Promise<ResolutionRecord | undefined> {
+    return this.run((_, sql) => res.resolutionOf(sql, target));
+  }
+
+  async addProposal(p: Omit<Proposal, "id" | "status">): Promise<Proposal> {
+    return this.run(async (h, sql) => res.addProposal(sql, (await h.nextId(sql, "p")).id, p));
+  }
+
+  async proposal(id: string): Promise<Proposal | undefined> {
+    return this.run((_, sql) => res.proposal(sql, id));
+  }
+
+  async proposalList(status?: Proposal["status"]): Promise<Proposal[]> {
+    return this.run((_, sql) => res.proposalList(sql, status));
   }
 }

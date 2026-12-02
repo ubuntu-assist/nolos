@@ -1,0 +1,8 @@
+# ADR-0058: maker-checker per currency, and where resolved money goes.
+[escalation]
+second_approver_above = { XAF = "1000000 XAF", USD = "2500.00 USD" }
+
+[escalation.destinations]
+suspense = { XAF = "acct:suspense-xaf", USD = "acct:suspense-usd" }
+unattributed = { XAF = "acct:unattributed-xaf", USD = "acct:unattributed-usd" }
+collection_received = { XAF = "acct:collections-xaf", USD = "acct:collections-usd" }

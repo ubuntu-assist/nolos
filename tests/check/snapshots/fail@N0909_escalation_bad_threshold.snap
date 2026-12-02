@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0909]: `escalation.second_approver_above.USD` must be an amount in USD
+  --> fail/N0909_escalation_bad_threshold/nolos.toml:2:33
+  |
+2 | second_approver_above = { USD = "10.005 USD" }
+  |                                 ^^^^^^^^^^^^ here
+  |
+  = help: write the amount with its currency, within its scale, e.g. `XAF = "1000000 XAF"`

@@ -2,10 +2,10 @@
 // hand-written segment tables here; the generated ones are exercised in `durable.ts`.
 import { describe, expect, it } from "vitest";
 
-import { Amount, createRuntime, DeferScheduler, ManualClock } from "../src/index.js";
-import type { DeferStore, Hold, JournalSink, Receipt, Runtime, SegmentTable, Status, Step, StoredProbe } from "../src/index.js";
+import { Amount, createRuntime, DeferScheduler, EscalationQueue, ManualClock } from "../src/index.js";
+import type { DeferStore, ResolvingLedger, Hold, JournalSink, Receipt, Runtime, SegmentTable, Status, Step, StoredProbe } from "../src/index.js";
 import { issueReceipt } from "../src/internal.js";
-import { EscalationQueue, migrate } from "../src/postgres/index.js";
+import { migrate } from "../src/postgres/index.js";
 import type { Db } from "../src/postgres/index.js";
 import type { TestLedger } from "./conformance.js";
 
@@ -473,15 +473,15 @@ export function schedulerSuite(name: string, make: (clock: ManualClock) => Promi
       ).rejects.toThrow("no arms for defer nope");
     });
 
-    it("lists escalations for humans (Postgres)", async (t) => {
+    it("lists escalations for humans", async () => {
       const { clock, s, a, ledger } = await setup();
-      if (s.db === undefined) {
-        t.skip();
-        return;
-      }
       clock.advance(600_000);
       await a.runDue();
-      const queue = new EscalationQueue(s.db);
+      const queue = new EscalationQueue({
+        ledger: s.ledger as unknown as ResolvingLedger,
+        journal: s.journal,
+        policy: { secondApproverAbove: {}, destinations: {} },
+      });
       const open = await queue.list("open");
       expect(open).toHaveLength(1);
       expect(open[0]).toMatchObject({ kind: "hold", status: "open", payload: { evidence: "none" } });

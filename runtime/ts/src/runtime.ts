@@ -24,12 +24,23 @@ export interface RailClient {
   status(probe: HoldProbe | Probe<unknown>): Promise<Outcome<unknown, unknown, unknown>>;
   /** The adapter's finality and retention (ADR-0025, ADR-0044), when it declares them. */
   readonly finality?: RailFinality;
+  /**
+   * The operations `status` can ask about. Resolving an escalation whose probe is not stored asks
+   * the only one, and refuses when there are several (ADR-0058).
+   */
+  operations?(): readonly string[];
 }
 
 /** An adapter's `not_found_final_after` and `idempotency_retention`, in milliseconds. */
 export interface RailFinality {
   readonly notFoundFinalAfterMs: number;
   readonly idempotencyRetentionMs: number;
+  /**
+   * `abort_final_after` of a rail whose failures are not final at once (A1′, ADR-0045): a failure
+   * is final this long after the request. Absent: `aborts_final = true`, a failure is final at
+   * once. Only resolving an escalation reads it (ADR-0058).
+   */
+  readonly abortFinalAfterMs?: number;
 }
 
 /** What a scheduled defer asks its binding about. */

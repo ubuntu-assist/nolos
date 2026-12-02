@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0909]: `[escalation.destinations]` has no `collection_received` account for XAF
+  --> fail/N0909_escalation_missing_destination/nolos.toml:1:2
+  |
+1 | [escalation]
+  |  ^^^^^^^^^^ here
+  |
+  = help: add `collection_received = { XAF = "<ledger id>" }` under `[escalation.destinations]`: a record with no destination can never be released (ADR-0058)

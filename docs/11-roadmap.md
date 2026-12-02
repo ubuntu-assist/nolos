@@ -207,13 +207,15 @@ done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 
 - [ ] Independent owned-list check: at every stop and checkpoint, `nolos-sim` compares the IR's
       `live` and `owned` lists with its own live-token tracking; any difference is a P0, and it
       runs in the soundness suite (before the pilot gate; M4 review R5)
-- [ ] Escalation resolution (P4, prompt 43; design: ADR-0058, *proposed*, awaiting approval): the
+- [ ] Escalation resolution (P4, prompt 43; ADR-0058, accepted in prompt 44; to tick once CI is
+      green): the
       `EscalationQueue` resolve API for holds, collections (shrinks `owed(K)`, ADR-0023),
       suspense and unattributed records, with required evidence naming `(key, hold)` under the
       finality rule, "never sent" and "internal origin" evidence, partial delivery, per-record
       release to policy destinations, one resolution per piece of evidence, and per-record
       maker-checker (`01` §11, ADR-0024, ADR-0025, λ-Nolos R-Human-\*); in both ledgers, with
-      the conformance suite on in-memory, PGlite and Postgres
+      the conformance suite on in-memory, PGlite and Postgres; resolution in `nolos-sim` and
+      the soundness suite (Q-R4); `nolos escalations list|show|resolve|approve` (Q-R5)
 
 Post-pilot candidates (decided only on pilot data, no ADR until then):
 

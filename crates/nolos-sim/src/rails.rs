@@ -666,6 +666,13 @@ impl Rails {
         Ok(self.read(o, hold, binding, key, &answer, scale))
     }
 
+    /// Until when a request lost before the rail is still reported "pending", if it was lost.
+    pub fn lost_until(&self, binding: &str, key: &str) -> Option<i128> {
+        self.lost
+            .get(&(binding.to_owned(), key.to_owned()))
+            .copied()
+    }
+
     /// How many times `(binding, key)` was sent.
     pub fn sent(&self, binding: &str, key: &str) -> usize {
         self.posts

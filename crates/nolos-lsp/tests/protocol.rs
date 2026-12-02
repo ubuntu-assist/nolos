@@ -6,7 +6,7 @@
 mod common;
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use common::{at, repo, temp_package, text_of, uri, Client};
@@ -111,6 +111,41 @@ fn diagnostics_on_every_example_are_those_of_nolos_check() {
         assert_eq!(&summary(&published), rows, "{file}");
     }
     c.shutdown();
+}
+
+/// With the repository root as the workspace (no `nolos.toml` there), each file is checked in
+/// the package of its nearest `nolos.toml`, with that package's keyword tables: every file of
+/// `examples/` but `offline.nolos` has no diagnostic, `p2p_fr.nolos` included, whichever file is
+/// opened. `offline.nolos` is skipped until M8 (ADR-0026) and keeps its own errors.
+#[test]
+fn the_repository_root_checks_each_file_in_its_own_package() {
+    let examples = repo().join("examples");
+    let mut files: Vec<PathBuf> = fs::read_dir(&examples)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "nolos"))
+        .collect();
+    files.sort();
+    assert!(files.iter().any(|f| f.ends_with("p2p_fr.nolos")));
+    for opened in ["p2p_fr.nolos", "p2p.nolos"] {
+        let mut c = Client::start(&[&repo()], false);
+        let path = examples.join(opened);
+        c.open(&path, &fs::read_to_string(&path).unwrap());
+        for f in &files {
+            let published = c.diagnostics(&uri(f));
+            if f.ends_with("offline.nolos") {
+                assert!(!published.is_empty(), "offline.nolos is skipped until M8");
+                continue;
+            }
+            assert_eq!(
+                summary(&published),
+                Vec::<Row>::new(),
+                "{} (opened {opened})",
+                f.display()
+            );
+        }
+        c.shutdown();
+    }
 }
 
 #[test]

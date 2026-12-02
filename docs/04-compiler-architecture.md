@@ -93,6 +93,9 @@ nolos fmt    <files|dir> [--check]                format .nolos and .rail.nolos 
 nolos explain N0102                               long-form docs for a code
 nolos ir     <file>                               dump Nolos IR (debug)
 nolos lsp                                         language server on stdio (ADR-0055)
+nolos escalations list|show|resolve|approve --host <module.js>
+                                                 review and resolve escalations with evidence,
+                                                 through the runtime (ADR-0058)
 ```
 
 Exit codes: 0 ok, 1 diagnostics with errors, 2 internal compiler error.

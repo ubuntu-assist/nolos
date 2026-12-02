@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0909]: `escalation.destinations.refunds` is not a kind of money a resolution releases
+  --> fail/N0909_escalation_unknown_kind/nolos.toml:5:11
+  |
+5 | refunds = { XAF = "acct:refunds" }
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^ here
+  |
+  = help: the kinds are `suspense`, `unattributed` and `collection_received` (ADR-0058)

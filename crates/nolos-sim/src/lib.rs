@@ -19,6 +19,7 @@ mod interp;
 pub mod json;
 pub mod ledger;
 pub mod rails;
+pub mod resolve;
 pub mod run;
 mod scheduler;
 mod stop;
@@ -121,6 +122,17 @@ pub struct Sabotage {
     /// Each rail call waits out its timeout once more than ADR-0039 allows, as a client that
     /// looks up twice would: the deadline invariant (ADR-0051).
     pub wait_twice: bool,
+    /// The operations team resolves against the evidence, delivering what failed and refunding
+    /// what committed: agreement (ADR-0058).
+    pub resolve_against_evidence: bool,
+    /// Every resolution records the same evidence: evidence once.
+    pub reuse_evidence: bool,
+    /// Every resolution has one approver, whatever it moves: maker-checker.
+    pub single_approver: bool,
+    /// A refund marks the hold refunded without moving its money: conservation.
+    pub refund_without_moving: bool,
+    /// The operations team resolves nothing: no orphan after resolution.
+    pub leave_escalations_open: bool,
 }
 
 /// A program and what it runs with: house accounts and FX rates. Tariffs are functions of the

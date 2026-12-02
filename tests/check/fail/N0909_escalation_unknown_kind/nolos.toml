@@ -1,0 +1,5 @@
+[escalation]
+second_approver_above = { XAF = "1000000 XAF" }
+
+[escalation.destinations]
+refunds = { XAF = "acct:refunds" }

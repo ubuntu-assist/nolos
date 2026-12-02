@@ -17,6 +17,29 @@ export { GENESIS, hashEntry, Journal } from "./journal.js";
 export type { JournalEntry } from "./journal.js";
 export type { DepositResult, Destination, Escalation, Ledger } from "./ledger.js";
 export { InMemoryLedger } from "./memory.js";
+export { EscalationQueue, parsePolicy, ResolutionRefused } from "./resolution.js";
+export type {
+  DepositView,
+  DestinationKind,
+  EscalationQueueOptions,
+  EscalationRecord,
+  EvidenceKind,
+  EvidenceRef,
+  HoldView,
+  KeyRecord,
+  Proposal,
+  Resolved,
+  ResolutionOutcome,
+  ResolutionPlan,
+  ResolutionPolicy,
+  ResolutionRecord,
+  ResolutionStore,
+  ResolvingLedger,
+  Shown,
+  StatementLine,
+  StatementSource,
+  Subject,
+} from "./resolution.js";
 export type { Entry } from "./memory.js";
 export { Money, Remainder } from "./money.js";
 export {

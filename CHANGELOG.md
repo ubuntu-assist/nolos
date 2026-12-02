@@ -3,6 +3,34 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- Escalation resolution (ADR-0058, accepted, pilot precondition P4). A person closes an
+  escalation inside the ledger, with evidence that decides the outcome.
+  - Runtime: `EscalationQueue` `list`, `show`, `resolve` and `approve` on `InMemoryLedger` and
+    `PostgresLedger`. A hold ends `Delivered` (in full or in part) or `Refunded`, and a
+    collection `Resolved` (received or not). Suspense and unattributed records are released in
+    full to `[escalation.destinations]`, and exceptions close once their hold is resolved.
+  - Evidence is named by reference (`final_status`, `statement_line`, `never_sent`, `deposit`,
+    `internal_origin`), must name a key bound to the hold, and must be final under the
+    adapter's rule. A failed statement line is final only after `abort_final_after`. Each piece
+    resolves once (the `resolutions` table).
+  - Above `second_approver_above` a proposal waits for a second, different approver, who
+    validates the evidence again. Migration `0010_resolution.sql`; the suite runs on memory,
+    PGlite and Postgres 16.
+  - `nolos.toml` `[escalation]`: thresholds per currency and destinations per kind, checked as
+    N0909. `nolos escalations list|show|resolve|approve --host <module.js>` runs the runtime's
+    command (`@nolos/runtime/cli`) with that policy. It never takes a typed status, amount,
+    destination or approver: the host says who the operator is.
+  - `nolos-sim` resolves what a run left (`resolve.rs`). Conservation, agreement, evidence
+    once, maker-checker and no orphan hold across resolutions, with a broken scenario for each,
+    and the soundness generator resolves its cases.
+  - Found while implementing: a deposit for an escalated collection went to `U(K)`, so the
+    collection could never be resolved *received*. `01` §11 and λ-Nolos's R-Deposit count an
+    escalated collection as open, and now all three stores and the simulator do too. Regression
+    `tests/soundness/resolve_escalated_collection_deposit.nolos`.
+- Language server: a protocol test opens the repository root as the workspace and expects no
+  diagnostics on every example, `p2p_fr.nolos` included, except `offline.nolos` (M8). Each file
+  is checked with its nearest `nolos.toml`. The errors seen on `p2p_fr.nolos` came from a
+  `nolos` binary built before French keywords.
 - N0602 counts UTF-16 code units on screens that are not GSM-7 (ADR-0057): a character outside
   the BMP, such as an emoji, takes 2, against half the screen. An interpolated `@max_len(n)`
   `String` may hold any text, so it makes the screen UCS-2 and counts 2n. Pass and fail cases

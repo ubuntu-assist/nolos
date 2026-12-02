@@ -21,7 +21,7 @@ compiler. The runtime must never contain business logic.
 | `Rails` registry | `nolos build` writes `rails/<file>.ts` for each adapter a package's bindings use: a `RailSpec` literal and `connect(binding, options)`, a typed client over the runtime's `HttpRail` (ADR-0037). The spec carries the adapter's `notFoundFinalAfterMs` and `idempotencyRetentionMs`, and the client exposes them as `finality` (ADR-0044 decision 7). The package's `rails/bindings.ts` exports `timeouts`, each binding's timeout in milliseconds (its own `timeout`, else its adapter's), and `connect` passes it to `HttpRail` as `timeoutMs` unless the host gives `options.timeoutMs`; each generated module also exports its own bindings as `bindings: Record<string, { timeoutMs }>` (ADR-0051). `HttpRail` sends the request template (amounts as decimal strings in major units, the key in `key_header` when the adapter has one), reads the dotted response paths, and maps the state through `map_state`. Anything uncertain is `Unknown`, never `Aborted`: a timeout or network error, a 5xx, a 409 duplicate-key rejection, invalid JSON, a missing field, an unmapped state, an amount that does not parse exactly (`parseMajor`), and a committed amount other than the hold's. `p.status()` asks `lookup` under the key; a lookup 404 is `Unknown`, marked `notFound` for the A4 evidence below, and a committed amount other than the hold's is `Unknown`, marked `amountMismatch`: the deposit check opens a `commit_amount_mismatch` exception, once, and journals it (ADR-0023, ADR-0047 decision 5). A `HoldProbe` names its operation and its hold's amount, and keeps the rail's reference from an `Unknown` answer. An answer about another request is `Unknown`: a mapped `key` echo that is not the request's key, or a reference other than the one kept (ADR-0038). A request is never sent twice (ADR-0039): after a timeout, a network error or a 5xx, `HttpRail` asks the adapter's `lookup` once under the same key, with no loop; further polling is the program's `defer reconcile`. Callbacks, auth schemes and signature verification are M4 |
 | `DeferScheduler` | Durable timers for `defer reconcile`, one core over a `DeferStore` (`PostgresDeferStore`, `InMemoryDeferStore`, ADR-0044); arms run through the dispatcher as segments, over their row; at-least-once wake-up, exactly-once arm execution via a per-defer lease + state version. The arm's first segment commits with the row's move to `running`; a resumed arm continues from its last checkpoint and never restarts (ADR-0025). `until` is clamped to the request's send time plus `idempotency_retention`, and each clamp is journaled. It owns the values a defer captured: a later flow stop does not escalate them, and expiry never touches them (ADR-0023) |
 | `Journal` | Append-only, hash-chained audit log: each entry is the SHA-256 of the RFC 8785 (JCS) canonical JSON of `{ seq, prevHash, kind, payload, createdAt }`, from a `prevHash` of 64 zeros, so the Kotlin and Go runtimes reproduce the same hashes. A `bigint` is a decimal string, a `number` must be a safe integer, an `Amount` is `{ currency, minor, scale }`. Merkle root export later (ADR-0034) |
-| `EscalationQueue` | M3 persists escalations and lists them (ADR-0035); the resolve API below is M4. Persists escalated holds/probes, suspense and unattributed records, and reconciliation exceptions for human review; exposes a list/resolve API. Resolving an escalated `Collection` as *received* moves its **recorded deposit** from the collection account to a named account (journaled); as *not received* it closes it. Either way it leaves `owed(K)` (ADR-0023, ADR-0025). Resolving an outbound `Hold`: *delivered* (counted as posted), *partially delivered* (`n′ < n` delivered, the rest refunded; a commit above `n` is delivered and the excess journaled as a rail dispute) or *refunded* (back to its wallet). A suspense or unattributed **record** is released **in full** to the destination configured for its kind and currency (`[escalation.destinations]`), never to an approver's choice. **Every close requires evidence** (ADR-0024, ADR-0025): a final rail outcome naming the escalation's `(key, hold)` and final under the finality rule; *never sent* (a final "not found", or the runtime's record of `Aborted(DuplicateKey)`), which allows only refunded or not received; or *internal origin* (journal entries, for suspense money that came from our own ledger). A `DuplicateKey` hold can only be refunded. Each deposit or statement line justifies at most one resolution (unique constraint). Evidence is stored with the approvers' identities. Above `[escalation] second_approver_above` (per currency, `nolos.toml`), a second, different approver is required, **per record**. A deposit arriving after a close goes to `U(K)` (ADR-0024) |
+| `EscalationQueue` | `list`, `show`, `resolve` and `approve` over a `ResolvingLedger` (`InMemoryLedger`, `PostgresLedger`), with the rail clients, the host's `StatementSource` and `nolos.toml`'s `[escalation]` policy (ADR-0058). It lists escalated holds, collections, probes, suspense records, reconciliation exceptions and unattributed records (`u<id>`). `resolve({ target, evidence: { kind, ref }, expect, approver })`: **the evidence decides the outcome**, and an outcome other than `expect` is refused (`ResolutionRefused`, with a code), so nothing moves. Evidence is named by reference, never typed: `final_status` (`binding#key`: the runtime asks the lookup now), `statement_line` (`binding#lineRef`, read from the host's statements), `never_sent` (`binding#key`: the A4 record, recorded now if the rail's "not found" is final; or `hold:<id>`: no write-ahead, or `DuplicateKey`), `deposit` (`binding#railRef`) and `internal_origin` (`<origin tx>:<escalation>`). The key must be bound to the escalated hold by its write-ahead, and the evidence final under the **finality rule** (`aborts_final`, `abort_final_after` timed from the line or the write-ahead, the amount match, `not_found_final_after`). Outcomes: an outbound `Hold` is *delivered* (to `outbound:<binding>`), *partially delivered* (`n′ < n` out, the rest back to its source, `n′` from the rail's `committedAmount` or a statement line; a commit above `n` is delivered and journaled as `rail_dispute`) or *refunded* (failure or never sent; a `DuplicateKey` hold only refunded): `Delivered` or `Refunded`. An escalated `Collection` is *received* (its **recorded deposit**, from `K` to the `collection_received` destination) or *not received*: `Resolved`, out of `owed(K)`; a deposit with failure evidence is refused. A suspense or unattributed **record** is released **in full** to its kind's destination in `[escalation.destinations]`, never an approver's choice; a missing one is refused, and N0909 in config validation. A probe or exception is *closed*, an exception only once its hold is resolved. **One resolution per piece of evidence** (the `resolutions` table). Above `second_approver_above` for the currency, **per record**, `resolve` stores a proposal that moves nothing, and `approve` by a different person validates the evidence again and applies it. Each resolution is one ledger transaction with its `escalation_resolved` journal entry; a retry with the same evidence returns the record. An escalated collection is still open: a deposit for it counts, and one after the close goes to `U(K)` (ADR-0024). `nolos escalations list|show|resolve|approve --host <module.js>` runs this API through `@nolos/runtime/cli`: the host module exports `escalations(policy)`, returning `{ queue, identity() }`, and the command reads the policy from `nolos.toml`. It never accepts a typed status, amount, destination or approver |
 | `Runtime` (ADR-0036) | What generated code reaches through `rt`: `ledger`, `journal`, `clock`, `rails` (one `RailClient` per binding, typed by the module's `Rails`), `fx` (`FxSource`), `notify` (`Notifier`), `defers` (`DeferScheduler`, or `InMemoryDefers` in tests), `checkpoints`, `accounts`, `directory` (`Directory`), `locale`; `session(name, gateway, opts)` over the generated `sessions` tables given to `createRuntime({ sessions })`; `status(probe)` asks the probe's binding; `withLedger(tx)` gives a transaction's handle. Helpers: `requestHash`, `journalValue` (a `Pin` throws), `storedProbe`, `idemNew`, `idemFrom` (`k:` and the first 32 hex characters of sha256(JCS(journalValue(v))), ADR-0050), `idemDerive` (`k/` and the same digest of `v`; test vectors in `tests/vectors/idemkey.json`), `msisdn`, `mapAsync`, `equal`, `holdNumber`. `Msisdn` and `IdemKey` are branded strings; `Customer`, `Merchant`, `Agent` and `Sender` readonly objects |
 | Sessions (ADR-0052) | Each generated `session` is a state machine run by `rt.session(name, gateway, { sessionId, customer })` over a host's `UssdGateway`: `ask(screen, timeoutMs)` shows a prompt and resolves with the subscriber's text or `undefined` on timeout, and `end(screen)` closes the session with a last screen. The runtime parses each input to its step's type (a bad input asks again within the same budget), binds `customer` and `key = idemFrom(sessionId)`, and runs each step body as invocation `ussd:<session id>:<step>` of its synthetic flow `<Session>$<step>` when the runtime has a durable store (else directly), with any `Pin` passed in memory: the invocation's argument hash counts it as `<pin>`, and nothing records it. A step past its `within` ends the USSD session; a body that has started runs on, as a flow would, and its screen is written to the outbox by the body's final segment, in that segment's transaction, as the invocation's final note (`rt.invoke(…, { invocationId, note })`, `FinalNote`), under id `ussd:<session id>:<step>:screen`: a crash after that commit leaves it for the retry to send, once. The final segment decides whether the step is over; the session's timer only ends the USSD session while that is undecided. An input step that times out ends the session with nothing done. `rt.session` returns `Done`, `NoAnswer(step)` or `TimedOut(step, result)`. A session whose step body moves money (`ledger`, `reconcile` or `rail(…)` among the body's `effects` in the generated table) needs a durable store: `createRuntime` given it in `sessions` without both `segments` and `durable` throws `SessionNeedsDurableStore`, naming the session and the step. A session whose bodies move no money may run without one; then its late screen goes through the notifier, with the same id |
 | `Directory` (ADR-0052) | Host lookups the prelude reaches: `findMerchant(code)` for `Merchant::find` (`undefined` is `None`) and `verifyPin(customer, pin)` for `customer.verify_pin`, which reads the `Pin` once and returns `Ok` or `Err(reason)`. `InMemoryDirectory` is the reference implementation |
@@ -429,6 +429,81 @@ ALTER TABLE deposits ADD COLUMN idem_key text;
 ALTER TABLE outbox ADD COLUMN send_id text;
 ```
 
+`0010_resolution.sql` (ADR-0058):
+
+```sql
+-- Resolving escalations (ADR-0058): a person closes an escalation with evidence. A hold leaves
+-- `Escalated` only for `Delivered`, `Refunded` or `Resolved`, and nothing leaves those.
+ALTER TABLE holds DROP CONSTRAINT holds_state_check;
+ALTER TABLE holds ADD CONSTRAINT holds_state_check CHECK (state IN (
+  'Reserved', 'Pending', 'Posted', 'Voided', 'Captured', 'Escalated', 'Expired', 'Split',
+  'Delivered', 'Refunded', 'Resolved'));
+
+CREATE OR REPLACE FUNCTION hold_transition() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.version <> OLD.version + 1 THEN
+    RAISE EXCEPTION 'hold % updated without bumping its version', OLD.id;
+  END IF;
+  IF NEW.kind <> OLD.kind OR NEW.currency <> OLD.currency OR NEW.scale <> OLD.scale
+     OR NEW.amount_minor <> OLD.amount_minor OR NEW.seq <> OLD.seq THEN
+    RAISE EXCEPTION 'hold % changed what it holds', OLD.id;
+  END IF;
+  IF NEW.state <> OLD.state AND (OLD.state, NEW.state) NOT IN (
+       ('Reserved', 'Pending'), ('Reserved', 'Voided'), ('Reserved', 'Captured'),
+       ('Reserved', 'Expired'), ('Reserved', 'Split'), ('Reserved', 'Escalated'),
+       ('Pending', 'Posted'), ('Pending', 'Voided'), ('Pending', 'Escalated'),
+       ('Escalated', 'Delivered'), ('Escalated', 'Refunded'), ('Escalated', 'Resolved')) THEN
+    RAISE EXCEPTION 'hold %: % to % is not a transition', OLD.id, OLD.state, NEW.state;
+  END IF;
+  RETURN NEW;
+END $$;
+
+ALTER TABLE escalations ADD COLUMN outcome text;
+ALTER TABLE escalations ADD COLUMN evidence_json text;
+ALTER TABLE unattributed ADD COLUMN created_at bigint;
+
+-- One resolution per piece of evidence, and per escalation or unattributed record (the `Rf` of
+-- λ-Nolos): a closing that moves nothing records its reference prefixed with its target.
+CREATE TABLE resolutions (
+  evidence_kind  text NOT NULL CHECK (evidence_kind IN ('final_status', 'statement_line',
+                                                       'deposit', 'never_sent',
+                                                       'internal_origin')),
+  evidence_ref   text NOT NULL,
+  target         text NOT NULL UNIQUE,
+  outcome        text NOT NULL CHECK (outcome IN ('delivered', 'partially_delivered',
+                                                 'refunded', 'received', 'not_received',
+                                                 'released', 'attributed', 'closed')),
+  evidence_json  text NOT NULL,
+  currency       char(3),
+  moved_minor    numeric(40, 0),
+  approver_1     text NOT NULL,
+  approver_2     text,
+  resolved_at    bigint NOT NULL,
+  PRIMARY KEY (evidence_kind, evidence_ref),
+  CHECK (approver_2 IS NULL OR approver_2 <> approver_1),
+  CHECK ((currency IS NULL) = (moved_minor IS NULL))
+);
+
+-- Maker-checker: above `second_approver_above`, `resolve` stores a proposal and moves nothing.
+CREATE TABLE escalation_proposals (
+  id             text PRIMARY KEY,
+  target         text NOT NULL,
+  outcome        text NOT NULL,
+  evidence_kind  text NOT NULL,
+  evidence_ref   text NOT NULL,
+  maker          text NOT NULL,
+  checker        text,
+  status         text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'approved')),
+  created_at     bigint NOT NULL,
+  CHECK (checker IS NULL OR checker <> maker),
+  CHECK ((status = 'approved') = (checker IS NOT NULL))
+);
+
+-- At most one open proposal per target.
+CREATE UNIQUE INDEX escalation_proposals_open ON escalation_proposals (target)
+  WHERE status = 'open';
+```
+
 ## 3. Defer execution contract
 
 The `DeferScheduler` (ADR-0035) runs this over the `defers` table of §2. Its collaborators are
@@ -517,6 +592,18 @@ const rt = createRuntime<Rails>({
 // its holds escalated, only if the code changed between the crash and the retry; `Stopped`,
 // everything it owned escalated, if a split's parts did not fit (ADR-0048).
 const result = await rt.invoke("p2p::p2p", args, { invocationId: req.headers["idempotency-key"] });
+```
+
+Operations resolve escalations with `nolos escalations … --host ops/escalations.js` (ADR-0058).
+The host module builds the queue over the same ledger, the rail clients and the statement
+import, and says who is running the command:
+
+```ts
+// ops/escalations.js: what `nolos escalations` loads.
+export async function escalations(policy) {
+  const queue = new EscalationQueue({ ledger, journal, policy, rails, statements, clock });
+  return { queue, identity: async () => authenticatedOperator(), close: () => pool.end() };
+}
 ```
 
 ## 5. Tests

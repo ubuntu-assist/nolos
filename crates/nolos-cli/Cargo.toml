@@ -27,3 +27,6 @@ nolos-hir = { version = "0.0.0", path = "../nolos-hir" }
 nolos-sim = { version = "0.0.0", path = "../nolos-sim" }
 nolos-rails = { version = "0.0.0", path = "../nolos-rails" }
 nolos-types = { version = "0.0.0", path = "../nolos-types" }
+
+[dev-dependencies]
+serde_json = "1"

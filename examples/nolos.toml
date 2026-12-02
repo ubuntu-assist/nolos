@@ -11,3 +11,13 @@ revenue = "acct:revenue"
 fees = "acct:fees"
 fx_dust = "acct:fx-dust"
 payout_pool = "acct:payout-pool"
+
+# Resolving escalations (ADR-0058): a second approver above 1,000,000 XAF, and where released
+# money goes. `nolos escalations` reads this section.
+[escalation]
+second_approver_above = { XAF = "1000000 XAF" }
+
+[escalation.destinations]
+suspense = { XAF = "acct:suspense-release" }
+unattributed = { XAF = "acct:unattributed-release" }
+collection_received = { XAF = "acct:collections" }

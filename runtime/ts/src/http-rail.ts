@@ -153,6 +153,11 @@ export class HttpRail implements RailClient {
     return this.send(probe.op, o, o.lookup, probe.key, probe.holdId, probe.amount, undefined, probe.reference);
   }
 
+  /** The adapter's operations, for resolving an escalation (ADR-0058). */
+  operations(): readonly string[] {
+    return Object.keys(this.spec.ops);
+  }
+
   private op(name: string): OpSpec {
     const o = this.spec.ops[name];
     invariant(o !== undefined, `adapter \`${this.spec.adapter}\` has no operation \`${name}\``);
@@ -170,11 +175,11 @@ export class HttpRail implements RailClient {
     /** The rail's reference from an earlier `Unknown` answer, if it gave one. */
     known: string | undefined,
   ): Promise<HoldOutcome> {
-    const probe = (cause: UnknownCause, reference: string | undefined = known): HoldOutcome => {
+    const probe = (cause: UnknownCause, reference: string | undefined = known, committedAmount?: Amount): HoldOutcome => {
       this.lastUnknown = cause;
       const out = unknown(issueHoldProbe(holdId, this.binding, key, opName, amount, reference));
       if (cause === "amount_mismatch") {
-        return { ...out, amountMismatch: true };
+        return committedAmount === undefined ? { ...out, amountMismatch: true } : { ...out, amountMismatch: true, committedAmount };
       }
       return cause === "not_found" ? { ...out, notFound: true } : out;
     };
@@ -274,7 +279,7 @@ export class HttpRail implements RailClient {
             return probe("bad_amount");
           }
           if (minor !== toCurrencyScale(amount)) {
-            return probe("amount_mismatch");
+            return probe("amount_mismatch", known, Amount.of(minor, amount.currency, defaultScale(amount.currency)));
           }
         }
         this.lastUnknown = undefined;

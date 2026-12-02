@@ -1,0 +1,7 @@
+[escalation]
+second_approver_above = { USD = "10.005 USD" }
+
+[escalation.destinations]
+suspense = { USD = "acct:suspense-usd" }
+unattributed = { USD = "acct:unattributed-usd" }
+collection_received = { USD = "acct:collections-usd" }

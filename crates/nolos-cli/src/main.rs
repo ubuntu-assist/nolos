@@ -16,6 +16,7 @@ use nolos_currency::CurrencyTable;
 use nolos_driver::{discover, Config, Ice, PackageFiles, SourceModule};
 use nolos_span::SourceMap;
 
+mod escalations;
 mod fmt;
 mod serve;
 mod test;
@@ -91,6 +92,18 @@ enum Command {
     },
     /// Start the language server on stdio.
     Lsp,
+    /// Review and resolve escalations with evidence (ADR-0058): `list`, `show <id>`,
+    /// `resolve <id> --evidence <kind> --ref <reference> --expect <outcome>`, `approve <proposal>`,
+    /// each with `--host <module.js>`. Runs the runtime's command with Node.js; `--help` after
+    /// the command lists the details.
+    Escalations {
+        /// Where the package's `nolos.toml` is (the current directory or above by default).
+        #[arg(long)]
+        package: Option<PathBuf>,
+        /// The command and its arguments, passed to the runtime.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        args: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -139,6 +152,9 @@ fn main() -> ExitCode {
         Command::Explain { code } => explain(&code),
         Command::Ir { file } => ir(&file),
         Command::Lsp => lsp(),
+        Command::Escalations { package, args } => {
+            escalations::escalations(&args, package.as_deref())
+        }
     };
     ExitCode::from(code)
 }

@@ -561,7 +561,7 @@ every expired-quote step is an R-Convert-Err, which moves no money.
 | R-Expire-Abort | `t ∈ T` owns `θ ι` with `H(ι).s = R` and `F(ι)` undefined (never sent) | thread `t` and its checkpoint are removed; `ι` gets `s := Expired` and, if `Θ = Hold`, `W(w) += n`; every other hold in `t` gets `s := Escalated`; if `μ(t) > 0`, a fresh record `Zr(z) := μ(t)` and `W(Z) += μ(t)`. Entries of `Q` are untouched (ADR-0024, settled point a; ADR-0025) |
 | R-Settle | `0 < m ≤ W(K) − owed(K) − U(ρ)` | `W(K) −= m`; `S += m` |
 | R-Deposit | the rail deposits `m > 0` on `K_ρ` under a reference `r ∉ Rf` (environment event, ADR-0025) | `W(K_ρ) += m`; `I += m`; `Rf += {r}`. If `r` names a key `k` with `D(k) = (ρ, ι)`, `Θ_ι = Coll_ρ` and `s_ι ∈ {P, Escalated}`: with `a = min(m, n_ι − Dp(ι))`, `Dp(ι) += a`, and if `m > a` a fresh record `U(u) := (ρ, m − a)`. Otherwise a fresh record `U(u) := (ρ, m)` |
-| R-Human-Recv | `H(ι) = (K, n, Escalated, Coll_ρ)`, `Dp(ι) > 0`, `ok(ι)`, a wallet `w_h` | `W(K) −= Dp(ι)`; `W(w_h) += Dp(ι)`; `s := Resolved` |
+| R-Human-Recv | `H(ι) = (K, n, Escalated, Coll_ρ)`, `Dp(ι) > 0`, `ok(ι)` | `W(K) −= Dp(ι)`; `W(dest(ι)) += Dp(ι)`; `s := Resolved` |
 | R-Human-Close | `H(ι) = (K, n, Escalated, Coll_ρ)`, `Dp(ι) = 0`, `ok(ι)` | `s := Resolved` |
 | R-Human-Delivered | `H(ι) = (w, n, Escalated, Hold)`, `F(ι) = C`, or `F(ι) = M(n′)` with `n′ > n` (the excess is a rail dispute outside our ledger), `ok(ι)` | `s := Delivered` (counted as posted) |
 | R-Human-Partial | `H(ι) = (w, n, Escalated, Hold)`, `F(ι) = M(n′)` with `n′ < n`, `ok(ι)` (ADR-0025) | `W(w) += n − n′`; `H(ι) := (w, n′, Delivered, Hold)` |
@@ -607,9 +607,19 @@ every expired-quote step is an R-Convert-Err, which moves no money.
   The checkpoints of a thread removed by an abort rule are gone, so no resume revives it.
 - **R-Settle** needs no oracle and makes progress (`m > 0`, review item 6).
 - **R-Human-\*** model a person resolving an escalated collection from the rail's own records
-  (ADR-0023): *received* moves the recorded deposit `Dp(ι)` to a named account; *not
-  received* closes it. Either way the collection leaves `owed(K)`. Since ADR-0025, `Dp(ι)` is
-  runtime state recorded by R-Deposit, so the side condition needs no out-of-band knowledge.
+  (ADR-0023): *received* moves the recorded deposit `Dp(ι)` to `dest(ι)`, the policy's
+  destination for received collections in its currency, never an approver's choice (ADR-0058
+  Q-R1); *not received* closes it. Either way the collection leaves `owed(K)`. Since ADR-0025,
+  `Dp(ι)` is runtime state recorded by R-Deposit, so the side condition needs no out-of-band
+  knowledge.
+- **Implementation (ADR-0058).** The runtime's `EscalationQueue.resolve` derives the rule from
+  the evidence and refuses an outcome the caller did not expect. `ok` is its validation: the
+  key bound to the hold, finality, `never_sent` from the A4 record or R-Dup, and the
+  `resolutions` table for `Rf`. `approve` is the second approver. R-Human-Delivered, -Partial
+  and -Refunded leave `Delivered` or `Refunded`, R-Human-Recv and -Close leave `Resolved`, and
+  R-Human-Release and -Attribute release a suspense or unattributed record to
+  `[escalation.destinations]`. `nolos-sim` (`resolve.rs`) applies the same rules after a run,
+  and checks conservation, agreement, no orphan, evidence once and maker-checker across them.
 - **Amount mismatch (M1).** `F(ι) = M(n′)` is never reported as committed: R-Deliver-U is
   the only delivery rule for it, and R-Status reports `Unknown`, so no R-Resolve applies and the entry
   reaches R-Timeout. The program escalates the hold; the runtime has journaled the report.

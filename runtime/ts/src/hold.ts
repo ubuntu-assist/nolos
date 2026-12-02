@@ -1,6 +1,9 @@
 import { Amount } from "./amount.js";
 
-/** The states of a hold or collection (`03` §5, ADR-0021, ADR-0024). */
+/**
+ * The states of a hold or collection (`03` §5, ADR-0021, ADR-0024). `Delivered`, `Refunded` and
+ * `Resolved` are reached only from `Escalated`, by a person resolving it with evidence (ADR-0058).
+ */
 export type HoldState =
   | "Reserved"
   | "Pending"
@@ -9,7 +12,10 @@ export type HoldState =
   | "Captured"
   | "Escalated"
   | "Expired"
-  | "Split";
+  | "Split"
+  | "Delivered"
+  | "Refunded"
+  | "Resolved";
 
 /** Funds set aside in a wallet or account, to be sent to a rail. */
 export interface Hold {

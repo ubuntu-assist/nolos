@@ -656,15 +656,16 @@ Settlement may withdraw only `W(K) − owed(K) − U(K)`, where
 or `Escalated`, whatever the rail's outcome (ADR-0022, ADR-0025). The runtime can compute that without knowing the
 rail's answers. This keeps every committed collection postable: invariant 6 of
 `formal/lambda-nolos.md`. When a human resolves an escalated collection (received: the funds
-are moved to a named account and journaled; or not received: it is closed), it leaves
+are moved to the policy's `collection_received` destination and journaled; or not received: it
+is closed), it leaves
 `owed(K)` (ADR-0023). *Received* moves the collection's **recorded** deposit (ADR-0025). The runtime ledger enforces the same rule for hosts, which could
 otherwise pass a collection account's ID as a `Wallet`.
 
-**Escalation and human resolution (ADR-0024).**
-*Status:* the rules below are the target. Escalation into suspense and the escalation records
-exist; the resolve API, the evidence checks, `[escalation]` in `nolos.toml` and maker-checker
-are not implemented yet. They are pilot precondition P4 (`docs/pilot-plan.md`), designed by
-ADR-0058 (proposed).
+**Escalation and human resolution (ADR-0024, ADR-0058).**
+The runtime's `EscalationQueue` (`list`, `show`, `resolve`, `approve`) and the
+`nolos escalations` command implement these rules (`07` §1). A person names the evidence; the
+evidence decides the outcome, and an outcome other than the one the person expects is refused.
+A resolved hold is `Delivered` or `Refunded`, and a resolved collection `Resolved`.
 - Escalated `Money` (from a stopped flow, or `escalate` of money parked by the runtime) moves
   to a durable **suspense account** (one per currency), in the same ledger transaction as the
   escalation, as one **suspense record** (currency, amount, origin) per escalation
@@ -676,7 +677,9 @@ ADR-0058 (proposed).
     statement line referencing it. It must name the escalation's `(key, hold)`, with the key
     bound to that hold, and be final under the runtime's own rule (`aborts_final`,
     `abort_final_after`, the amount match, `not_found_final_after`): a raw `"failed"` from a
-    rail with `aborts_final = false` before `abort_final_after` is not evidence;
+    rail with `aborts_final = false` before `abort_final_after` is not evidence, and a failed
+    statement line is final only `abort_final_after` after its own time (ADR-0058 Q-R2). A
+    person names the evidence by reference; nobody types a status or an amount;
   - **never sent**: a final "not found" (A4, §4), or the runtime's own record of an
     `Aborted(DuplicateKey)`. It allows only *refunded* or *not received*;
   - **internal origin**: for a suspense record whose money came from our own ledger
@@ -691,16 +694,20 @@ ADR-0058 (proposed).
     as a rail dispute (it is not money of our ledger);
   - one with a final abort, or never sent, is resolved **refunded** (funds back to the source
     wallet). A hold aborted with `Aborted(DuplicateKey)` can only be refunded;
-  - an escalated `Collection` is resolved received (its recorded deposit) or not received
-    (ADR-0023);
+  - an escalated `Collection` is resolved received (its recorded deposit, to the
+    `collection_received` destination) or not received (ADR-0023). A deposit recorded for it
+    with failure evidence is refused: it is a reconciliation exception;
+  - a reconciliation exception is closed once its hold is resolved, on evidence about its key;
   - a **suspense record** or an **unattributed record** is released **in full**, never in
     part, to the destination set for its kind and currency in `nolos.toml`
     (`[escalation.destinations]`), not chosen by the approver. A kind with no destination
     cannot be released, and config validation reports it.
-- **Maker-checker (optional).** Above an amount configured per currency in `nolos.toml`
+- **Maker-checker.** Above an amount configured per currency in `nolos.toml`
   (`[escalation] second_approver_above = { XAF = "1000000 XAF" }`), closing needs a second
-  approver different from the first. The threshold applies **per record**, so splitting
-  cannot avoid it (ADR-0025).
+  approver different from the first: the first stores a proposal, which moves nothing, and the
+  second approves it after the evidence is validated again. The threshold applies **per
+  record**, so splitting cannot avoid it (ADR-0025). A currency with no threshold always needs
+  two approvers.
 - A deposit that arrives after its collection was closed goes to `U(K)`.
 
 ## 12. Control flow

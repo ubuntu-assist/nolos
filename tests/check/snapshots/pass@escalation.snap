@@ -1,0 +1,6 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+(module main (fn f (params) (ret prelude:Int) (block (tail int:1))))
+
+(module main (fn f (fn() -> Int)))

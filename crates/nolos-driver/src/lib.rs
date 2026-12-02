@@ -7,6 +7,7 @@
 #![deny(unsafe_code)]
 
 mod config;
+pub mod escalation;
 mod package;
 mod package_check;
 mod prelude;
@@ -173,6 +174,13 @@ fn run(
             config,
             whole_package,
         ));
+        if let Some(Err(errors)) = config
+            .escalation
+            .as_ref()
+            .map(|e| escalation::check(e, currencies))
+        {
+            diagnostics.extend(errors);
+        }
     }
     let mir = (!diagnostics.iter().any(Diagnostic::is_error))
         .then(|| nolos_mir::build(&resolved.package, &types, &mut tcx));

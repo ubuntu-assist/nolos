@@ -1,3 +1,5 @@
+import type { Amount } from "./amount.js";
+
 // Tagged unions of generated code (ADR-0034 decision 1). Every variant has one field.
 
 /** A rail committed. */
@@ -26,6 +28,11 @@ export interface Unknown<P> {
    * a reconciliation exception, `commit_amount_mismatch` (ADR-0047 decision 5).
    */
   readonly amountMismatch?: true;
+  /**
+   * With `amountMismatch`: what the rail says it committed. Only a person resolving the hold's
+   * escalation uses it, to deliver part of the hold (ADR-0058).
+   */
+  readonly committedAmount?: Amount;
 }
 
 /**
