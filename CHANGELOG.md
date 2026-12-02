@@ -3,6 +3,12 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- Crash tests sweep each flow's own effects (`docs/10-testing.md` §2): `n` is counted from a
+  run with no fault, `crash_after(k)` runs for every `k` in `1..=n`, and `crash_after(n + 1)`
+  must fail loudly. The fixed `crash_after(1..=6)` of the fault matrix is gone; the simulator's
+  crash-equivalence test also sweeps the session step bodies, and the TypeScript crash suite counts
+  commits and sends as one sequence. Each sweep prints a table (flow, `n`, crash points run, all
+  passed) and keeps it in `target/crash-sweeps/`.
 - A session whose step body moves money needs a durable store (ADR-0052, prompt 41):
   `createRuntime` throws `SessionNeedsDurableStore` naming the session and step, and the
   simulator's session runner takes `Store::Durable` or `Store::None` and refuses the same.

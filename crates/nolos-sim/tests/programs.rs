@@ -61,6 +61,42 @@ fn cash_out_setup(w: &mut World) -> Vec<Value> {
     ]
 }
 
+/// `PayMerchant`'s `execute` step body (ADR-0052): the session's names, the directory's merchant.
+fn execute_setup(w: &mut World) -> Vec<Value> {
+    let shop = w.ledger.open_wallet("shop", &[]).unwrap();
+    w.fixtures.insert(
+        "test_merchant".into(),
+        rec(
+            "Merchant",
+            &[
+                ("msisdn", s("+237670000005")),
+                ("wallet", shop),
+                ("name", s("Shop")),
+            ],
+        ),
+    );
+    vec![
+        rec("Customer", &[("msisdn", s("+237670000004"))]),
+        s("k-ussd"),
+        s("M1"),
+        xaf(10_000),
+        s("1234"),
+    ]
+}
+
+/// `ShopHours`'s `tell` step body: the session's names only.
+fn tell_setup(_: &mut World) -> Vec<Value> {
+    vec![
+        rec("Customer", &[("msisdn", s("+237670000004"))]),
+        s("k-hours"),
+        s("M1"),
+    ]
+}
+
+fn sessions() -> Module {
+    codegen("sessions")
+}
+
 fn merchant_setup(w: &mut World) -> Vec<Value> {
     let shop = w.ledger.open_wallet("shop", &[]).unwrap();
     vec![
@@ -240,6 +276,27 @@ const CASES: &[Case] = &[
         script: &[(1, ScriptFate::LateCommit)],
     },
     Case {
+        name: "merchant_pay session step",
+        module: examples,
+        flow: "merchant_pay::PayMerchant$execute",
+        setup: execute_setup,
+        script: &[],
+    },
+    Case {
+        name: "merchant_pay session step, late success",
+        module: examples,
+        flow: "merchant_pay::PayMerchant$execute",
+        setup: execute_setup,
+        script: &[(1, ScriptFate::LateCommit)],
+    },
+    Case {
+        name: "shop hours session step",
+        module: sessions,
+        flow: "sessions::ShopHours$tell",
+        setup: tell_setup,
+        script: &[],
+    },
+    Case {
         name: "remittance",
         module: examples,
         flow: "remittance::remit",
@@ -372,6 +429,13 @@ fn scenario_with(
         .invoke(case.flow, &args, "inv")
         .and_then(|v| sim.settle().map(|()| v));
     let trace = sim.faults.trace.clone();
+    // A crash point past the run's last effect never fires: an error, never a silent pass.
+    if let (Some(k), Ok(_)) = (n, &first) {
+        return Err(SimError::Fault(format!(
+            "crash_after({k}) did not apply: the run has {} effects",
+            trace.len()
+        )));
+    }
     let result = match first {
         Err(SimError::Crash(_)) => {
             sim.restart();
@@ -411,9 +475,15 @@ fn fail(case: &str, n: Option<usize>, v: &[Violation]) -> ! {
     panic!("scenario `{case}`, {at}:\n{}", lines.join("\n"));
 }
 
+/// The per-flow crash sweep (`docs/10-testing.md` §1): for each case, `n` is the number of
+/// effects of its run with no fault; `crash_after(k)` runs for every `k` in `1..=n` and must end
+/// like the run without the crash, and `crash_after(n + 1)` must fail loudly. The table of flows,
+/// `n`, crash points run and whether all passed is printed and kept in
+/// `target/crash-sweeps/sim.md`.
 #[test]
 fn every_program_holds_every_invariant_with_no_fault_and_a_crash_at_every_effect() {
-    let mut total = 0;
+    let mut rows = Vec::new();
+    let mut failures = Vec::new();
     for case in CASES {
         let p = program((case.module)(), Sabotage::default());
         let clean =
@@ -424,25 +494,36 @@ fn every_program_holds_every_invariant_with_no_fault_and_a_crash_at_every_effect
         if !v.is_empty() {
             fail(case.name, None, &v);
         }
-        assert!(!clean.trace.is_empty(), "`{}` has no effects", case.name);
-        for n in 1..=clean.trace.len() {
-            let effect = &clean.trace[n - 1];
+        let n = clean.trace.len();
+        assert!(n > 0, "`{}` has no effects", case.name);
+        let mut errors = Vec::new();
+        for k in 1..=n {
+            let effect = &clean.trace[k - 1];
             // A crash after a write-ahead, before its request left: never resent, so it ends like
             // the run whose request was lost (ADR-0025 H1).
             let lost = effect == "commit:rail";
-            let sent_before = clean.trace[..n - 1].iter().filter(|e| *e == "rail").count();
+            let sent_before = clean.trace[..k - 1].iter().filter(|e| *e == "rail").count();
             // A crash once a request was sent: the retry learns its fate by lookup, so a "not yet"
             // answer is replaced by what the rail decided, as if it had answered that at once.
             let want = if lost {
                 scenario(case, &p, None, Some(sent_before + 1))
-                    .unwrap_or_else(|e| panic!("`{}`, lost request: {e}", case.name))
             } else if effect == "rail" {
-                scenario_with(case, &p, None, None, Some(sent_before + 1)).unwrap()
+                scenario_with(case, &p, None, None, Some(sent_before + 1))
             } else {
-                scenario(case, &p, None, None).unwrap()
+                scenario(case, &p, None, None)
             };
-            let got = scenario(case, &p, Some(n), None)
-                .unwrap_or_else(|e| panic!("`{}`, crash_after({n}) ({effect}): {e}", case.name));
+            let got = scenario(case, &p, Some(k), None);
+            let (want, got) = match (want, got) {
+                (Ok(w), Ok(g)) => (w, g),
+                (w, g) => {
+                    errors.push(format!(
+                        "crash_after({k}) ({effect}): {:?} / {:?}",
+                        w.err(),
+                        g.err()
+                    ));
+                    continue;
+                }
+            };
             let mut v = violations(&got);
             if let Some(e) = equivalent(&got.world, &want.world) {
                 v.push(e);
@@ -453,13 +534,32 @@ fn every_program_holds_every_invariant_with_no_fault_and_a_crash_at_every_effect
                     detail: format!("result {:?} instead of {:?}", got.result, want.result),
                 });
             }
-            if !v.is_empty() {
-                fail(case.name, Some(n), &v);
+            for x in v {
+                errors.push(format!(
+                    "crash_after({k}) ({effect}): {}: {}",
+                    x.invariant, x.detail
+                ));
             }
-            total += 1;
         }
+        // One past the last effect: no crash happens, and the harness says so.
+        match scenario(case, &p, Some(n + 1), None) {
+            Err(SimError::Fault(m)) if m.contains("did not apply") => {}
+            other => errors.push(format!(
+                "crash_after({}) should fail loudly, got {:?}",
+                n + 1,
+                other.map(|r| r.result)
+            )),
+        }
+        rows.push(SweepRow {
+            flow: case.name.to_owned(),
+            effects: n,
+            run: n + 1,
+            passed: errors.is_empty(),
+        });
+        failures.extend(errors.into_iter().map(|e| format!("`{}`: {e}", case.name)));
     }
-    assert!(total > CASES.len() * 2, "only {total} crash points");
+    record_sweep("sim", &rows);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// A sabotaged run: the invariants it breaks.

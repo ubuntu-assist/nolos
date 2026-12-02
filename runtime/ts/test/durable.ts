@@ -7,7 +7,11 @@
 // exception is forced by ADR-0025 H1: a crash after the write-ahead but before the request
 // leaves is never resent, so the retry's lookup finds nothing and the run takes its `Unknown`
 // path, exactly like a run whose request was lost on the way.
-import { describe, expect, it } from "vitest";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { stdout } from "node:process";
+import { fileURLToPath } from "node:url";
+
+import { afterAll, describe, expect, it } from "vitest";
 
 import * as cashOut from "../../../tests/codegen/ts/out/examples/cash_out.js";
 import * as merchantPay from "../../../tests/codegen/ts/out/examples/merchant_pay.js";
@@ -75,6 +79,47 @@ const usd = (n: bigint) => Amount.of(n, "USD");
 class Crash extends Error {}
 
 /**
+ * The effects of the first process, counted as the simulator's `crash_after(k)` counts them
+ * (`docs/10-testing.md` §1): each segment commit (`commit:<step>`) and each request sent
+ * (`send`), in order. With `at`, the process crashes right after its `at`-th effect.
+ */
+class Effects {
+  readonly trace: string[] = [];
+  at?: number;
+  hit(what: string): void {
+    this.trace.push(what);
+    if (this.trace.length === this.at) {
+      throw new Crash(`after effect ${this.at} (${what})`);
+    }
+  }
+}
+
+/** One row of a crash sweep's table. */
+interface SweepRow {
+  readonly flow: string;
+  readonly n: number;
+  readonly run: number;
+  passed: boolean;
+}
+
+/** Prints a crash sweep's table and keeps it in `target/crash-sweeps/<name>.md`. */
+function recordSweep(name: string, rows: readonly SweepRow[]): void {
+  const lines = [
+    `crash sweep \`${name}\``,
+    "",
+    "| flow | n | crash points run | all passed |",
+    "|---|---|---|---|",
+    ...rows.map((r) => `| ${r.flow} | ${r.n} | ${r.run} | ${r.passed ? "yes" : "no"} |`),
+  ];
+  const text = lines.join("\n") + "\n";
+  // Straight to stdout: the table belongs in the test output, after the suite.
+  stdout.write(`${text}\n`);
+  const dir = fileURLToPath(new URL("../../../target/crash-sweeps/", import.meta.url));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${dir}${name}.md`, text);
+}
+
+/**
  * A switch shared by all processes: it executes each request once, by key, and answers a lookup
  * for a key it executed. A dropped request is lost on the way (never executed).
  */
@@ -85,6 +130,8 @@ class Switch {
   drop?: number;
   /** The 1-based request after whose sending the process crashes, if any. */
   crashAfterSend?: number;
+  /** The first process's effects, for the per-flow sweep. */
+  effects?: Effects;
   /** For a collection: the rail reports a commit with no deposit, a short one, or aborts after depositing. */
   deposit?: "none" | "short" | "abort_with";
 
@@ -105,6 +152,7 @@ class Switch {
       return { tag: "Aborted", value: issueAbort(hold.id, "declined") };
     }
     this.done.set(key, { hold: hold.id, ref, amount: hold.amount });
+    this.effects?.hit("send");
     if (this.crashAfterSend === n) {
       throw new Crash(`after sending request ${n}`);
     }
@@ -304,7 +352,7 @@ function process(
 }
 
 /** `durable`, crashing right after its `after`-th segment commits; it reports each step. */
-function crashing(durable: DurableStore, after: number | undefined, steps: string[]): DurableStore {
+function crashing(durable: DurableStore, after: number | undefined, steps: string[], effects?: Effects): DurableStore {
   let commits = 0;
   return new Proxy(durable, {
     get(target, prop, receiver) {
@@ -314,6 +362,7 @@ function crashing(durable: DurableStore, after: number | undefined, steps: strin
           const step = (await (v as (f: never) => Promise<Step>).call(target, fn)) as Step;
           commits += 1;
           steps.push(step.tag);
+          effects?.hit(`commit:${step.tag}`);
           if (commits === after) {
             throw new Crash(`after segment ${commits}`);
           }
@@ -346,13 +395,17 @@ interface Outcome {
   sms: string[];
   defers: number;
   steps: string[];
+  /** The first process's effects. */
+  trace: string[];
 }
 
 export function durableSuite(name: string, make: MakeStorage): void {
+  const rows: SweepRow[] = [];
+  afterAll(() => recordSweep(`ts-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, rows));
   /** One run: optionally crashing after commit `after` or after sending request `send`. */
   async function scenario(
     ex: Example,
-    crash: { after?: number; send?: number; drop?: number },
+    crash: { after?: number; send?: number; drop?: number; effect?: number },
   ): Promise<Outcome> {
     const clock = new ManualClock(1_000);
     const { a, again } = await make(clock);
@@ -364,17 +417,25 @@ export function durableSuite(name: string, make: MakeStorage): void {
     const steps: string[] = [];
     if (crash.drop !== undefined) sw.drop = crash.drop;
     if (crash.send !== undefined) sw.crashAfterSend = crash.send;
-    const first: Storage = { ...a, durable: crashing(a.durable, crash.after, steps) };
+    const effects = new Effects();
+    if (crash.effect !== undefined) effects.at = crash.effect;
+    sw.effects = effects;
+    const first: Storage = { ...a, durable: crashing(a.durable, crash.after, steps, effects) };
     let result: InvocationResult;
     try {
       result = await process(first, clock, ex, sw, defers, sent, accounts, "a", directory).invoke(ex.flow, args, opts("inv"));
-      expect(crash.after === undefined && crash.send === undefined, "the crash did not happen").toBe(true);
+      expect(
+        crash.after === undefined && crash.send === undefined && crash.effect === undefined,
+        "the crash did not happen",
+      ).toBe(true);
     } catch (e) {
       if (!(e instanceof Crash)) {
         throw e;
       }
       // Another process retries once the dead one's lease has lapsed.
       delete sw.crashAfterSend;
+      delete sw.effects;
+      delete effects.at;
       clock.advance(LEASE + 1);
       const b = again();
       result = await process(b, clock, ex, sw, defers, sent, accounts, "b", directory).invoke(ex.flow, args, opts("inv"));
@@ -387,7 +448,7 @@ export function durableSuite(name: string, make: MakeStorage): void {
         balances.push(`${w.id}:${(await a.ledger.balance(w, c)).toString()}`);
       }
     }
-    return { result, balances, kinds: await a.kinds(), posts: [...sw.posts], sms: sent, defers: defers.records.length, steps };
+    return { result, balances, kinds: await a.kinds(), posts: [...sw.posts], sms: sent, defers: defers.records.length, steps, trace: [...effects.trace] };
   }
 
   /** What a crashed run must end like. */
@@ -421,32 +482,30 @@ export function durableSuite(name: string, make: MakeStorage): void {
           expect(new Set(clean.posts).size).toBe(clean.posts.length);
         });
 
-        // One test per crash point. Every commit but the last ends at a checkpoint; after the
-        // last, only the outbox is left to send.
-        let railsSoFar = 0;
-        ex.steps.forEach((step, i) => {
-          const after = i + 1;
-          if (step === "rail") railsSoFar += 1;
-          const dropped = railsSoFar;
-          it(`ends like the run without the crash, after a crash at commit ${after} (${step})`, async () => {
+        // The per-flow crash sweep (`docs/10-testing.md` §1): `n` is the flow's effects (commits
+        // and requests sent) in its run with no fault. A crash right after each of them, then a
+        // retry in another process, ends like the run without the crash; a crash point one past
+        // the last effect never fires, and the harness says so.
+        it("ends like the run without the crash, after a crash at every effect", async () => {
+          const clean = await scenario(ex, {});
+          const n = clean.trace.length;
+          const row: SweepRow = { flow: ex.name, n, run: n + 1, passed: false };
+          rows.push(row);
+          for (let k = 1; k <= n; k += 1) {
+            const effect = clean.trace[k - 1] as string;
+            const sentBefore = clean.trace.slice(0, k - 1).filter((e) => e === "send").length;
             // Crashed after the write-ahead, before the request left: never resent, so it ends
             // like a run whose request was lost (ADR-0025 H1).
-            const want = await scenario(ex, step === "rail" ? { drop: dropped } : {});
-            const got = await scenario(ex, { after });
+            const lost = effect === "commit:rail";
+            const want = await scenario(ex, lost ? { drop: sentBefore + 1 } : {});
+            const got = await scenario(ex, { effect: k });
             same(got, want);
             // The lost request was never sent at all: one POST fewer, and never a key twice.
-            expect(got.posts.length).toBe(want.posts.length - (step === "rail" ? 1 : 0));
-          });
-        });
-        for (let send = 1; send <= ex.steps.filter((t) => t === "rail").length; send += 1) {
-          it(`ends like the run without the crash, after a crash once request ${send} was sent`, async () => {
-            // The retry's lookup finds the request: nothing is sent again.
-            const clean = await scenario(ex, {});
-            const got = await scenario(ex, { send });
-            same(got, clean);
-            expect(got.posts).toEqual(clean.posts);
-          });
-        }
+            expect(got.posts.length, `crash after effect ${k} (${effect})`).toBe(want.posts.length - (lost ? 1 : 0));
+          }
+          await expect(scenario(ex, { effect: n + 1 })).rejects.toThrow(/the crash did not happen/);
+          row.passed = true;
+        }, 300_000);
       });
     }
 

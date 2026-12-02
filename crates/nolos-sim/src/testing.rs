@@ -36,6 +36,9 @@ pub struct TestRun {
     pub violations: Vec<Violation>,
     /// The world it left, for a closer look.
     pub world: Option<Box<World>>,
+    /// The effects of its first process: commits and network steps, what `crash_after(k)`
+    /// counts (the flow and session runners; 0 for the others).
+    pub effects: usize,
 }
 
 impl TestRun {
@@ -329,6 +332,7 @@ pub fn run_test(p: &Program, name: &str, extra: &FaultSet, label: Option<&str>) 
         result: Ok(()),
         violations: Vec::new(),
         world: None,
+        effects: 0,
     };
     let mut sim = match Sim::with_fixtures(p) {
         Ok(s) => s,
@@ -550,6 +554,7 @@ pub fn run_case(
         result: Ok(()),
         violations: Vec::new(),
         world: None,
+        effects: 0,
     };
     let start = |p| -> Result<(Sim<'_>, Vec<Value>), SimError> {
         let mut sim = Sim::with_fixtures(p)?;
@@ -612,6 +617,7 @@ pub fn run_flow(p: &Program, flow: &str, extra: &FaultSet, label: Option<&str>) 
         result: Ok(()),
         violations: Vec::new(),
         world: None,
+        effects: 0,
     };
     let mut sim = match Sim::with_fixtures(p) {
         Ok(s) => s,
@@ -621,6 +627,7 @@ pub fn run_flow(p: &Program, flow: &str, extra: &FaultSet, label: Option<&str>) 
         }
     };
     let ended = sim.run_flow_body(flow, extra, false);
+    out.effects = sim.faults.trace.len();
     // Conservation after each commit too, as `run_test` reports it.
     out.violations = violations(&sim);
     if calm_process(extra) {
@@ -746,6 +753,7 @@ pub fn run_session(
             result: Ok(()),
             violations: Vec::new(),
             world: None,
+            effects: 0,
         },
         screens: Vec::new(),
         end: None,
@@ -773,6 +781,7 @@ pub fn run_session(
         Ok(end) => out.end = Some(end),
         Err(e) => out.run.result = Err(e),
     }
+    out.run.effects = sim.faults.trace.len();
     out.run.violations = violations(&sim);
     if calm_process(extra) {
         out.run.violations.extend(deadlines(p, &sim.w));

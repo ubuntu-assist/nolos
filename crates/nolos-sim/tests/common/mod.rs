@@ -117,3 +117,41 @@ pub fn program(module: Module, sabotage: Sabotage) -> Program {
     p.sabotage = sabotage;
     p
 }
+
+/// One row of a crash sweep's table: a flow, its effects in a run with no fault, the crash
+/// points run (every `crash_after(k)` for `k` in `1..=n`, then `n + 1`, which must fail
+/// loudly), and whether all of them passed.
+pub struct SweepRow {
+    pub flow: String,
+    pub effects: usize,
+    pub run: usize,
+    pub passed: bool,
+}
+
+/// Prints the table of a crash sweep and records it in `target/crash-sweeps/<name>.md`.
+#[allow(dead_code)]
+pub fn record_sweep(name: &str, rows: &[SweepRow]) -> String {
+    let mut out = format!(
+        "crash sweep `{name}`\n\n| flow | n | crash points run | all passed |\n|---|---|---|---|\n"
+    );
+    for r in rows {
+        out.push_str(&format!(
+            "| {} | {} | {} | {} |\n",
+            r.flow,
+            r.effects,
+            r.run,
+            if r.passed { "yes" } else { "no" }
+        ));
+    }
+    // Straight to stdout, past the test harness's capture: the table belongs in the output.
+    {
+        use std::io::Write;
+        let mut so = std::io::stdout().lock();
+        let _ = writeln!(so, "{out}");
+    }
+    let dir = root().join("target/crash-sweeps");
+    if std::fs::create_dir_all(&dir).is_ok() {
+        let _ = std::fs::write(dir.join(format!("{name}.md")), &out);
+    }
+    out
+}

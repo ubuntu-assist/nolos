@@ -219,67 +219,118 @@ fn the_session_holds_every_invariant_under_every_fault() {
 /// retry, still send it exactly once, and every invariant holds.
 #[test]
 fn a_crash_at_every_effect_of_a_timed_out_step_sends_its_screen_once() {
+    // The per-session crash sweep (`docs/10-testing.md` §1): `n` is the session's effects in
+    // its run with no fault (its `execute` step timed out); `crash_after(k)` for every `k` in
+    // `1..=n` sends the screen exactly once, alone and with a late success, and
+    // `crash_after(n + 1)` fails loudly. Kept in `target/crash-sweeps/sessions.md`.
     let screen = "|Request received. You will get an SMS.";
     let invoked = |r: &SessionRun| r.run.world.as_deref().map_or(0, |w| w.invoked);
-    let calm = invoked(&play(ANSWERS, None, Some(100)));
+    let clean = play(ANSWERS, None, Some(100));
+    assert!(clean.run.passed(), "{:?}", clean.run.result);
+    let (calm, n) = (invoked(&clean), clean.run.effects);
+    assert!(n >= 8, "the session has {n} effects");
     let mut crashed = 0;
-    let mut last = None;
-    'n: for n in 1..=40 {
+    let mut failures = Vec::new();
+    let run = |k: usize, fault: &Option<(&str, Vec<Value>)>| {
+        let p = program(examples(), Sabotage::default());
+        let mut set = FaultSet::default();
+        set.add("crash_after", &[Value::Int(i128::try_from(k).unwrap())])
+            .unwrap();
+        if let Some((f, args)) = fault {
+            set.add(f, args).unwrap();
+        }
+        run_session(
+            &p,
+            SESSION,
+            ANSWERS,
+            &set,
+            Some(100),
+            Store::Durable,
+            Some("crash_after"),
+        )
+    };
+    for k in 1..=n {
         for fault in [None, Some(("late_success", vec![ms(30)]))] {
-            let p = program(examples(), Sabotage::default());
-            let mut set = FaultSet::default();
-            set.add("crash_after", &[Value::Int(n)]).unwrap();
-            if let Some((f, args)) = &fault {
-                set.add(f, args).unwrap();
-            }
-            let r = run_session(
-                &p,
-                SESSION,
-                ANSWERS,
-                &set,
-                Some(100),
-                Store::Durable,
-                Some("crash_after"),
-            );
-            // Past the session's last effect, or a crash before the request the fate needs: the
-            // runner says the fault was not applied, loudly (and never passes in silence).
-            if let Err(nolos_sim::SimError::Fault(m)) = &r.run.result {
-                if fault.is_none() && m.contains("fewer than") {
-                    last = Some(n - 1);
-                    break 'n;
-                }
-                if fault.is_some() && m.contains("did not apply `late_success`") {
+            let r = run(k, &fault);
+            // A crash before the request the late fate needs: the runner says that fault was
+            // not applied, loudly, and the combination tests nothing.
+            if let (Err(nolos_sim::SimError::Fault(m)), Some(_)) = (&r.run.result, &fault) {
+                if m.contains("did not apply `late_success`") {
                     continue;
                 }
             }
             if invoked(&r) > calm {
                 crashed += 1;
             }
-            assert!(
-                r.run.passed(),
-                "crash_after({n}) {fault:?}: {:?} {:?}",
-                r.run.result,
-                r.run.violations
-            );
-            assert_eq!(
-                r.end,
-                Some(SessionEnd::TimedOut("execute".into())),
-                "crash_after({n}) {fault:?}"
-            );
             let all = sent(&r);
             let screens: Vec<&String> = all.iter().filter(|s| s.ends_with(screen)).collect();
-            assert_eq!(
-                screens,
-                [&format!("ussd:ussd-PayMerchant:execute:screen{screen}")],
-                "crash_after({n}) {fault:?}: {all:?}"
-            );
+            let ok = r.run.passed()
+                && r.end == Some(SessionEnd::TimedOut("execute".into()))
+                && screens == [&format!("ussd:ussd-PayMerchant:execute:screen{screen}")];
+            if !ok {
+                failures.push(format!(
+                    "crash_after({k}) {fault:?}: {:?} {:?} {:?} {all:?}",
+                    r.run.result, r.run.violations, r.end
+                ));
+            }
         }
     }
-    // Every effect was crashed at, up to the session's last one.
-    let last = last.expect("crash_after ran past the session's last effect");
-    assert!(last >= 8, "the session has {last} effects");
-    // The retries did run: a crash at each of those effects, the final commit's included.
-    assert!(crashed >= last, "only {crashed} of {last} runs crashed");
+    // One past the last effect: no crash, and the runner says so.
+    match &run(n + 1, &None).run.result {
+        Err(nolos_sim::SimError::Fault(m)) if m.contains("did not apply `crash_after") => {}
+        other => failures.push(format!(
+            "crash_after({}): should fail loudly, got {other:?}",
+            n + 1
+        )),
+    }
+    // The retries did run: a crash at each effect, the final commit's included.
+    if crashed < n {
+        failures.push(format!("only {crashed} of {n} runs crashed"));
+    }
+    let mut rows = vec![SweepRow {
+        flow: "merchant_pay::PayMerchant (execute timed out)".into(),
+        effects: n,
+        run: n + 1,
+        passed: failures.is_empty(),
+    }];
+    // `ShopHours`, whose `tell` step only sends an SMS: the same sweep, in time.
+    let hours = program(codegen("sessions"), Sabotage::default());
+    let session = "sessions::ShopHours";
+    let play_hours =
+        |set: &FaultSet| run_session(&hours, session, &["M1"], set, None, Store::Durable, None);
+    let h = play_hours(&FaultSet::default()).run.effects;
+    let before = failures.len();
+    for k in 1..=h + 1 {
+        let mut set = FaultSet::default();
+        set.add("crash_after", &[Value::Int(i128::try_from(k).unwrap())])
+            .unwrap();
+        let r = play_hours(&set);
+        let ok = if k <= h {
+            r.run.passed()
+                && sent(&r)
+                    .iter()
+                    .filter(|s| s.ends_with("|Shop M1 is open 8:00-18:00"))
+                    .count()
+                    == 1
+        } else {
+            matches!(&r.run.result, Err(nolos_sim::SimError::Fault(m)) if m.contains("did not apply `crash_after"))
+        };
+        if !ok {
+            failures.push(format!(
+                "ShopHours crash_after({k}): {:?} {:?}",
+                r.run.result,
+                sent(&r)
+            ));
+        }
+    }
+    rows.push(SweepRow {
+        flow: session.into(),
+        effects: h,
+        run: h + 1,
+        passed: failures.len() == before,
+    });
+    record_sweep("sessions", &rows);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// ADR-0052: a session whose body moves money is refused without a durable store, naming the

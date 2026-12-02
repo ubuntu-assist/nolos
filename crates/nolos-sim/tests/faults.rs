@@ -321,7 +321,7 @@ fn every_example_flow_passes_every_fault() {
     }
     let p = program(module, Sabotage::default());
     let xaf = |n: i128| Value::Amount(nolos_sim::Amount::of(n, "XAF", 0).unwrap());
-    let mut faults: Vec<(&str, Vec<Value>)> = vec![
+    let faults: Vec<(&str, Vec<Value>)> = vec![
         ("ok", vec![]),
         ("fail", vec![Value::Str("declined".into())]),
         ("timeout", vec![]),
@@ -341,20 +341,18 @@ fn every_example_flow_passes_every_fault() {
         ("late_success_after_abort", vec![ms(60)]),
         ("commit_amount", vec![xaf(1)]),
     ];
-    for n in 1..=6 {
-        faults.push(("crash_after", vec![Value::Int(n)]));
-    }
-    // Every fault name of `08` §3 is run.
+    // Every fault name of `08` §3 is run: `crash_after` by the per-flow sweep below.
     for name in nolos_sim::faults::ALL {
-        assert!(faults.iter().any(|(f, _)| f == name), "`{name}` is not run");
+        assert!(
+            *name == "crash_after" || faults.iter().any(|(f, _)| f == name),
+            "`{name}` is not run"
+        );
     }
     // A fault a flow cannot meet fails loudly (no silent pass): a deposit fault on a payout (no
-    // collection), and `crash_after(n)` past a run's last effect. Each flow still takes at least
-    // `crash_after(1..=3)`.
+    // collection).
     let payouts = ["p2p::p2p", "payroll::payroll", "remittance::remit"];
     let deposit = ["excess_deposit", "deposit_mismatch", "duplicate_callback"];
     let mut failed = Vec::new();
-    let mut past_end = std::collections::BTreeSet::new();
     for flow in &flows {
         for (fault, args) in &faults {
             let mut set = FaultSet::default();
@@ -371,17 +369,6 @@ fn every_example_flow_passes_every_fault() {
                         r.result
                     ));
                 }
-                continue;
-            }
-            if *fault == "crash_after" && not_applied {
-                let n = match args.first() {
-                    Some(Value::Int(n)) => *n,
-                    _ => 0,
-                };
-                if n <= 3 {
-                    failed.push(format!("{flow} with crash_after({n}): {:?}", r.result));
-                }
-                past_end.insert((flow.clone(), n));
                 continue;
             }
             let a1: Vec<_> = r
@@ -411,15 +398,43 @@ fn every_example_flow_passes_every_fault() {
             }
         }
     }
-    // Past a run's end once, past it for every larger `n`: the runner counts effects.
-    for (flow, n) in &past_end {
-        if *n < 6 && !past_end.contains(&(flow.clone(), n + 1)) {
-            failed.push(format!(
-                "{flow}: crash_after({n}) ran past the end, {} did not",
-                n + 1
-            ));
+    // The per-flow crash sweep (`docs/10-testing.md` §1): `n` is the flow's effects in its run
+    // with no fault; `crash_after(k)` for every `k` in `1..=n` passes, and `crash_after(n + 1)`
+    // fails loudly. The table is printed and kept in `target/crash-sweeps/faults.md`.
+    let mut rows = Vec::new();
+    for flow in &flows {
+        let n = nolos_sim::testing::run_flow(&p, flow, &FaultSet::default(), None).effects;
+        let before = failed.len();
+        for k in 1..=n {
+            let k = i128::try_from(k).unwrap();
+            let mut set = FaultSet::default();
+            set.add("crash_after", &[Value::Int(k)]).unwrap();
+            let r = nolos_sim::testing::run_flow(&p, flow, &set, Some("crash_after"));
+            if r.result.is_err() || !r.violations.is_empty() {
+                failed.push(format!(
+                    "{flow} with crash_after({k}): {:?} {:?}",
+                    r.result, r.violations
+                ));
+            }
         }
+        let past = i128::try_from(n + 1).unwrap();
+        let mut set = FaultSet::default();
+        set.add("crash_after", &[Value::Int(past)]).unwrap();
+        let r = nolos_sim::testing::run_flow(&p, flow, &set, Some("crash_after"));
+        match &r.result {
+            Err(nolos_sim::SimError::Fault(m)) if m.contains("did not apply `crash_after") => {}
+            other => failed.push(format!(
+                "{flow} with crash_after({past}): should fail loudly, got {other:?}"
+            )),
+        }
+        rows.push(SweepRow {
+            flow: flow.clone(),
+            effects: n,
+            run: n + 1,
+            passed: failed.len() == before,
+        });
     }
+    record_sweep("faults", &rows);
     assert!(
         failed.is_empty(),
         "{} failed:\n{}",
