@@ -3,10 +3,16 @@ name: Nightly
 # ADR-0049 decision 4: the soundness suite with more cases, a new seed each run (printed, so a
 # failure can be replayed with NOLOS_SOUNDNESS_SEED). The count is the repository variable
 # NOLOS_SOUNDNESS_NIGHTLY_CASES, 100k by default; 1M waits for M10.
+# ADR-0059: a failure on main opens (or comments on) the issue labelled `nightly`, with the seed,
+# the run link and the failing invariant; the next green run on main closes it.
 on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
 
 env:
   CARGO_TERM_COLOR: always
@@ -25,4 +31,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: soundness suite
-        run: cargo test --release -p nolos-sim --test soundness -- --nocapture
+        id: suite
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --release -p nolos-sim --test soundness -- --nocapture 2>&1 | tee soundness.log
+      - name: open or update the nightly issue
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          touch soundness.log
+          .github/scripts/nightly-issue.sh fail soundness.log
+      - name: close the nightly issue
+        if: success() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .github/scripts/nightly-issue.sh pass

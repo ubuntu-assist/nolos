@@ -526,7 +526,10 @@ generated code, a `Clock`, and a journal.
    run is due at `until`, so its timeout never runs late, ADR-0046), and `running` rows whose lease lapsed (step 5), `FOR UPDATE SKIP
    LOCKED`, sets `lease_owner` and `lease_until =
    now + lease` (30 s by default) and bumps `version`, in one transaction. Two workers never
-   lease the same row.
+   lease the same row. Rows are taken by `next_run_at`, then in the order they were scheduled,
+   and a pass runs the rows it leased in that order, which the journal records. Ids are `d<n>`
+   from one counter, so that order is `length(id), id`, not the ids' string order
+   (`byScheduling`, ADR-0059).
 3. **Ask.** At or after `until_at` the row takes the `timeout` arm without asking. Otherwise
    the worker asks the status source, outside any transaction (a network wait). `Unknown`
    releases the lease and reschedules at `now + every`.

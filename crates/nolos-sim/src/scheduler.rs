@@ -24,6 +24,12 @@ impl Sim<'_> {
         if self.p.sabotage.ignore_defers {
             return Ok(());
         }
+        // A pass sees one clock. A pause in it (the run a crash is compared with) ends it, as the
+        // crash ends the crashed process's pass, and a new pass starts at once over every row
+        // due at the clock after the pause, in order, as the restarted process's does
+        // (ADR-0047 decision 12). Going on with the old pass would judge the next rows due at
+        // the old clock and run them at the new one, which no process does.
+        self.paused = false;
         let now = self.w.now;
         // What the rails decided by now: late fates, and a rail breaking A1.
         self.w.rails.advance(&mut self.w.ledger, now)?;
@@ -48,18 +54,17 @@ impl Sim<'_> {
                         && row.run.lease_until < now =>
                 {
                     self.process(&row)?;
-                    if std::mem::take(&mut self.pass_lost) {
-                        // A pause stood for a crash: a new pass starts at once, as the restarted
-                        // process's does, over every due row in order.
-                        return self.run_due();
-                    }
                     // `duplicate_callback`: the rail's event comes again. The row is taken, so
-                    // no arm runs twice (ADR-0047 decision 6).
-                    if self.duplicate_events(&row) {
+                    // no arm runs twice (ADR-0047 decision 6). A pause in the first one ended
+                    // the pass, and the event with it.
+                    if !self.paused && self.duplicate_events(&row) {
                         self.process(&row)?;
                     }
                 }
                 _ => {}
+            }
+            if std::mem::take(&mut self.paused) {
+                return self.run_due();
             }
         }
         Ok(())
@@ -96,9 +101,8 @@ impl Sim<'_> {
             let out = self.status(&row.probe)?;
             self.effect("status".into())?;
             if std::mem::take(&mut self.reask) {
-                // The answer is lost, as a crash loses it: the row stays as it was, and this pass
-                // ends where a crashed process's would (ADR-0049's note).
-                self.pass_lost = true;
+                // The answer is lost, as a crash loses it: the row stays as it was, and the pause
+                // ends this pass where a crashed process's would (ADR-0049's note).
                 return Ok(());
             }
             match out {

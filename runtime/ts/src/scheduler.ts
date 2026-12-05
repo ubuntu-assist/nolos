@@ -34,6 +34,14 @@ export interface StatusSource {
 }
 
 /** The three arms of a `defer reconcile`. */
+/**
+ * The order rows were scheduled in, which is the order of their ids: `d<n>` with `n` from one
+ * counter. Not the ids' string order, where `d10` comes before `d2`.
+ */
+export function byScheduling(a: { readonly id: string }, b: { readonly id: string }): number {
+  return a.id.length - b.id.length || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
 export type ArmName = "committed" | "aborted" | "timeout";
 
 /** A row a worker leased. */
@@ -85,7 +93,9 @@ export interface DeferStore {
   insert(ledger: Ledger, row: NewDefer): Promise<string>;
   /**
    * Step 2: leases up to `limit` rows: due `scheduled` ones, and `running` or `done` ones whose
-   * lease lapsed. Each lease bumps the row's version. No two workers lease the same row.
+   * lease lapsed. Each lease bumps the row's version. No two workers lease the same row. The
+   * rows come in the order they were scheduled ({@link byScheduling}), the order a pass runs
+   * them in: the journal records it.
    */
   lease(owner: string, now: number, leaseUntil: number, limit: number): Promise<DeferRow[]>;
   /** A `done` row's lease ends, once its outbox is sent; false if `owner` no longer holds it. */

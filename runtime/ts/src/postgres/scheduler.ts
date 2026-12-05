@@ -11,6 +11,7 @@ import { Collection, Hold } from "../hold.js";
 import { canonicalValue, decodeHold, LeaseLost } from "../invocations.js";
 import { Ledger } from "../ledger.js";
 import type { JournalSink, StoredProbe } from "../runtime.js";
+import { byScheduling } from "../scheduler.js";
 import type { ArmName, DeferRow, DeferStore, DeferView, NewDefer } from "../scheduler.js";
 import { Db, Sql } from "./db.js";
 import { PostgresJournal } from "./journal.js";
@@ -126,7 +127,7 @@ export class PostgresDeferStore implements DeferStore {
            WHERE (state = 'scheduled' AND (next_run_at <= $3 OR until_at <= $3)
                   AND (lease_until IS NULL OR lease_until < $3))
               OR (state IN ('running', 'done') AND lease_until < $3)
-           ORDER BY next_run_at, id LIMIT $4 FOR UPDATE SKIP LOCKED)
+           ORDER BY next_run_at, length(id), id LIMIT $4 FOR UPDATE SKIP LOCKED)
          RETURNING id, defer_id, probe_json, captured_json, every_ms::text AS every_ms,
                    until_at::text AS until_at, version, state, arm`,
         [owner, leaseUntil, now, limit],
@@ -149,7 +150,7 @@ export class PostgresDeferStore implements DeferStore {
       }
       return out;
     });
-    return rows.sort((a, b) => (a.id < b.id ? -1 : 1));
+    return rows.sort(byScheduling);
   }
 
   async release(id: string, owner: string): Promise<boolean> {

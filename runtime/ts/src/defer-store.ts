@@ -13,6 +13,7 @@ import { Journal } from "./journal.js";
 import { Ledger } from "./ledger.js";
 import { InMemoryLedger } from "./memory.js";
 import type { JournalSink } from "./runtime.js";
+import { byScheduling } from "./scheduler.js";
 import type { ArmName, DeferRow, DeferStore, DeferView, NewDefer } from "./scheduler.js";
 
 interface Row {
@@ -145,14 +146,14 @@ export class InMemoryDeferStore implements DeferStore {
             (r.leaseUntil === undefined || r.leaseUntil < now)) ||
           ((r.state === "running" || r.state === "done") && r.leaseUntil !== undefined && r.leaseUntil < now),
       )
-      .sort((a, b) => a.nextRunAt - b.nextRunAt || (a.id < b.id ? -1 : 1))
+      .sort((a, b) => a.nextRunAt - b.nextRunAt || byScheduling(a, b))
       .slice(0, limit);
     for (const r of due) {
       r.leaseOwner = owner;
       r.leaseUntil = leaseUntil;
       r.version += 1;
     }
-    return due.map((r) => this.leased(r)).sort((a, b) => (a.id < b.id ? -1 : 1));
+    return due.map((r) => this.leased(r)).sort(byScheduling);
   }
 
   async release(id: string, owner: string): Promise<boolean> {

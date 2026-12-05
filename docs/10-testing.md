@@ -139,7 +139,14 @@ contradiction handling: such a case passes only when the contradiction is report
 else is violated (ADR-0049). Run 10k cases in CI (the `soundness` job, fixed seed
 `NOLOS_SOUNDNESS_SEED`, printed), 100k nightly (`nightly.yml`, the count the variable `NOLOS_SOUNDNESS_NIGHTLY_CASES`, a new seed
 each run, printed);
-1M nightly waits for M10. Locally `PROPTEST_CASES` (default 64).
+1M nightly waits for M10. Locally `PROPTEST_CASES` (default 64). A Nightly failure on `main`
+opens the issue labelled `nightly` (or comments on the open one) with the run link, the seed, the
+failing invariant and the shrunk case, and the next green run closes it (ADR-0059). Each
+failure found becomes a regression in `tests/soundness/`.
+
+The run a crash is compared with pauses at the same effect for as long as the restart takes
+(ADR-0047's note). A pause in a scheduler pass ends the pass, and a new pass starts over every
+row then due, as the restarted process's does (ADR-0059).
 
 ## 4. CI pipeline
 
@@ -148,4 +155,5 @@ fmt → clippy → unit → golden → ui → check → ir+verifier → codegen 
     → sim → diff → soundness(10k) → fuzz(5 min smoke) → examples compile
 ```
 
-Nightly: soundness 100k (ADR-0049; 1M and fuzz 1 h per target with M10).
+Nightly: soundness 100k (ADR-0049; 1M and fuzz 1 h per target with M10); a failure on `main` is
+an issue labelled `nightly`, closed by the next green run (ADR-0059).

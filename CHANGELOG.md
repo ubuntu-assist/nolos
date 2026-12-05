@@ -3,6 +3,28 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **Incident: Nightly soundness failed for two weeks, unseen (ADR-0059).** From 2026-11-19, the
+  100k-case Nightly run failed on crash equivalence on most nights (on `81cdd58`, `a82c5bd` and
+  `a518321`), and no one was told.
+  - Seeds `0xb00ce1b6a` and `0xaf1b97888`, shrunk: after a crash in a scheduler pass, rows that
+    came due together were journaled, and escalated, in another order than in the run compared
+    with.
+  - The cause was that reference run. It pauses where the crashed run crashes, but on a
+    `duplicate_callback`'s second status, or an arm's commit, it went on with its old pass
+    instead of starting a new one as the restarted process does. It judged rows due at the
+    clock before the pause and ran them at the clock after it.
+  - No ledger state, money or rail request differed, and λ-Nolos's crash-equivalence theorem
+    holds. The simulator's check compared the crashed run with the wrong uncrashed run. The
+    bug dates from `eabafc5` (ADR-0047); the generator reaches it from `bbd6658` (ADR-0049).
+  - Fix: a pause ends its pass in `nolos-sim`, and a new pass starts at once. The comparison
+    stays strict and ordered. Both cases are regressions in `tests/soundness/`.
+  - Also found: the runtime ran a pass's rows in id string order, `d10` before `d2`. Both
+    stores now run them in scheduling order (`byScheduling`), with a scheduler-suite case on
+    memory, PGlite and Postgres.
+- **Nightly failures are now visible (ADR-0059).** A failure on `main` opens the issue labelled
+  `nightly`, or comments on the open one, with the run link, the seed, the failing invariant, a
+  replay command and the shrunk case. The next green run closes it
+  (`.github/scripts/nightly-issue.sh`).
 - Escalation resolution (ADR-0058, accepted, pilot precondition P4). A person closes an
   escalation inside the ledger, with evidence that decides the outcome.
   - Runtime: `EscalationQueue` `list`, `show`, `resolve` and `approve` on `InMemoryLedger` and

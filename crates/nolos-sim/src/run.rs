@@ -126,8 +126,10 @@ pub struct Sim<'p> {
     /// A pause right after a network read: its answer is lost, as a crash loses it, and is
     /// asked again the way a retry asks it (ADR-0049's note).
     pub(crate) reask: bool,
-    /// The scheduler's pass ended at such a pause, as a crashed process's would.
-    pub(crate) pass_lost: bool,
+    /// The pause of `crash_after(n)` fired (ADR-0047 decision 12). A scheduler pass it falls in
+    /// ends there, as the crashed process's did, and a new pass starts over every row due at
+    /// the clock after the pause, as the restarted process's does.
+    pub(crate) paused: bool,
 }
 
 impl<'p> Sim<'p> {
@@ -151,7 +153,7 @@ impl<'p> Sim<'p> {
             found: Vec::new(),
             last_mismatch: false,
             reask: false,
-            pass_lost: false,
+            paused: false,
         })
     }
 
@@ -170,6 +172,7 @@ impl<'p> Sim<'p> {
         self.faults.trace.push(what.clone());
         if Some(self.faults.trace.len()) == self.faults.n && self.faults.pause {
             self.faults.n = None;
+            self.paused = true;
             self.w.now += DEFER_LEASE + 1;
             if what == "commit:rail" {
                 self.w.rails.lose_next = true;

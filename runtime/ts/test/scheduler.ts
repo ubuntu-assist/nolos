@@ -240,6 +240,45 @@ export function schedulerSuite(name: string, make: (clock: ManualClock) => Promi
       void s;
     });
 
+    // Nightly soundness, seeds 0xaf1b97888 and 0xb00ce1b6a: rows due together run in one pass in
+    // the order they were scheduled, which the journal records. A process restarted after a
+    // crash runs them so; ids are `d<n>`, and their string order put `d10` before `d2`.
+    it("runs the rows due together in the order they were scheduled, past ten rows", async () => {
+      const { clock, ledger, alice, worker, table } = await setup();
+      const order: string[] = [];
+      const segments: SegmentTable<never> = {
+        ...table,
+        order_0$committed: table["p2p_0$committed"] as SegmentTable<never>[string],
+        order_0$aborted: table["p2p_0$aborted"] as SegmentTable<never>[string],
+        order_0$timeout: one(async (rt, [hold, note]) => {
+          order.push(note as string);
+          await rt.ledger.escalate(hold as Hold);
+        }),
+      };
+      const w = worker("o", segments);
+      const until = clock.now() + 45_000;
+      const scheduled: string[] = [];
+      for (let i = 0; i < 12; i += 1) {
+        const r = await ledger.reserve(alice, xaf(10n), { expiresAt: 100_000 });
+        if (r.tag !== "Ok") throw new Error("no hold");
+        await ledger.transaction(async (tx) => {
+          await tx.markPending(r.value, { binding: "mtn", key: `k-order-${i}`, requestHash: "h" });
+          return w.schedule(tx, {
+            deferId: "order_0",
+            probe: { binding: "mtn", key: `k-order-${i}`, holdId: r.value.id },
+            captured: [r.value, `row ${i}`],
+            everyMs: 60_000,
+            until,
+          });
+        });
+        scheduled.push(`row ${i}`);
+      }
+      clock.advance(45_000);
+      // A pass leases ten rows: the next pass takes the rest, in the same order.
+      for (let pass = 0; pass < 3; pass += 1) await w.runDue();
+      expect(order).toEqual(scheduled);
+    });
+
     it("gives the arm what the defer captured", async () => {
       const { clock, status, hold, seen, a } = await setup();
       clock.advance(30_000);
