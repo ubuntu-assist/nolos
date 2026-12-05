@@ -141,7 +141,9 @@ else is violated (ADR-0049). Run 10k cases in CI (the `soundness` job, fixed see
 each run, printed);
 1M nightly waits for M10. Locally `PROPTEST_CASES` (default 64). A Nightly failure on `main`
 opens the issue labelled `nightly` (or comments on the open one) with the run link, the seed, the
-failing invariant and the shrunk case, and the next green run closes it (ADR-0059). Each
+failing invariant and the shrunk case, and the next green run closes it (ADR-0059). A manual
+run with `force_failure` (off by default, never on schedule) fails with a synthetic invariant,
+to check that path. Each
 failure found becomes a regression in `tests/soundness/`.
 
 The run a crash is compared with pauses at the same effect for as long as the restart takes

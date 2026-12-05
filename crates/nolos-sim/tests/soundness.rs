@@ -774,10 +774,18 @@ fn random_well_typed_flows_hold_every_invariant_under_random_faults() {
     };
     let mut runner = TestRunner::new(config);
     let (tried, discarded) = (Cell::new(0u64), Cell::new(0u64));
+    // ADR-0059: Nightly's `force_failure` input fails the first case through the usual path, so
+    // its alert (seed, invariant, shrunk case) can be checked on GitHub. Only "1" turns it on.
+    let forced = std::env::var("NOLOS_SOUNDNESS_FORCE_FAILURE").is_ok_and(|v| v == "1");
     let outcome = runner.run(&case(), |case| {
         let source = case.source();
         tried.set(tried.get() + 1);
-        match run(&case, &source) {
+        let result = if forced {
+            Err("synthetic (force_failure): Nightly alerting check, no invariant was broken".into())
+        } else {
+            run(&case, &source)
+        };
+        match result {
             Ok(true) => Ok(()),
             Ok(false) => {
                 discarded.set(discarded.get() + 1);

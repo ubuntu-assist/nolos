@@ -24,7 +24,10 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
 - **Nightly failures are now visible (ADR-0059).** A failure on `main` opens the issue labelled
   `nightly`, or comments on the open one, with the run link, the seed, the failing invariant, a
   replay command and the shrunk case. The next green run closes it
-  (`.github/scripts/nightly-issue.sh`).
+  (`.github/scripts/nightly-issue.sh`). A manual run's `force_failure` input (default off, never
+  on schedule) fails the suite with a synthetic invariant, to check the alert on GitHub.
+  ADR-0059's Q6 is answered: escalations stay compared by raw hold id.
+- Escalation resolution (P4) is done: CI and Nightly green on `0e627a3`.
 - Escalation resolution (ADR-0058, accepted, pilot precondition P4). A person closes an
   escalation inside the ledger, with evidence that decides the outcome.
   - Runtime: `EscalationQueue` `list`, `show`, `resolve` and `approve` on `InMemoryLedger` and

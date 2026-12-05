@@ -207,8 +207,8 @@ done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 
 - [ ] Independent owned-list check: at every stop and checkpoint, `nolos-sim` compares the IR's
       `live` and `owned` lists with its own live-token tracking; any difference is a P0, and it
       runs in the soundness suite (before the pilot gate; M4 review R5)
-- [ ] Escalation resolution (P4, prompt 43; ADR-0058, accepted in prompt 44; to tick once CI is
-      green): the
+- [x] Escalation resolution (P4, prompt 43; ADR-0058, accepted in prompt 44; green in CI and
+      Nightly on `0e627a3`, 2026-12-05): the
       `EscalationQueue` resolve API for holds, collections (shrinks `owed(K)`, ADR-0023),
       suspense and unattributed records, with required evidence naming `(key, hold)` under the
       finality rule, "never sent" and "internal origin" evidence, partial delivery, per-record

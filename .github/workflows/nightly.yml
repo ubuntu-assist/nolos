@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+    inputs:
+      force_failure:
+        description: "Fail the soundness step with a synthetic invariant, to check the `nightly` issue alerting (ADR-0059)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +31,8 @@ jobs:
     env:
       PROPTEST_CASES: ${{ vars.NOLOS_SOUNDNESS_NIGHTLY_CASES || '100000' }}
       NOLOS_SOUNDNESS_SEED: ${{ github.run_id }}
+      # Only a manual run with the box ticked; a scheduled run has no inputs, so this is "0".
+      NOLOS_SOUNDNESS_FORCE_FAILURE: ${{ github.event_name == 'workflow_dispatch' && inputs.force_failure && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

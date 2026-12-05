@@ -3328,7 +3328,7 @@ implementation reference; `07` §1's `EscalationQueue` row and §2's schema (`00
 change; the roadmap's precondition P4 is ticked when CI is green on the commit.
 
 ## ADR-0059 — The run a crash is compared with restarts its scheduler pass; due rows run in scheduling order; Nightly failures open an issue
-**Status:** Accepted (prompt 45)
+**Status:** Accepted (prompt 45; Q6 answered in prompt 46: keep the stricter check)
 **Context:** Nightly soundness (ADR-0049 decision 4) failed on crash equivalence on most nights
 from 2026-11-19, on `81cdd58`, `a82c5bd` and `a518321`, and nobody saw it: a scheduled run's
 failure notifies no one. Two seeds, shrunk:
@@ -3376,7 +3376,11 @@ the two agree, which every test had.
 4. **A Nightly failure on `main` is an issue.** `.github/scripts/nightly-issue.sh` opens the
    issue labelled `nightly`, or comments on the open one, with the run link, the seed, the case
    count, the failing invariant, a replay command and the shrunk case. The next green run on
-   `main` closes it. A run cancelled at its time limit counts as a failure.
+   `main` closes it. A run cancelled at its time limit counts as a failure. A manual run's
+   `force_failure` input (default off, and a scheduled run has no inputs) sets
+   `NOLOS_SOUNDNESS_FORCE_FAILURE=1`, so the suite fails its first case with the synthetic
+   invariant `synthetic (force_failure)` through the usual path: seed, shrunk case and alert
+   (prompt 46).
 
 **Guarantees affected:** none weakened. The comparison is as strict as before. The run it
 compares with is now the one the theorem names.
@@ -3390,7 +3394,10 @@ scheduling order). `07` §3, `10` and the CHANGELOG change.
 - Escalations in `check::snapshot` keep their raw hold ids: `rename` matches quoted ids and
   `hold:` references, and an escalation's hold is neither. They are compared without the
   renaming the rest gets. This is stricter than `01` §11 asks: it can fail on ids that differ
-  only by renaming, never pass a difference. It is left as it is and recorded as Q6.
+  only by renaming, never pass a difference. It was recorded as Q6. **Answer (prompt 46): keep
+  the stricter check.** Escalations stay compared by raw hold id. They are renamed through the
+  same bijection only if the strict comparison ever raises a false alarm, that is, a failure
+  where the ids differ only by renaming. That change would then get its own note here.
 
 ## Open questions
 
@@ -3406,4 +3413,4 @@ scheduling order). `07` §3, `10` and the CHANGELOG change.
   record the real minimum in an ADR?
 - Q6: Escalations in `nolos-sim`'s crash-equivalence snapshot keep their raw hold ids (ADR-0059
   note): rename them as the journal's are, through the same bijection, or keep the stricter
-  comparison?
+  comparison? *Answered in ADR-0059: keep the stricter check; rename only after a false alarm.*
