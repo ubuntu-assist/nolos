@@ -203,7 +203,8 @@ done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 
       without callbacks, ADR-0050). Never resending, and polling as the program's `defer reconcile`, are settled
       by ADR-0039 (moved from M4 to before the pilot gate, ADR-0050)
 - [ ] Differential testing on PGlite and Postgres, not only the in-memory ledger (before the
-      pilot gate; M4 review R5)
+      pilot gate; M4 review R5). Implemented in prompt 47 (P2): every program on memory,
+      PGlite and Postgres in the `differential` job; tick when that job is green
 - [ ] Independent owned-list check: at every stop and checkpoint, `nolos-sim` compares the IR's
       `live` and `owned` lists with its own live-token tracking; any difference is a P0, and it
       runs in the soundness suite (before the pilot gate; M4 review R5)

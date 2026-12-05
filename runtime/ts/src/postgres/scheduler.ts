@@ -8,7 +8,8 @@ import { Clock } from "../clock.js";
 import { CheckpointData, DurableStore, OutboxEntry, SegmentWriter, StoredInvocation } from "../durable.js";
 import { invariant } from "../errors.js";
 import { Collection, Hold } from "../hold.js";
-import { canonicalValue, decodeHold, LeaseLost } from "../invocations.js";
+import { canonicalValue, decodeHold, decodeValue, encodeValue, LeaseLost } from "../invocations.js";
+import type { JsonValue } from "../jcs.js";
 import { Ledger } from "../ledger.js";
 import type { JournalSink, StoredProbe } from "../runtime.js";
 import { byScheduling } from "../scheduler.js";
@@ -25,59 +26,69 @@ const isHeld = (v: unknown): v is Hold | Collection =>
 
 class Lost extends Error {}
 
-/** `captured` as JSON: holds by id, bigints and amounts tagged. */
+/**
+ * `captured` as JSON: holds and collections by id, every other value as [`encodeValue`] writes
+ * a checkpoint's, so amounts, decimals, percents and bigints come back as they were. A
+ * `JSON.stringify` replacer cannot do it: it sees an `Amount` only after its `toJSON`, as a
+ * plain object, and an arm then got `{ currency, minor, scale }` back (found by differential
+ * testing on PGlite, pilot precondition P2).
+ */
 function encode(captured: readonly unknown[]): string {
-  return JSON.stringify(captured, (_, v: unknown) => {
-    if (typeof v === "bigint") {
-      return { $bigint: v.toString() };
+  const walk = (v: unknown): JsonValue => {
+    if (isHeld(v)) {
+      return { $hold: v.id };
     }
-    if (v instanceof Amount) {
-      return { $amount: v.toJSON() };
+    if (Array.isArray(v)) {
+      return v.map(walk);
     }
-    if (v !== null && typeof v === "object" && "kind" in v && (v.kind === "hold" || v.kind === "collection") && "id" in v) {
-      return { $hold: (v as { id: string }).id };
+    if (v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
+      return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, walk(x)]));
     }
-    return v;
-  });
+    return encodeValue(v);
+  };
+  return JSON.stringify(captured.map(walk));
 }
 
+/** What [`encode`] wrote, each hold read back from the ledger. */
 async function decode(sql: Sql, text: string): Promise<Captured[]> {
   const holds: Promise<void>[] = [];
-  const out = JSON.parse(text, (_, v: unknown) => {
-    if (v !== null && typeof v === "object") {
-      const o = v as Record<string, unknown>;
-      if (typeof o["$bigint"] === "string") {
-        return BigInt(o["$bigint"]);
-      }
-      if (o["$amount"] !== undefined) {
-        const a = o["$amount"] as { currency: string; minor: string; scale: number };
-        return Amount.of(BigInt(a.minor), a.currency, a.scale);
-      }
-      if (typeof o["$hold"] === "string") {
-        const slot: Record<string, unknown> = { id: o["$hold"] };
-        holds.push(
-          sql
-            .query<{ kind: "hold" | "collection"; binding: string | null; currency: string; scale: number; amount: string; expires_at: string }>(
-              `SELECT kind, binding, currency, scale, amount_minor::text AS amount, expires_at::text AS expires_at
-               FROM holds WHERE id = $1`,
-              [o["$hold"]],
-            )
-            .then(([row]) => {
-              invariant(row !== undefined, `a defer captured an unknown hold ${String(o["$hold"])}`);
-              Object.assign(slot, {
-                kind: row.kind,
-                amount: Amount.of(BigInt(row.amount), row.currency, row.scale),
-                expiry: Number(row.expires_at),
-                ...(row.binding === null || row.kind === "hold" ? {} : { binding: row.binding }),
-              });
-              Object.freeze(slot);
-            }),
-        );
-        return slot;
-      }
+  const walk = (j: JsonValue): unknown => {
+    if (Array.isArray(j)) {
+      return j.map(walk);
     }
-    return v;
-  }) as Captured[];
+    if (j === null || typeof j !== "object") {
+      return j;
+    }
+    const o = j as { readonly [k: string]: JsonValue };
+    const id = o["$hold"];
+    if (typeof id === "string") {
+      const slot: Record<string, unknown> = { id };
+      holds.push(
+        sql
+          .query<{ kind: "hold" | "collection"; binding: string | null; currency: string; scale: number; amount: string; expires_at: string }>(
+            `SELECT kind, binding, currency, scale, amount_minor::text AS amount, expires_at::text AS expires_at
+             FROM holds WHERE id = $1`,
+            [id],
+          )
+          .then(([row]) => {
+            invariant(row !== undefined, `a defer captured an unknown hold ${id}`);
+            Object.assign(slot, {
+              kind: row.kind,
+              amount: Amount.of(BigInt(row.amount), row.currency, row.scale),
+              expiry: Number(row.expires_at),
+              ...(row.binding === null || row.kind === "hold" ? {} : { binding: row.binding }),
+            });
+            Object.freeze(slot);
+          }),
+      );
+      return slot;
+    }
+    if (Object.keys(o).some((k) => k.startsWith("$"))) {
+      return decodeValue(j);
+    }
+    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, walk(x)]));
+  };
+  const out = (JSON.parse(text) as JsonValue[]).map(walk);
   await Promise.all(holds);
   return out;
 }
@@ -386,7 +397,7 @@ class ArmRun implements DurableStore {
   async holds(): Promise<(Hold | Collection)[]> {
     const rows = await this.db.transaction((sql) =>
       sql.query<{ hold_json: string }>(
-        "SELECT hold_json FROM defer_holds WHERE defer_row = $1 AND NOT released ORDER BY hold_id",
+        "SELECT hold_json FROM defer_holds WHERE defer_row = $1 AND NOT released ORDER BY length(hold_id), hold_id",
         [this.row.id],
       ),
     );

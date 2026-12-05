@@ -92,7 +92,7 @@ export class PostgresDurable implements DurableStore {
   async holds(id: string): Promise<(Hold | Collection)[]> {
     const rows = await this.db.transaction((sql) =>
       sql.query<{ hold_json: string }>(
-        "SELECT hold_json FROM flow_holds WHERE invocation_id = $1 AND NOT released ORDER BY hold_id",
+        "SELECT hold_json FROM flow_holds WHERE invocation_id = $1 AND NOT released ORDER BY length(hold_id), hold_id",
         [id],
       ),
     );

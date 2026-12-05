@@ -2744,6 +2744,18 @@ gate's "all examples pass all fault scenarios" had no test behind it.
   `split_by` is checked at run time, silently. So corpus entry 10 has `Expected: N0102` and no
   `// Warnings:` line yet; decision 5's harness support is in place for when N0110 exists. What
   counts as provable is a spec decision left open.
+- **On PGlite and Postgres (pilot precondition P2, prompt 47; decisions unchanged).** The harness
+  runs every program on the in-memory store, PGlite and Postgres. Decision 2's bijection also
+  renames a key derived from a hold's number. A `split_by` part's `id` is its hold's number
+  (`holdNumber`), and `01` §3.3 only requires it to be unique. The in-memory store and the
+  simulator number holds from the counter that wallets and accounts also use; Postgres numbers
+  them from its `ids` sequence. So `batch.derive(part.id)` has other bytes on each store, and
+  `X/<digest>` is compared as `X/derive(h#n)` when the digest is that of a hold number in the
+  trace. A part keyed with the wrong hold's number still differs. The run found three bugs in the
+  Postgres stores, none in the simulator:
+  - captured `Amount`s, `Decimal`s and `Percent`s lost their class through the defer store;
+  - the journal's head query sorted `seq` as text, so the twelfth entry collided;
+  - a run's or arm's hold list was sorted by text id.
 
 ## ADR-0051 — Effects and budgets (G4): inferred rows, costs, deadlines, and a binding's timeout
 **Status:** Accepted

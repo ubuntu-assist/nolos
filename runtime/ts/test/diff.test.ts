@@ -4,11 +4,17 @@
 // keys) must equal the simulator's own IR-interpreter run of the same scenario, after renaming
 // ids through a bijection. Any difference is a P0.
 //
+// Each scenario runs on every store the pilot may use (pilot precondition P2): the in-memory
+// ledger, PGlite, and Postgres when `NOLOS_PG_URL` is set (`NOLOS_REQUIRE_PG=1` makes it
+// required). The generated code and the comparison are the same on each.
+//
 // Needs the `nolos` binary: `NOLOS_BIN` (the CI job `differential` sets it, and
 // `NOLOS_REQUIRE_DIFF=1` so the suite cannot be skipped there).
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+
+import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -19,6 +25,7 @@ import {
   createRuntime,
   Decimal,
   DeferScheduler,
+  idemDerive,
   idemKey,
   InMemoryDeferStore,
   InMemoryDurable,
@@ -32,7 +39,11 @@ import {
   Pin,
   some,
 } from "../src/index.js";
-import type { AccountRef, Fetch, JsonValue, Merchant, Runtime, SegmentTable } from "../src/index.js";
+import type { AccountRef, DeferStore, DurableStore, Fetch, IdemKey, JournalEntry, JournalSink, JsonValue, Merchant, Runtime, SegmentTable } from "../src/index.js";
+import { migrate, pgliteDb, PostgresDeferStore, PostgresDurable, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
+import type { Db } from "../src/postgres/index.js";
+import type { TestLedger } from "./conformance.js";
+import { freshDb, REQUIRED as PG_REQUIRED, URL as PG_URL } from "./postgres.js";
 import { revealPin } from "../src/pin.js";
 import { issueQuote } from "../src/internal.js";
 
@@ -147,6 +158,18 @@ function walletsIn(t: unknown, out: Set<string>): void {
 /** A tariff's rows as a function, as `nolos test` evaluates them. */
 /** Renames every id (`h3`, `c4`, `e7`, `d1`, inside `defer:d1:…`) by first appearance. */
 function renamed(trace: unknown): unknown {
+  // `part.id` is a hold's number (`holdNumber`), which only has to be unique (`01` §3.3): each
+  // store numbers its own way. A key derived from it, `batch.derive(part.id)`, is that hold id
+  // in another form, so its digest is renamed through the same bijection (ADR-0050 note).
+  const digests = new Map<string, string>();
+  const collect = (v: unknown): void => {
+    if (typeof v === "string") {
+      const h = /^(?:hold:)?h(\d+)$/.exec(v);
+      if (h !== null) digests.set(idemDerive("" as IdemKey, BigInt(h[1] as string)).slice(1), h[1] as string);
+    } else if (Array.isArray(v)) v.forEach(collect);
+    else if (typeof v === "object" && v !== null) Object.values(v).forEach(collect);
+  };
+  collect(trace);
   const seen = new Map<string, string>();
   const counts = new Map<string, number>();
   const id = (prefix: string, n: string) => {
@@ -163,6 +186,9 @@ function renamed(trace: unknown): unknown {
   const str = (s: string): string => {
     const whole = /^(hold:)?([hcde])(\d+)$/.exec(s);
     if (whole !== null) return `${whole[1] ?? ""}${id(whole[2] as string, whole[3] as string)}`;
+    const derived = /^(.*\/)([0-9a-f]{32})$/.exec(s);
+    const n = derived === null ? undefined : digests.get(derived[2] as string);
+    if (derived !== null && n !== undefined) return `${derived[1]}derive(${id("h", n)})`;
     return s.replace(/^defer:d(\d+):/, (_, n: string) => `defer:${id("d", n)}:`).replace(/^(served-)/, "$1");
   };
   const walk = (v: unknown): unknown => {
@@ -174,11 +200,155 @@ function renamed(trace: unknown): unknown {
   return walk(trace);
 }
 
+/** A defer row as the settle loop reads it. */
+interface RowView {
+  readonly state: string;
+  readonly nextRunAt: number;
+  readonly untilAt: number;
+  readonly leaseUntil: number | undefined;
+  /** Whether its outbox has an entry not yet sent. */
+  readonly unsent: boolean;
+}
+
+/** A hold or collection record: id, kind, state, minor units, currency. */
+type HoldRow = [string, string, string, string, string];
+
+/** The store one scenario runs on, and what the trace reads from it. */
+interface Storage {
+  readonly ledger: TestLedger;
+  readonly journal: JournalSink & { entries(): readonly JournalEntry[] | Promise<readonly JournalEntry[]> };
+  readonly durable: DurableStore;
+  readonly store: DeferStore;
+  /** Every defer row. */
+  rows(): Promise<RowView[]>;
+  /** Every hold and collection, in creation order. */
+  holds(): Promise<HoldRow[]>;
+  /** Every escalation in order: its kind, the hold or collection it escalated, its context. */
+  escalations(): Promise<[string, string | null, JsonValue | null][]>;
+}
+
+/** One kind of store: a fresh, empty one per scenario. */
+interface StoreKind {
+  readonly name: string;
+  /** Skip this store: why, or undefined. */
+  readonly skip?: string;
+  open?(): Promise<void>;
+  make(clock: ManualClock): Promise<Storage>;
+  close?(): Promise<void>;
+}
+
+const memoryStore: StoreKind = {
+  name: "in memory",
+  async make(clock) {
+    const ledger = new InMemoryLedger(clock);
+    const journal = new Journal(clock);
+    const store = new InMemoryDeferStore(ledger, journal);
+    const st = () => (ledger as unknown as { st: { s: any } }).st.s;
+    return {
+      ledger,
+      journal,
+      durable: new InMemoryDurable(ledger, journal),
+      store,
+      rows: async () =>
+        [...(store as unknown as { rows: Map<string, any> }).rows.values()].map((r) => ({
+          state: r.state as string,
+          nextRunAt: r.nextRunAt as number,
+          untilAt: r.untilAt as number,
+          leaseUntil: r.leaseUntil as number | undefined,
+          unsent: (r.outbox as { sent: boolean }[]).some((e) => !e.sent),
+        })),
+      holds: async () =>
+        [...(st().holds as Map<string, any>).entries()].map(([id, r]) => [id, r.kind, r.state, (r.minor as bigint).toString(), r.currency] as HoldRow),
+      escalations: async () => {
+        const holdOf = new Map<string, string>();
+        for (const [h, e] of st().escalationOf as Map<string, string>) holdOf.set(e, h);
+        return (st().escalations as { id: string; kind: string; context?: JsonValue }[]).map((e) => [e.kind, holdOf.get(e.id) ?? null, e.context ?? null]);
+      },
+    };
+  },
+};
+
+/** The SQL stores, over `db`: the same tables on PGlite and Postgres. */
+function sqlStorage(db: Db, clock: ManualClock): Storage {
+  const ledger = new PostgresLedger(db, clock);
+  const journal = new PostgresJournal(db, clock);
+  const read = <T extends object>(text: string) => db.transaction((sql) => sql.query<T>(text, []));
+  return {
+    ledger,
+    journal,
+    durable: new PostgresDurable(db, ledger, journal),
+    store: new PostgresDeferStore(db, ledger, journal),
+    rows: async () =>
+      (
+        await read<{ state: string; next_run_at: string; until_at: string; lease_until: string | null; unsent: boolean }>(
+          `SELECT state, next_run_at::text, until_at::text, lease_until::text,
+                  EXISTS (SELECT 1 FROM outbox o WHERE o.defer_row = d.id AND o.sent_at IS NULL) AS unsent
+           FROM defers d`,
+        )
+      ).map((r) => ({
+        state: r.state,
+        nextRunAt: Number(r.next_run_at),
+        untilAt: Number(r.until_at),
+        leaseUntil: r.lease_until === null ? undefined : Number(r.lease_until),
+        unsent: r.unsent,
+      })),
+    holds: async () =>
+      (
+        await read<{ id: string; kind: string; state: string; minor: string; currency: string }>(
+          "SELECT id, kind, state, amount_minor::text AS minor, currency FROM holds ORDER BY seq",
+        )
+      ).map((r) => [r.id, r.kind, r.state, r.minor, r.currency]),
+    // As the in-memory ledger's `escalationOf`: only a hold's or a collection's own escalation
+    // names it; an exception's `ref_id` is the hold it is about, not one it escalated.
+    escalations: async () =>
+      (
+        await read<{ kind: string; ref_id: string | null; payload_json: string }>(
+          "SELECT kind, ref_id, payload_json FROM escalations ORDER BY created_at, length(id), id",
+        )
+      ).map((r) => [
+        r.kind,
+        r.kind === "hold" || r.kind === "collection" ? r.ref_id : null,
+        (JSON.parse(r.payload_json) as { context?: JsonValue }).context ?? null,
+      ]),
+  };
+}
+
+/** One PGlite per program, a fresh migrated schema per scenario (65 ms, against 1.3 s for a
+ * fresh PGlite). */
+function pgliteStore(): StoreKind {
+  let pg: PGlite | undefined;
+  let n = 0;
+  return {
+    name: "on PGlite",
+    async open() {
+      pg = new PGlite();
+      await pg.waitReady;
+    },
+    async make(clock) {
+      const db = pgliteDb(pg as PGlite);
+      n += 1;
+      await (pg as PGlite).exec(`CREATE SCHEMA diff_${n}; SET search_path TO diff_${n}`);
+      await migrate(db, clock);
+      return sqlStorage(db, clock);
+    },
+    async close() {
+      await pg?.close();
+    },
+  };
+}
+
+const postgresStore: StoreKind = {
+  name: "on Postgres",
+  ...(PG_URL === undefined && !PG_REQUIRED ? { skip: "NOLOS_PG_URL is not set" } : {}),
+  async make(clock) {
+    return sqlStorage(await freshDb(clock), clock);
+  },
+};
+
 /** The generated code's trace, in the shape of `nolos_sim::diff::trace`. */
-function trace(ledger: InMemoryLedger, journal: Journal, sent: string[], seen: { posts: unknown; lookups: unknown }): unknown {
-  const st = (ledger as unknown as { st: { s: any } }).st.s;
+async function trace(s: Storage, sent: string[], seen: { posts: unknown; lookups: unknown }): Promise<unknown> {
   const sums = new Map<string, [string, string, bigint]>();
-  for (const e of st.entries as { account: string; currency: string; delta: bigint }[]) {
+  for (const e of await s.ledger.entries()) {
     const k = `${e.account}|${e.currency}`;
     const cur = sums.get(k) ?? [e.account, e.currency, 0n];
     cur[2] += e.delta;
@@ -188,18 +358,11 @@ function trace(ledger: InMemoryLedger, journal: Journal, sent: string[], seen: {
     .filter(([, , b]) => b !== 0n)
     .map(([a, c, b]) => [a, c, b.toString()])
     .sort((x, y) => (canonicalize(x) < canonicalize(y) ? -1 : canonicalize(x) > canonicalize(y) ? 1 : 0));
-  const holds = [...(st.holds as Map<string, any>).entries()].map(([id, r]) => [id, r.kind, r.state, (r.minor as bigint).toString(), r.currency]);
-  const holdOf = new Map<string, string>();
-  for (const [h, e] of st.escalationOf as Map<string, string>) holdOf.set(e, h);
-  const escalations = (st.escalations as { id: string; kind: string; context?: JsonValue }[]).map((e) => [
-    e.kind,
-    holdOf.get(e.id) ?? null,
-    e.context === undefined ? null : JSON.parse(canonicalize(e.context)),
-  ]);
+  const escalations = (await s.escalations()).map(([kind, hold, context]) => [kind, hold, context === null ? null : JSON.parse(canonicalize(context))]);
   return {
     balances,
-    holds,
-    journal: journal.entries().map((e) => [e.kind, JSON.parse(canonicalize(e.payload as JsonValue))]),
+    holds: await s.holds(),
+    journal: (await s.journal.entries()).map((e) => [e.kind, JSON.parse(canonicalize(e.payload as JsonValue))]),
     escalations,
     outbox: sent,
     posts: seen.posts,
@@ -207,13 +370,17 @@ function trace(ledger: InMemoryLedger, journal: Journal, sent: string[], seen: {
   };
 }
 
-async function scenario(server: Server, program: Program, flow: string, fault: Fault | null): Promise<{ got: unknown; want: unknown; reference: any }> {
+async function scenario(
+  server: Server,
+  program: Program,
+  flow: string,
+  fault: Fault | null,
+  kind: StoreKind,
+): Promise<{ got: unknown; want: unknown; reference: any }> {
   const sc = await server.call("POST", "/scenario", { flow, fault });
   const clock = new ManualClock(1_000);
-  const ledger = new InMemoryLedger(clock);
-  const journal = new Journal(clock);
-  const durable = new InMemoryDurable(ledger, journal);
-  const store = new InMemoryDeferStore(ledger, journal);
+  const storage = await kind.make(clock);
+  const { ledger, journal, durable, store } = storage;
   const ids = new Set<string>();
   walletsIn(sc.args, ids);
   const balances = new Map<string, Amount[]>();
@@ -224,7 +391,7 @@ async function scenario(server: Server, program: Program, flow: string, fault: F
   for (const id of ids) await ledger.openWallet(id, balances.get(id) ?? []);
   // The reference's FX rate and desk (`nolos sim serve`), so a converting flow reaches its rail.
   const fx = sc.fx as { from: string; to: string; rate: string; desk: string };
-  ledger.fundDesk(Amount.of(BigInt(fx.desk), fx.to));
+  await ledger.fundDesk(Amount.of(BigInt(fx.desk), fx.to));
   const accounts: Record<string, AccountRef> = {};
   for (const [name, [id, c]] of Object.entries(sc.accounts as Record<string, [string, string]>)) {
     accounts[name] = ledger.openAccount(id, c);
@@ -296,15 +463,15 @@ async function scenario(server: Server, program: Program, flow: string, fault: F
   await rt.invoke(flow, args(), { invocationId: "test-1" });
   if (fault?.name === "reuse_key") await rt.invoke(flow, args(), { invocationId: "test-1-reused" });
   // As the simulator's `settle`: the scheduler until no row is open and the rails are idle.
-  const rows = (store as unknown as { rows: Map<string, any> }).rows;
   for (let i = 0; i < 10_000; i += 1) {
     await setNow(clock.now());
     await worker.runDue();
     await setNow(clock.now());
-    const open = [...rows.values()].filter((r) => r.state !== "done" || r.outbox.some((e: { sent: boolean }) => !e.sent));
+    const rows = await storage.rows();
+    const open = rows.filter((r) => r.state !== "done" || r.unsent);
     const event = (await server.call("GET", "/next")).next as number | null;
     if (open.length === 0 && event === null) break;
-    const times = [...rows.values()]
+    const times = rows
       .filter((r) => r.state !== "done")
       .map((r) => (r.state === "scheduled" ? Math.max(Math.min(r.nextRunAt, r.untilAt), (r.leaseUntil ?? 0) + 1) : (r.leaseUntil ?? 0) + 1));
     const candidates = [...times, ...(event === null ? [] : [Number(event)])];
@@ -312,7 +479,7 @@ async function scenario(server: Server, program: Program, flow: string, fault: F
     await setNow(Math.max(next, clock.now() + 1));
   }
   const seen = await server.call("GET", "/seen");
-  return { got: renamed(trace(ledger, journal, sent, seen)), want: renamed(sc.reference.trace), reference: sc.reference };
+  return { got: renamed(await trace(storage, sent, seen)), want: renamed(sc.reference.trace), reference: sc.reference };
 }
 
 /** The deposit facet's faults, which apply only to a collection's committed request. */
@@ -335,15 +502,25 @@ describe.skipIf(BIN === undefined && !REQUIRED)("differential testing against no
       }, 120_000);
       afterAll(() => server.stop());
 
-      it("generated TypeScript and the simulator agree on every flow and fault", async () => {
+      for (const kind of [memoryStore, pgliteStore(), postgresStore]) {
+      it.skipIf(kind.skip !== undefined)(`generated TypeScript ${kind.name} and the simulator agree on every flow and fault`, async () => {
         expect(flows.length).toBeGreaterThan(0);
+        await kind.open?.();
         const failed: string[] = [];
         for (const flow of flows) {
           // Whether the flow's run with no fault sends a request (the faults list starts with it).
           let requests = true;
           for (const fault of scenarios.faults) {
-            const { got, want, reference } = await scenario(server, program, flow, fault);
             const where = `${flow} [${label(fault)}]`;
+            let run: Awaited<ReturnType<typeof scenario>>;
+            try {
+              run = await scenario(server, program, flow, fault, kind);
+            } catch (e) {
+              // A scenario that throws is a difference too: name it and go on with the others.
+              failed.push(`${where}: threw ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
+              continue;
+            }
+            const { got, want, reference } = run;
             if (fault === null) requests = ((want as { posts: unknown[] }).posts ?? []).length > 0;
             // A fault the flow cannot meet: the simulator says so instead of ignoring it, and
             // there is nothing to compare. Only a deposit fault on a flow with no collection, or
@@ -370,8 +547,10 @@ describe.skipIf(BIN === undefined && !REQUIRED)("differential testing against no
             }
           }
         }
+        await kind.close?.();
         expect(failed, failed.join("\n")).toEqual([]);
-      }, 600_000);
+      }, 1_200_000);
+      }
     });
   }
 });

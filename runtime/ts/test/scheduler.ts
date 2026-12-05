@@ -2,8 +2,8 @@
 // hand-written segment tables here; the generated ones are exercised in `durable.ts`.
 import { describe, expect, it } from "vitest";
 
-import { Amount, createRuntime, DeferScheduler, EscalationQueue, ManualClock } from "../src/index.js";
-import type { DeferStore, ResolvingLedger, Hold, JournalSink, Receipt, Runtime, SegmentTable, Status, Step, StoredProbe } from "../src/index.js";
+import { Amount, createRuntime, Decimal, DeferScheduler, EscalationQueue, ManualClock, Percent } from "../src/index.js";
+import type { DeferStore, ResolvingLedger, Hold, JournalEntry, JournalSink, Receipt, Runtime, SegmentTable, Status, Step, StoredProbe } from "../src/index.js";
 import { issueReceipt } from "../src/internal.js";
 import { migrate } from "../src/postgres/index.js";
 import type { Db } from "../src/postgres/index.js";
@@ -76,7 +76,7 @@ function dyingAfter(store: DeferStore, n: number): DeferStore {
 }
 
 export function schedulerSuite(name: string, make: (clock: ManualClock) => Promise<SchedulerStorage>): void {
-  async function setup(leaseMs = 1_000) {
+  async function setup(leaseMs = 1_000, note: unknown = "a note") {
     const clock = new ManualClock(1_000);
     const s = await make(clock);
     const status = new FakeStatus();
@@ -135,7 +135,7 @@ export function schedulerSuite(name: string, make: (clock: ManualClock) => Promi
       return a.schedule(tx, {
         deferId: "p2p_0",
         probe: { binding: "mtn", key: "k1", holdId: hold.id },
-        captured: [hold, "a note", 7n],
+        captured: [hold, note, 7n],
         everyMs: 30_000,
         until: 600_000,
       });
@@ -286,6 +286,45 @@ export function schedulerSuite(name: string, make: (clock: ManualClock) => Promi
       await a.runDue();
       expect(seen()[0]).toMatchObject({ kind: "hold", id: hold.id, amount: xaf(300n) });
       expect(seen().slice(1)).toEqual(["a note", 7n]);
+    });
+
+    it("gives the arm captured amounts, decimals and percents as they were, nested too", async () => {
+      // A Postgres store once wrote them through `JSON.stringify`, whose replacer sees an
+      // `Amount` only after its `toJSON`: the arm got a plain object, and a sum mixed BigInt.
+      const note = {
+        fee: Amount.of(150n, "XAF"),
+        usd: Amount.of(1_05n, "USD", 2),
+        rate: Decimal.parse("655.957"),
+        share: Percent.parse("12.5"),
+        parts: [Amount.of(1n, "XAF"), [Decimal.parse("0.1")]],
+      };
+      const { clock, status, hold, seen, a } = await setup(1_000, note);
+      clock.advance(30_000);
+      status.answers.push({ tag: "Committed", value: issueReceipt(hold.id, "ref", xaf(300n)) });
+      await a.runDue();
+      const got = seen()[1] as typeof note;
+      expect(got).toEqual(note);
+      expect(got.fee).toBeInstanceOf(Amount);
+      expect(got.fee.minor + 1n).toBe(151n);
+      expect(got.usd).toBeInstanceOf(Amount);
+      expect(got.rate).toBeInstanceOf(Decimal);
+      expect(got.share).toBeInstanceOf(Percent);
+      expect(got.parts[0]).toBeInstanceOf(Amount);
+      expect((got.parts[1] as unknown[])[0]).toBeInstanceOf(Decimal);
+    });
+
+    it("journals past ten entries, in order, in one hash chain", async () => {
+      // `ORDER BY seq` once sorted the head query by its text alias: "9" came after "10", and the
+      // twelfth entry collided with the eleventh (journal_pkey).
+      const { s } = await setup();
+      const before = (await s.entries()).length;
+      for (let i = 0; i < 25; i += 1) await s.journal.emit("note", { i: String(i) });
+      const all = (await s.entries()) as unknown as JournalEntry[];
+      expect(all.slice(before).map((e) => e.payload)).toEqual(Array.from({ length: 25 }, (_, i) => ({ i: String(i) })));
+      all.forEach((e, i) => {
+        expect(Number(e.seq)).toBe(Number(all[0]?.seq) + i);
+        if (i > 0) expect(e.prevHash).toBe(all[i - 1]?.hash);
+      });
     });
 
     it("never leases a row twice", async () => {

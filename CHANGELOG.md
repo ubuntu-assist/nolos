@@ -3,6 +3,24 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **Differential testing on PGlite and Postgres (pilot precondition P2, ADR-0050 note).**
+  `runtime/ts/test/diff.test.ts` now runs every program on three stores, the in-memory one,
+  PGlite and Postgres 16, against `nolos sim serve`. The CI `differential` job has a Postgres
+  service and requires it. P2 is ticked once that job is green. It found three bugs in the
+  Postgres stores, each fixed with a regression test on memory, PGlite and Postgres:
+  - **Captured values lost their class.** A `defer` arm on Postgres got a captured `Amount`,
+    `Decimal` or `Percent` as a plain object, because the `JSON.stringify` replacer sees an
+    `Amount` only after its `toJSON` has run. `cash_out`'s arm failed mixing BigInt, and the
+    aggregator's SMS read "received [object Object]". The defer store now encodes each value
+    itself.
+  - **The journal broke at its twelfth entry.** The head query `SELECT seq::text AS seq ...
+    ORDER BY seq` sorted by the text alias, so "9" came after "10", and the next entry collided
+    on `journal_pkey`. This was confirmed on Postgres 16. Any Postgres deployment past eleven
+    journal entries was affected. It now orders by `journal.seq`.
+  - **Hold lists in text id order.** A run's or an arm's holds came back as `h10` before `h2`.
+    They are now in creation order.
+  - The harness renames a key derived from a split part's `id` with its hold, because each store
+    numbers holds its own way (`payroll`).
 - **Incident: Nightly soundness failed for two weeks, unseen (ADR-0059).** From 2026-11-19, the
   100k-case Nightly run failed on crash equivalence on most nights (on `81cdd58`, `a82c5bd` and
   `a518321`), and no one was told.

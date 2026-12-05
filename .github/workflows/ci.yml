@@ -224,9 +224,24 @@ jobs:
   differential:
     name: differential (sim vs generated TS)
     runs-on: ubuntu-latest
+    # Each program runs on the in-memory store, PGlite and this Postgres (pilot precondition P2).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
       NOLOS_BIN: ${{ github.workspace }}/target/debug/nolos
       NOLOS_REQUIRE_DIFF: "1"
+      NOLOS_PG_URL: postgres://postgres:postgres@localhost:5432/postgres
+      NOLOS_REQUIRE_PG: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

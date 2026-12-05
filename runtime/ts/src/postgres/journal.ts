@@ -21,7 +21,9 @@ export class PostgresJournal {
   async emitIn(sql: Sql, kind: string, payload: JsonValue): Promise<JournalEntry> {
     const canonical = canonicalize(payload);
     const [last] = await sql.query<{ seq: string; hash: string }>(
-      "SELECT seq::text AS seq, hash FROM journal ORDER BY seq DESC LIMIT 1 FOR UPDATE",
+      // `journal.seq`, the bigint: an unqualified `seq` in ORDER BY is the text alias, where "9" sorts
+      // above "10", so the 12th entry took seq 10 again (found by differential testing, P2).
+      "SELECT seq::text AS seq, hash FROM journal ORDER BY journal.seq DESC LIMIT 1 FOR UPDATE",
     );
     const fields = {
       seq: last === undefined ? 0 : Number(last.seq) + 1,
@@ -53,7 +55,7 @@ export class PostgresJournal {
   async entries(): Promise<JournalEntry[]> {
     const rows = await this.db.transaction((sql) =>
       sql.query<{ seq: string; prev_hash: string; hash: string; kind: string; payload_json: string; created_at: string }>(
-        "SELECT seq::text AS seq, prev_hash, hash, kind, payload_json, created_at::text AS created_at FROM journal ORDER BY seq",
+        "SELECT seq::text AS seq, prev_hash, hash, kind, payload_json, created_at::text AS created_at FROM journal ORDER BY journal.seq",
       ),
     );
     return rows.map((r) => {

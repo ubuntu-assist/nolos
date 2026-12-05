@@ -520,6 +520,25 @@ export function durableSuite(name: string, make: MakeStorage): void {
       return { clock, a, again, ex, args, sw, defers, rt };
     }
 
+    it("lists the holds a run owns in the order it made them, past ten", async () => {
+      // Postgres once ordered them by their text id: "h10" before "h2".
+      const clock = new ManualClock(1_000);
+      const { a } = await make(clock);
+      const alice = await a.ledger.openWallet("alice", [xaf(10_000n)]);
+      const made = await a.durable.segment(async (tx, w) => {
+        await w.begin("many", { flow: "f", argsHash: "a", irHash: "i", owner: "o", leaseUntil: 50_000, now: clock.now() });
+        const ids: string[] = [];
+        for (let i = 0; i < 12; i += 1) {
+          const r = await tx.reserve(alice, xaf(10n), { expiresAt: 100_000 });
+          if (r.tag !== "Ok") throw new Error("no hold");
+          await w.track("many", r.value);
+          ids.push(r.value.id);
+        }
+        return ids;
+      });
+      expect((await a.durable.holds("many")).map((h) => h.id)).toEqual(made);
+    });
+
     it("returns the recorded result to a duplicate, without running again", async () => {
       const { clock, again, ex, args, sw, defers, rt } = await p2pRun();
       const first = await rt.invoke(ex.flow, args, { invocationId: "dup" });
