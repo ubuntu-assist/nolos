@@ -1,0 +1,11 @@
+# A package whose own adapter's failures are not final at once (A1′, ADR-0064, pilot
+# precondition P1.2): a reported failure is `Unknown` until `abort_final_after` after it.
+[package]
+name = "non-final-abort"
+version = "0.1.0"
+
+[accounts]
+revenue = "acct:revenue"
+
+[rails]
+adapters = ["rails/gsma_nf.rail.nolos"]

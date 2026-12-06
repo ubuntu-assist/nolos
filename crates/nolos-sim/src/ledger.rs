@@ -11,6 +11,9 @@ pub use crate::resolve::{ResolutionRec, SuspenseRec};
 use crate::value::{divide, pow10, Amount, HoldKind, HoldRef, Rounding, Value};
 use crate::SimError;
 
+#[path = "ledger_aborts.rs"]
+mod aborts;
+
 /// A hold's state (`03` §5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HoldState {
@@ -94,6 +97,9 @@ pub struct KeyRec {
     pub at: i128,
     /// When a final "not found" was recorded (A4 evidence).
     pub never_received_at: Option<i128>,
+    /// When a rail with `aborts_final = false` first reported a failure under it (A1′,
+    /// ADR-0064).
+    pub first_abort_at: Option<i128>,
 }
 
 /// A deposit nobody's collection expected.
@@ -452,6 +458,7 @@ impl Ledger {
                         hold: hold.id.clone(),
                         at: now,
                         never_received_at: None,
+                        first_abort_at: None,
                     },
                 );
                 Ok(true)

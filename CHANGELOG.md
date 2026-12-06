@@ -3,6 +3,20 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **`aborts_final = false` is enforced; N0917 is retired (pilot precondition P1.2, ADR-0064).**
+  - A failure reported by such a rail is `Unknown` until `abort_final_after` after its first
+    report. `HttpRail`, `p.status()`, the scheduler, resolution and the simulator all apply it.
+  - The first report is kept on the key (`idem_keys.first_abort_at`, migration `0011`) and
+    journaled as `abort_reported`, so a restart does not restart the clock. `connect()` of such
+    an adapter needs `aborts: ledgerAborts(ledger, journal, clock)`.
+  - A defer whose `until` comes first reaches `Timeout` and is journaled
+    `until_before_abort_final`.
+  - The generated spec carries `abortFinalAfterMs`.
+  - In the simulator, a rail that commits within `abort_final_after` of its failure breaks
+    nothing; later, it breaks A1′.
+  - The loader accepts such adapters, and N0917 is never reused.
+  - The fixture `tests/packages/non_final_abort` is in the codegen goldens and the
+    differential suite, and the soundness generator binds `Momo` to its adapter.
 - **The editor checks a file with no `nolos.toml` above it on its own (ADR-0063).** Opening a
   file in `tests/soundness/` no longer reports N0002 for every file of the folder. The embedded
   prelude under `crates/` is never checked, so there is no N0910 in the editor.
@@ -11,8 +25,8 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
 - **A package's own adapter files (pilot precondition P1.1, ADR-0062).**
   - `nolos.toml` `[rails] adapters = ["rails/gsma_cm.rail.nolos"]` names the files, and
     `import rails::gsma_cm` imports one.
-  - Each file goes through the built-ins' loader and checks, and its errors (N0902–N0914, N0917)
-    point into that file.
+  - Each file goes through the built-ins' loader and checks, and its errors (N0902–N0914, and
+    N0917 until ADR-0064) point into that file.
   - New codes:
     - N0920: an adapter name that is already taken;
     - N0921: a bad file name, or an import path that is already taken;

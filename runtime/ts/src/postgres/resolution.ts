@@ -172,14 +172,19 @@ export async function subject(sql: Sql, target: string): Promise<Subject | undef
 
 /** A key's write-ahead. */
 export async function keyRecord(sql: Sql, binding: string, key: string): Promise<KeyRecord | undefined> {
-  const [k] = await sql.query<{ hold_id: string; at: string; nr: string | null }>(
-    `SELECT hold_id, created_at::text AS at, never_received_at::text AS nr FROM idem_keys
-     WHERE binding = $1 AND key = $2`,
+  const [k] = await sql.query<{ hold_id: string; at: string; nr: string | null; fa: string | null }>(
+    `SELECT hold_id, created_at::text AS at, never_received_at::text AS nr, first_abort_at::text AS fa
+     FROM idem_keys WHERE binding = $1 AND key = $2`,
     [binding, key],
   );
   return k === undefined
     ? undefined
-    : { holdId: k.hold_id, at: Number(k.at), ...(k.nr === null ? {} : { neverReceivedAt: Number(k.nr) }) };
+    : {
+        holdId: k.hold_id,
+        at: Number(k.at),
+        ...(k.nr === null ? {} : { neverReceivedAt: Number(k.nr) }),
+        ...(k.fa === null ? {} : { firstAbortAt: Number(k.fa) }),
+      };
 }
 
 /** The deposit `railRef` of `binding`, if recorded. */

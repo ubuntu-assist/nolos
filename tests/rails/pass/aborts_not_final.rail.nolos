@@ -1,4 +1,5 @@
-// Aborts that are not final, bounded, but not enforced by the runtime yet (ADR-0045).
+// Aborts that are not final for `abort_final_after` (A1′, ADR-0023): `HttpRail` delivers such a
+// failure as `Unknown` until then (ADR-0064), so the loader accepts it. Once N0917's failing case.
 adapter Test_Rail {
   idempotency = replay
   async = callback

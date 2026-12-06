@@ -31,6 +31,7 @@ import {
   InMemoryDurable,
   InMemoryLedger,
   Journal,
+  ledgerAborts,
   ManualClock,
   msisdn,
   none,
@@ -429,7 +430,9 @@ async function scenario(
     const mod = (await import(`${ROOT}${program.out}/${file.replace(/\.ts$/, "")}.js`)) as {
       connect: (b: string, o: unknown) => unknown;
     };
-    rails[binding] = mod.connect(binding, { baseUrl: `${server.base}/rail/${encodeURIComponent(binding)}`, fetch: via, timeoutMs: 25 });
+    // The first failure report of each key, on the scenario's store (A1′, ADR-0064).
+    const aborts = ledgerAborts(ledger, journal, clock);
+    rails[binding] = mod.connect(binding, { baseUrl: `${server.base}/rail/${encodeURIComponent(binding)}`, fetch: via, timeoutMs: 25, aborts });
   }
   const index = (await import(`${ROOT}${program.out}/index.js`)) as Record<string, { segments?: SegmentTable<never> }>;
   const segments: SegmentTable<never> = Object.assign({}, ...Object.values(index).map((m) => m.segments ?? {}));

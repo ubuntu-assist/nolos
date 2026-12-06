@@ -175,6 +175,13 @@ pub fn client(b: &RailFile, version: &str) -> File {
         "  idempotencyRetentionMs: {},",
         a.idempotency_retention_ms
     );
+    // A1′ (ADR-0064): a failure from this rail is final only this long after it is reported.
+    let abort_final = (!a.aborts_final)
+        .then_some(a.abort_final_after_ms)
+        .flatten();
+    if let Some(d) = abort_final {
+        let _ = writeln!(out, "  abortFinalAfterMs: {d},");
+    }
     if let Some(h) = &a.key_header {
         let _ = writeln!(out, "  keyHeader: {},", json(h));
     }
@@ -206,7 +213,8 @@ pub fn client(b: &RailFile, version: &str) -> File {
     out.push_str("}\n\n");
     let _ = writeln!(
         out,
-        "/** Connects binding `binding`, e.g. `p2p::Switch`, to the rail at `options.baseUrl`. */\nexport function connect(binding: string, options: HttpRailOptions): {iface} {{\n  // The binding's own timeout, unless the host gives one (ADR-0051).\n  const timeoutMs = options.timeoutMs ?? timeouts[binding];\n  const rail = new HttpRail(binding, spec, timeoutMs === undefined ? options : {{ ...options, timeoutMs }});\n  return {{\n    finality: {{ notFoundFinalAfterMs: spec.notFoundFinalAfterMs, idempotencyRetentionMs: spec.idempotencyRetentionMs }},\n    status: (probe) => rail.status(probe),"
+        "/** Connects binding `binding`, e.g. `p2p::Switch`, to the rail at `options.baseUrl`. */\nexport function connect(binding: string, options: HttpRailOptions): {iface} {{\n  // The binding's own timeout, unless the host gives one (ADR-0051).\n  const timeoutMs = options.timeoutMs ?? timeouts[binding];\n  const rail = new HttpRail(binding, spec, timeoutMs === undefined ? options : {{ ...options, timeoutMs }});\n  return {{\n    finality: {{ notFoundFinalAfterMs: spec.notFoundFinalAfterMs, idempotencyRetentionMs: spec.idempotencyRetentionMs{} }},\n    status: (probe) => rail.status(probe),",
+        abort_final.map_or(String::new(), |d| format!(", abortFinalAfterMs: {d}"))
     );
     for o in &a.ops {
         let order = call_order(o);

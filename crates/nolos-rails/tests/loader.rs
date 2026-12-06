@@ -125,6 +125,25 @@ fn loader_codes_are_covered() {
     }
 }
 
+/// ADR-0064 (P1.2): the runtime enforces `aborts_final = false`, so the loader accepts it and
+/// N0917 is retired. No case reports it, its old case loads, and `09` keeps its row so the code
+/// is never reused.
+#[test]
+fn aborts_not_final_loads_and_n0917_is_retired() {
+    let (codes, rendered) = load(&root().join("tests/rails/pass/aborts_not_final.rail.nolos"));
+    assert!(codes.is_empty(), "{rendered}");
+    for case in cases(&root().join("tests/rails/fail")) {
+        let (codes, _) = load(&case);
+        assert!(!codes.contains(&"N0917".to_owned()), "{}", case.display());
+    }
+    let registry = fs::read_to_string(root().join("docs/09-diagnostics.md")).unwrap();
+    let row = registry
+        .lines()
+        .find(|l| l.starts_with("| N0917 |"))
+        .expect("09 keeps N0917's row, so the code is never reused");
+    assert!(row.contains("retired (ADR-0064)"), "{row}");
+}
+
 /// The resolver's adapter names (`nolos_hir::BUILTIN_PACKAGES`) are exactly the loaded built-ins
 /// (ADR-0037 decision 8, ADR-0045).
 #[test]

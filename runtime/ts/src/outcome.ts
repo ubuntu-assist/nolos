@@ -33,6 +33,11 @@ export interface Unknown<P> {
    * escalation uses it, to deliver part of the hold (ADR-0058).
    */
   readonly committedAmount?: Amount;
+  /**
+   * The rail reported a failure that is not final yet (A1′, ADR-0064): it becomes final at this
+   * time, `abort_final_after` after the first report, and is `Unknown` until then.
+   */
+  readonly abortFinalAt?: number;
 }
 
 /**

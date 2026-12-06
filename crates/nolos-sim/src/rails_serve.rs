@@ -84,6 +84,7 @@ impl Rails {
                 due: Due::Never,
                 flip_at: None,
                 flipped: false,
+                aborted_at: None,
                 party: None,
                 internal: false,
                 currency: String::new(),

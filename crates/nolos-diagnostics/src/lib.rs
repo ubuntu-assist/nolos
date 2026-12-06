@@ -206,7 +206,8 @@ pub mod codes {
     pub const N0915: Code = Code::new(915);
     /// Linearity and exhaustiveness did not run because of errors (ADR-0038).
     pub const N0916: Code = Code::new(916);
-    /// Adapter with `aborts_final = false`, which the runtime does not enforce yet (ADR-0045).
+    /// Retired (ADR-0064): was "`aborts_final = false` is not enforced by the runtime yet"
+    /// (ADR-0045). The runtime enforces it; the code is never emitted and never reused.
     pub const N0917: Code = Code::new(917);
     /// A rail binding's `timeout` above its adapter's (ADR-0051).
     pub const N0918: Code = Code::new(918);

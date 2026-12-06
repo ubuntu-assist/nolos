@@ -23,6 +23,7 @@ import {
 } from "../resolution.js";
 import { Db, internal, Sql } from "./db.js";
 import * as res from "./resolution.js";
+import * as aborts from "./aborts.js";
 
 interface HoldRow {
   id: string;
@@ -410,6 +411,18 @@ export class PostgresLedger implements Ledger, ResolutionStore {
       );
       return r === undefined ? undefined : { holdId: r.hold_id, writeAheadAt: Number(r.at) };
     });
+  }
+
+  async abortReported(
+    binding: string,
+    key: string,
+    at: number,
+  ): Promise<{ holdId: string; firstAt: number; recorded: boolean } | undefined> {
+    return this.run((_, sql) => aborts.abortReported(sql, binding, key, at));
+  }
+
+  async firstAbortAt(binding: string, key: string): Promise<number | undefined> {
+    return this.run((_, sql) => aborts.firstAbortAt(sql, binding, key));
   }
 
   async writeAheadAt(binding: string, key: string): Promise<number | undefined> {

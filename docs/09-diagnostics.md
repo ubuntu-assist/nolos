@@ -127,7 +127,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0914 | the request of `{op}` references `{x}`: only parameters, a hold's `amount` and `amount.currency`, and constants (ADR-0037) | rails loader |
 | N0915 | `nolos build` needs a `nolos.toml`: none in `{dir}` or above (ADR-0026, ADR-0038) | driver |
 | N0916 | note: linearity and exhaustiveness were not checked: {modules} have errors (ADR-0038) | driver |
-| N0917 | adapter `{a}` has `aborts_final = false`, which the runtime does not enforce yet (ADR-0045) | rails loader |
+| N0917 | retired (ADR-0064): was "adapter `{a}` has `aborts_final = false`, which the runtime does not enforce yet"; `HttpRail` and the simulator enforce it, and the code is never reused | — |
 | N0918 | rail binding timeout {t} is above the timeout of `{a}`, {limit} (ADR-0051) | resolve |
 | N0919 | warning: rail binding option `{o}` has no effect yet; `{a}`'s value is used (ADR-0051) | resolve |
 | N0920 | adapter `{a}` is already built into the compiler, or declared by another of the package's adapter files (ADR-0062) | driver (rails) |

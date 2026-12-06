@@ -2,14 +2,14 @@
 
 Status: **decisions answered** (prompt 50) and recorded in ADR-0062: D1–D20 as recommended,
 with changes to D6, D11, D13 and D19/D20 (see the summary table at the end). **P1.1 is
-implemented** (prompt 50). P1.2–P1.5 are next. P1.6 has left P1 for the Post-M5 backlog.
+implemented** (prompt 50), **P1.2 is implemented** (prompt 51, ADR-0064). P1.3–P1.5 are next. P1.6 has left P1 for the Post-M5 backlog.
 
 Sources read: ADR-0037 to ADR-0060, `08-rails.md`, `pilot-plan.md`, corpus entry 2, and the
 current code. What exists today:
 - three built-in adapters (`rails/`), embedded in the compiler;
 - `HttpRail`, which sends once and asks `lookup` once (ADR-0039);
 - deposits recorded by the host (`recordDeposit`);
-- `aborts_final = false` refused by the loader (N0917, ADR-0045);
+- `aborts_final = false` refused by the loader (N0917, ADR-0045) — enforced instead since P1.2;
 - no FX adapter at all (`fx::quote` is a host call; `rate_source` is not parsed);
 - no callback code anywhere (`http-rail.ts`: "callbacks are M4").
 
@@ -77,7 +77,22 @@ type checker, the budgets and the simulator use them as they use the built-ins.
   **Recommend:** diagnostics only in P1, with formatting later. The dialect has its own
   lexer, and formatting it is a separate piece of work.
 
-## P1.2 `aborts_final = false` enforced in `HttpRail`, then N0917 lifted (M)
+## P1.2 `aborts_final = false` enforced in `HttpRail`, then N0917 lifted (M) — done (prompt 51, ADR-0064)
+
+**As built.**
+- `HttpRail` delivers a failure from such a rail as `Unknown` until `abort_final_after` after
+  its first report. The report is kept on the key (`first_abort_at`) and journaled as
+  `abort_reported` (D5), through the `aborts` log that `connect()` requires.
+- The scheduler journals `until_before_abort_final` when a row reaches `Timeout` first (D7).
+  Resolution measures from the first report.
+- The simulator does the same. N0917 is retired.
+- Tests:
+  - `test/http-rail-aborts.test.ts`;
+  - ledger conformance and `test/non-final.ts` on memory, PGlite and Postgres;
+  - `crates/nolos-sim/tests/non_final.rs`;
+  - the fixture `tests/packages/non_final_abort` in the differential suite;
+  - the soundness generator binding `Momo` to its adapter;
+  - `tests/rails/pass/aborts_not_final.rail.nolos`.
 
 **What.** `08` §1 already specifies this:
 - a mapped failure from a rail with `aborts_final = false` is delivered as `Unknown(p)`;

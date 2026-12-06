@@ -128,6 +128,9 @@ struct Case {
     gross: Vec<u32>,
     switch: Vec<Fault>,
     momo: Vec<Fault>,
+    /// `Momo` runs `GsmaMM_v1_2_NF`, whose failures are final only `abort_final_after` (2 min)
+    /// after their first report (A1′, ADR-0064), instead of the built-in GSMA adapter.
+    momo_non_final: bool,
     process: Vec<Fault>,
     /// After the run, the operations team resolves what it left, with this XAF threshold for
     /// a second approver (ADR-0058, Q-R4); `None`: no resolution.
@@ -262,9 +265,21 @@ fn case() -> impl Strategy<Value = Case> {
         binding_faults(),
         process_faults(),
         prop_oneof![1 => Just(None), 3 => amt().prop_map(Some)],
+        prop_oneof![3 => Just(false), 1 => Just(true)],
     )
         .prop_map(
-            |((body, within), wallet, usd, net, gross, switch, momo, process, resolve)| Case {
+            |(
+                (body, within),
+                wallet,
+                usd,
+                net,
+                gross,
+                switch,
+                momo,
+                process,
+                resolve,
+                momo_non_final,
+            )| Case {
                 body,
                 within,
                 wallet,
@@ -273,6 +288,7 @@ fn case() -> impl Strategy<Value = Case> {
                 gross,
                 switch,
                 momo,
+                momo_non_final,
                 process,
                 resolve,
             },
@@ -560,7 +576,18 @@ impl Case {
         let within = self
             .within
             .map_or(String::new(), |d| format!(" within {d}"));
-        format!("{PRELUDE}{FLOW}{within} {{\n{}\n}}\n", o.lines.join("\n"))
+        let prelude = if self.momo_non_final {
+            PRELUDE
+                .replacen("import rails::gsma\n", "import rails::gsma_nf\n", 1)
+                .replacen(
+                    "rail Momo : GsmaMM_v1_2 {",
+                    "rail Momo : GsmaMM_v1_2_NF {",
+                    1,
+                )
+        } else {
+            PRELUDE.to_owned()
+        };
+        format!("{prelude}{FLOW}{within} {{\n{}\n}}\n", o.lines.join("\n"))
     }
 
     /// The header a regression file starts with: its arguments and faults.
@@ -599,8 +626,13 @@ impl Fault {
 
 // --- running ------------------------------------------------------------------------------------
 
-/// Verified IR of `source`, `Ok(None)` if the checker rejects it, `Err` if a later phase fails.
-fn compile(source: &str) -> Result<Option<nolos_ir::Module>, String> {
+/// The package adapter a case may bind `Momo` to: `GsmaMM_v1_2_NF`, imported as
+/// `rails::gsma_nf`, whose failures are not final at once (A1′, ADR-0064).
+const NON_FINAL: &str = "[rails]\nadapters = [\"rails/gsma_nf.rail.nolos\"]\n";
+
+/// Verified IR of `source` and its adapters (the built-ins and `GsmaMM_v1_2_NF`), `Ok(None)`
+/// if the checker rejects it, `Err` if a later phase fails.
+fn compile(source: &str) -> Result<Option<(nolos_ir::Module, nolos_rails::Rails)>, String> {
     let mut sources = SourceMap::new();
     let file = sources
         .add("gen.nolos".to_owned(), source.to_owned())
@@ -609,8 +641,20 @@ fn compile(source: &str) -> Result<Option<nolos_ir::Module>, String> {
         path: "gen".into(),
         file,
     }];
+    let toml = sources
+        .add("nolos.toml".to_owned(), NON_FINAL.to_owned())
+        .unwrap();
+    let mut config = nolos_driver::Config::parse(toml, NON_FINAL).map_err(|d| d.message)?;
+    nolos_driver::read_adapters(
+        &mut config,
+        &root().join("tests/packages/non_final_abort"),
+        &mut sources,
+        &|p| fs::read_to_string(p),
+    );
     let currencies = CurrencyTable::iso();
-    let Ok(checked) = nolos_driver::check(&sources, &inputs, None, &currencies) else {
+    let Ok(checked) =
+        nolos_driver::check_with_adapters(&sources, &inputs, Some(&config), &currencies)
+    else {
         return Ok(None);
     };
     if checked.diagnostics.iter().any(|d| d.is_error()) {
@@ -619,11 +663,12 @@ fn compile(source: &str) -> Result<Option<nolos_ir::Module>, String> {
     let ir = nolos_driver::lower_ir(&checked, &currencies)
         .map_err(|e| format!("a checked program does not lower: {e}"))?;
     nolos_driver::verify_ir(&ir).map_err(|e| format!("lowered IR does not verify: {e}"))?;
-    Ok(Some(ir))
+    Ok(Some((ir, checked.package.rails.clone())))
 }
 
-fn program(module: nolos_ir::Module) -> Program {
+fn program(module: nolos_ir::Module, rails: nolos_rails::Rails) -> Program {
     let mut p = Program::new(module);
+    p.rails = rails;
     for (name, id, c) in [
         ("gen::fees", "fees", "XAF"),
         ("gen::pool", "pool", "XAF"),
@@ -650,6 +695,10 @@ fn faults(fs: &[Fault]) -> FaultSet {
 /// point must have run, or the property passed without checking it.
 static CHECKED: Mutex<BTreeMap<&'static str, usize>> = Mutex::new(BTreeMap::new());
 
+/// Runs on a non-final `Momo` binding (ADR-0064) whose rail a request reached: the property must
+/// have run some, or A1′ passed without being exercised.
+static NON_FINAL_REACHED: Mutex<usize> = Mutex::new(0);
+
 fn count(w: &World, only: Option<&str>) {
     let mut all = CHECKED.lock().unwrap();
     for (point, n) in &w.witness.checked {
@@ -662,10 +711,10 @@ fn count(w: &World, only: Option<&str>) {
 /// Runs `case` (whose source is `source`): `Ok(false)` if the checker rejects it, `Ok(true)`
 /// if it holds, `Err` with what broke.
 fn run(case: &Case, source: &str) -> Result<bool, String> {
-    let Some(module) = compile(source)? else {
+    let Some((module, rails)) = compile(source)? else {
         return Ok(false);
     };
-    let p = program(module);
+    let p = program(module, rails);
     let gross = case.gross.clone();
     let (wallet, usd, net) = (case.wallet, case.usd, case.net);
     let prepare = move |w: &mut World| -> Result<Vec<Value>, SimError> {
@@ -710,6 +759,10 @@ fn run(case: &Case, source: &str) -> Result<bool, String> {
     verdict(case, &r)?;
     if let Some(w) = r.world.as_deref() {
         count(w, None);
+        if w.rails.abort_final_after(MOMO).is_some() && w.rails.posts.iter().any(|(b, _)| b == MOMO)
+        {
+            *NON_FINAL_REACHED.lock().unwrap() += 1;
+        }
     }
     let Some(threshold) = case.resolve else {
         return Ok(true);
@@ -743,9 +796,20 @@ fn verdict(case: &Case, r: &TestRun) -> Result<(), String> {
         return Err(format!("the run did not end: {e}"));
     }
     let world = r.world.as_deref().ok_or("the run left no world")?;
-    let lsaa = |fs: &[Fault]| fs.iter().any(|f| f.0 == "late_success_after_abort");
+    // A rail undoing its failure breaks A1, or A1′ when it does so `abort_final_after` or more
+    // after the failure (ADR-0064); within that time it is allowed.
+    let lsaa = |fs: &[Fault], b: &str| {
+        fs.iter().any(|f| {
+            f.0 == "late_success_after_abort"
+                && match (world.rails.abort_final_after(b), &f.1) {
+                    (Some(d), Some(Arg::Ms(after))) => *after >= d,
+                    _ => true,
+                }
+        })
+    };
     let reached = |b: &str| world.rails.posts.iter().any(|(pb, _)| pb == b);
-    let a1_due = (lsaa(&case.switch) && reached(SWITCH)) || (lsaa(&case.momo) && reached(MOMO));
+    let a1_due = (lsaa(&case.switch, SWITCH) && reached(SWITCH))
+        || (lsaa(&case.momo, MOMO) && reached(MOMO));
     let (a1, others): (Vec<_>, Vec<_>) = r
         .violations
         .iter()
@@ -832,6 +896,9 @@ fn random_well_typed_flows_hold_every_invariant_under_random_faults() {
             "the owned-list check never ran at `{point}`: {checked:?}"
         );
     }
+    let non_final = *NON_FINAL_REACHED.lock().unwrap();
+    println!("soundness: {non_final} runs reached a non-final Momo binding (ADR-0064)");
+    assert!(non_final > 0, "no run reached a non-final Momo binding");
 }
 
 // --- regressions --------------------------------------------------------------------------------
@@ -896,6 +963,8 @@ fn regressions_hold() {
                 .collect(),
             switch: parse_faults(&field("Switch")),
             momo: parse_faults(&field("Momo")),
+            // The source says which adapter `Momo` runs.
+            momo_non_final: false,
             process: parse_faults(&field("process")),
             // Cases older than ADR-0058 have no `// resolve:` line: they are resolved too.
             resolve: source

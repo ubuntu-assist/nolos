@@ -58,6 +58,18 @@ export interface Ledger {
     at: number,
     finalAfterMs: number,
   ): Promise<{ readonly holdId: string; readonly writeAheadAt: number } | undefined>;
+  /**
+   * A1′ (ADR-0064): `binding` reported a failure under `key` at `at`. The first report's time is
+   * recorded on the key once (`recorded`), for the caller to journal in the same transaction;
+   * a later report returns the first one's time. `undefined`: no write-ahead bound the key.
+   */
+  abortReported(
+    binding: string,
+    key: string,
+    at: number,
+  ): Promise<{ readonly holdId: string; readonly firstAt: number; readonly recorded: boolean } | undefined>;
+  /** When `binding` first reported a failure under `key`, if it did (ADR-0064). */
+  firstAbortAt(binding: string, key: string): Promise<number | undefined>;
   /** When `key` was bound on `binding` by a write-ahead, if it was (ADR-0044 decision 7). */
   writeAheadAt(binding: string, key: string): Promise<number | undefined>;
   /** `Pending` → `Posted`. A hold's funds leave to the rail; a collection yields its recorded deposit. */

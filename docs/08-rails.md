@@ -249,6 +249,19 @@ rail's reports agree with one fate that never changes once final. An adapter dec
   elapsed since the first failure report (time only: the dialect marks no status final, and
   there is no runtime-wide default, ADR-0062 D6). Otherwise the block reaches `Timeout`.
 
+  How the runtime does it (ADR-0064, P1.2):
+  - The generated spec carries `abortFinalAfterMs`. `connect()` needs `aborts`, where the
+    first failure report of each key is kept (`ledgerAborts(ledger, journal, clock)`); without
+    it, it throws, naming the binding.
+  - The first report is written once on the key (`idem_keys.first_abort_at`) and journaled as
+    `abort_reported { binding, key, holdId, at }` in the same transaction, so a restart does
+    not restart the clock. Each later report, by a request, `p.status()`, the scheduler or a
+    resolution, is measured from it.
+  - An `until` that comes before the failure is final is not an error (ADR-0062 D7). The row
+    reaches `Timeout` and escalates, which is correct, only slower. The scheduler journals
+    `until_before_abort_final { defer, deferId, binding, key, until, abortFinalAt }` when it
+    does, so a pilot can tune its `until`s.
+
 **Callbacks (pilot precondition P1.3; designed in ADR-0062 D8–D15, not built yet).**
 - **Endpoint.** The runtime exports the handler `rt.callbacks.handle(binding, req)`.
   `@nolos/runtime` ships a `node:http` adapter that mounts it at
@@ -419,7 +432,7 @@ a `Sender` a USD wallet, and with FX rates fund the FX desk, so `remit` reaches 
 | `not_found(after=D)` | the request is lost before the rail: lookup answers "not found"; past `not_found_final_after` it is final as never received; the program escalates and the hold can only be refunded (ADR-0025) |
 | `duplicate_rejected` | the rail rejects a request as a duplicate key: delivered as `Unknown`, resolved by lookup (ADR-0025) |
 | `deposit_mismatch(n)` | the rail reports a commit but deposits `n` (short, long or none), or deposits for an aborted collection: never `Committed`, reconciliation exception, excess to `U(K)` (ADR-0025) |
-| `late_success_after_abort(after=D)` | the rail reports a failure, then commits after D. With `aborts_final = false` and D within `abort_final_after`, the program reconciles and settles correctly. Otherwise (`aborts_final = true`, or D past `abort_final_after`), A1 or A1′ is broken: the runtime must journal and escalate the contradiction (ADR-0022, ADR-0023). With N0917 every loadable adapter has `aborts_final = true`; the simulator reports the late commit as the rail breaking A1, not as the program's disagreement, and the runtime's journal entry and escalation come with callbacks (ADR-0047) |
+| `late_success_after_abort(after=D)` | the rail reports a failure, then commits after D. With `aborts_final = false` and D within `abort_final_after`, the program reconciles and settles correctly. Otherwise (`aborts_final = true`, or D past `abort_final_after`), A1 or A1′ is broken: the runtime must journal and escalate the contradiction (ADR-0022, ADR-0023). The runtime delivers the failure as `Unknown` until `abort_final_after` after its first report (ADR-0064), so a commit within it settles. The simulator reports a later commit as the rail breaking A1 or A1′ (the `rail honesty (A1)` invariant), not as the program's disagreement, and the runtime's journal entry and escalation come with callbacks (ADR-0047, P1.4) |
 | `commit_amount(n)` | the rail commits, but for amount n instead of the hold's: delivered as `Unknown`, journaled, reconciliation exception (ADR-0023) |
 
 The simulator checks the **soundness invariants** of `03-type-system.md` §9 after every

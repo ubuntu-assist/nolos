@@ -1,5 +1,6 @@
 import { InMemoryDeferStore, InMemoryDurable, InMemoryLedger, Journal } from "../src/index.js";
 import { aggregatorSuite } from "./aggregator.js";
+import { nonFinalSuite } from "./non-final.js";
 import { armSuite } from "./arms.js";
 import { durableSuite } from "./durable.js";
 import { splitFailureSuite } from "./split-failure.js";
@@ -18,3 +19,4 @@ durableSuite("Atomic segments in memory", memory);
 armSuite("Durable arms in memory", memory);
 splitFailureSuite("Split failure in memory", memory);
 aggregatorSuite("Aggregator_Generic in memory", memory);
+nonFinalSuite("Non-final failures (A1′) in memory", memory);

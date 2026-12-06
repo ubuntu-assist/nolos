@@ -14,6 +14,9 @@ use nolos_rails::{parse_major, Adapter, Custody, OpDef, Variant};
 #[path = "rails_serve.rs"]
 pub mod serve;
 
+#[path = "rails_finality.rs"]
+mod finality;
+
 use crate::faults::{Answer, Deposit, FateFault, FaultSet};
 use crate::ledger::Ledger;
 use crate::value::{Amount, HoldRef, Value};
@@ -66,8 +69,11 @@ pub struct Request {
     due: Due,
     /// `late_success_after_abort`: when the rail commits what it reported aborted.
     flip_at: Option<i128>,
-    /// The rail contradicted its own final abort (A1 broken): the rail's fault, not the program's.
+    /// The rail contradicted its own final abort (A1 broken, or A1′ past `abort_final_after`):
+    /// the rail's fault, not the program's.
     pub flipped: bool,
+    /// When the rail reported it aborted, for A1′ (ADR-0064).
+    aborted_at: Option<i128>,
     party: Option<String>,
     internal: bool,
     currency: String,
@@ -141,12 +147,17 @@ fn text(j: Option<&J>) -> Option<&str> {
 }
 
 /// What an answer was, beside its outcome: for A4 and for ADR-0047 decision 5.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Marks {
     /// The lookup found nothing under the key.
     pub not_found: bool,
     /// The rail committed an amount other than the hold's.
     pub amount_mismatch: bool,
+    /// A failure from a rail with `aborts_final = false` was reported under the key for the
+    /// first time: its hold and when, for the `abort_reported` entry (ADR-0064 D5).
+    pub abort_reported: Option<(String, i128)>,
+    /// The failure is not final yet: it is, at this time (A1′, ADR-0064).
+    pub abort_final_at: Option<i128>,
 }
 
 /// An operation of a binding's adapter, kept alive with it.
@@ -498,17 +509,38 @@ impl Rails {
                 executed = matches!(r.fate, Final::Committed(_));
             }
         }
+        let abort_final_after = self
+            .adapters
+            .get(&k.0)
+            .filter(|a| !a.aborts_final)
+            .and_then(|a| a.abort_final_after_ms)
+            .map(i128::from);
         if let (Some(t), Final::Aborted(_)) = (r.flip_at, &r.fate) {
             if now >= t {
-                // `late_success_after_abort`: the rail commits what it reported as a final abort.
+                // `late_success_after_abort`: the rail commits what it reported aborted. Within
+                // `abort_final_after` of its report that is allowed (A1′, ADR-0064); a final
+                // abort, or one past it, is contradicted (A1 broken).
                 let m = r.hold_minor;
                 r.fate = Final::Committed(m);
                 r.flip_at = None;
-                r.flipped = true;
-                self.broken_a1.push(format!(
-                    "`{}` reported key `{}` aborted, then committed it",
-                    k.0, k.1
-                ));
+                let within = match (abort_final_after, r.aborted_at) {
+                    (Some(d), Some(at)) => t < at + d,
+                    _ => false,
+                };
+                if !within {
+                    r.flipped = true;
+                    self.broken_a1.push(match abort_final_after {
+                        Some(d) => format!(
+                            "`{}` reported key `{}` aborted, then committed it past its \
+                             abort_final_after of {d} ms (A1′)",
+                            k.0, k.1
+                        ),
+                        None => format!(
+                            "`{}` reported key `{}` aborted, then committed it",
+                            k.0, k.1
+                        ),
+                    });
+                }
                 executed = true;
             }
         }
@@ -586,6 +618,7 @@ impl Rails {
                 return Ok(Accepted::Lost);
             }
         };
+        let aborted_at = matches!(fate, Final::Aborted(_)).then_some(now);
         self.requests.insert(
             k.clone(),
             Request {
@@ -595,6 +628,7 @@ impl Rails {
                 due,
                 flip_at,
                 flipped: false,
+                aborted_at,
                 party: party.map(str::to_owned),
                 internal: o.custody == Custody::Internal,
                 currency: hold.amount.currency.clone(),
@@ -651,7 +685,9 @@ impl Rails {
                     .cloned()
                     .ok_or_else(|| SimError::Runtime("a request vanished".into()))?;
                 let answer = Self::render(&o, key, &r, hold.amount.minor * unit);
-                Ok(self.read(&o, hold, binding, key, &answer, scale))
+                let read = self.read(&o, hold, binding, key, &answer, scale);
+                let reference = text(at(&answer, &o.response.reference)).map(str::to_owned);
+                Ok(self.non_final(ledger, binding, key, &o.name, hold, reference, read, now))
             }
         }
     }
@@ -690,7 +726,9 @@ impl Rails {
             return Ok((Value::Enum("Unknown".into(), vec![probe]), marks));
         };
         let answer = Self::render(&o, key, &r, hold.amount.minor * unit);
-        Ok(self.read(&o, hold, binding, key, &answer, scale))
+        let read = self.read(&o, hold, binding, key, &answer, scale);
+        let reference = text(at(&answer, &o.response.reference)).map(str::to_owned);
+        Ok(self.non_final(ledger, binding, key, &o.name, hold, reference, read, now))
     }
 
     /// Until when a request lost before the rail is still reported "pending", if it was lost.

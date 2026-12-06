@@ -18,7 +18,7 @@ import { JsonValue } from "./jcs.js";
 import { journalValue } from "./journal-value.js";
 import { Ledger } from "./ledger.js";
 import { Aborted, Committed } from "./outcome.js";
-import type { Defers, JournalSink, Runtime, StoredProbe } from "./runtime.js";
+import type { Defers, JournalSink, RailClient, Runtime, StoredProbe } from "./runtime.js";
 import { mismatch } from "./segments.js";
 import type { ArmEnd, SegmentTable } from "./segments.js";
 
@@ -263,6 +263,9 @@ export class DeferScheduler<Rails = never> implements Defers {
     }
     const name = this.armOf(row.deferId, arm);
     const go = await this.o.store.locked(row, this.o.workerId, async (tx, journal, refuse) => {
+      if (arm === "timeout") {
+        await this.untilBeforeAbortFinal(tx, journal, row);
+      }
       // ADR-0040: a hold escalated before its arm ran cannot be posted or voided. The arm does
       // not run; the row ends, once, with the refusal journaled against the escalation.
       const escalated = await this.escalatedCaptures(tx, row.captured);
@@ -345,6 +348,31 @@ export class DeferScheduler<Rails = never> implements Defers {
       }
     }
     return arm === "committed" && !full ? "unknown" : "ok";
+  }
+
+  /**
+   * D7 (ADR-0064): a row reaching `Timeout` while its rail's reported failure is not final yet
+   * is journaled once, as `until_before_abort_final`, so a pilot can tune its `until`s. Its arm
+   * still runs: `Timeout` escalates, which is correct, only slower.
+   */
+  private async untilBeforeAbortFinal(tx: Ledger, journal: JournalSink, row: DeferRow): Promise<void> {
+    const { binding, key } = row.probe;
+    const client = (this.rt.rails as Record<string, RailClient | undefined>)[binding];
+    const after = client?.finality?.abortFinalAfterMs;
+    if (after === undefined) {
+      return;
+    }
+    const first = await tx.firstAbortAt(binding, key);
+    if (first !== undefined && row.untilAt < first + after) {
+      await journal.emit("until_before_abort_final", {
+        defer: row.id,
+        deferId: row.deferId,
+        binding,
+        key,
+        until: row.untilAt,
+        abortFinalAt: first + after,
+      });
+    }
   }
 
   /** The captured holds and collections already `Escalated`, each with its open escalation. */

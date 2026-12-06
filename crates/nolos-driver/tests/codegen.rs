@@ -175,6 +175,32 @@ fn a_package_adapter_generates_its_client() {
     golden(&out_dir().join("user_adapter"), &files);
 }
 
+/// An adapter whose failures are not final at once (A1′, ADR-0064): its spec carries
+/// `abortFinalAfterMs`, and its client's finality says it, for resolution and the scheduler.
+#[test]
+fn a_non_final_adapter_generates_its_abort_finality() {
+    let package = discover(&root().join("tests/packages/non_final_abort")).unwrap();
+    let files = generate(&package.modules);
+    let client = files
+        .iter()
+        .find(|f| f.path == "rails/gsma_nf.ts")
+        .expect("the package adapter's client");
+    assert!(client.text.contains("  abortFinalAfterMs: 120000,"));
+    assert!(client.text.contains(", abortFinalAfterMs: 120000 },"));
+    let final_one = generate(
+        &discover(&root().join("tests/packages/user_adapter"))
+            .unwrap()
+            .modules,
+    );
+    assert!(
+        !final_one
+            .iter()
+            .any(|f| f.text.contains("abortFinalAfterMs")),
+        "an adapter whose failures are final has no abortFinalAfterMs"
+    );
+    golden(&out_dir().join("non_final_abort"), &files);
+}
+
 #[test]
 fn each_codegen_program_generates_its_golden_files() {
     let mut programs: Vec<PathBuf> = fs::read_dir(root().join("tests/codegen/ts"))

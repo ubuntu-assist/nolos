@@ -120,7 +120,8 @@ sensible diagnostics and a full module.
       resend, one lookup under the key after a transport failure, N0402 by provenance with
       rules (a)–(e), verifier rule 10
 - [x] **Aggregator_Generic** (ADR-0045): a built-in adapter, `payout` (outbound) and `charge`
-      (internal), with N0917 rejecting `aborts_final = false` until `HttpRail` enforces it;
+      (internal), with N0917 rejecting `aborts_final = false` until `HttpRail` enforces it
+      (enforced and N0917 retired by P1.2, ADR-0064);
       tests against mocked HTTP and a crash-and-resume under `crash_after(n)`
 - [x] **nolos-sim core** (ADR-0046): an interpreter for verified IR with the runtime's contracts
       (segments, resume by lookup, the outbox, the scheduler, `DuplicateKey`, deposits, A4
@@ -195,7 +196,8 @@ done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 
 - [ ] Adapters: callbacks in the generated clients (G5, ADR-0037); adapter files named in
       `nolos.toml` `[rails]` (user adapters: **done**, P1.1, prompt 50, ADR-0062); enforce `aborts_final = false` in `HttpRail` (a
       non-final failure is `Unknown` until `abort_final_after`, ADR-0022), then lift N0917
-      (ADR-0045). With callbacks: the runtime journals and escalates a rail that
+      (ADR-0045) (**done**, P1.2, prompt 51, ADR-0064: on all three stores and in the
+      simulator; N0917 retired). With callbacks: the runtime journals and escalates a rail that
       contradicts a final answer (`late_success_after_abort`, ADR-0047, which the simulator only
       reports as a broken A1 until then), and `duplicate_callback` and `lost_callback` are
       revisited with real callbacks (ADR-0047 models them without), and so is corpus entry 2 (ported

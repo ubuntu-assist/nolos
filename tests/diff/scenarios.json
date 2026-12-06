@@ -10,7 +10,8 @@
     { "name": "arms", "files": ["tests/codegen/ts/arms.nolos"], "out": "tests/codegen/ts/out/arms" },
     { "name": "aggregator", "files": ["tests/codegen/ts/aggregator.nolos"], "out": "tests/codegen/ts/out/aggregator" },
     { "name": "split_failure", "files": ["tests/codegen/ts/split_failure.nolos"], "out": "tests/codegen/ts/out/split_failure" },
-    { "name": "user_adapter", "files": ["tests/packages/user_adapter/pay.nolos"], "out": "tests/codegen/ts/out/user_adapter" }
+    { "name": "user_adapter", "files": ["tests/packages/user_adapter/pay.nolos"], "out": "tests/codegen/ts/out/user_adapter" },
+    { "name": "non_final_abort", "files": ["tests/packages/non_final_abort/pay.nolos"], "out": "tests/codegen/ts/out/non_final_abort" }
   ],
   "faults": [
     null,

@@ -178,6 +178,45 @@ export function conformance(
     });
   });
 
+  describe("non-final failures (A1′, ADR-0064)", () => {
+    it("records the first failure report of a key once, and keeps its time", async () => {
+      const { clock, ledger, alice } = await setup();
+      const hold = unwrap(await ledger.reserve(alice, xaf(1_000n), { expiresAt }));
+      await sent(ledger, hold);
+      expect(await ledger.firstAbortAt("mtn", `key-${hold.id}`)).toBeUndefined();
+      clock.advance(5_000);
+      expect(await ledger.abortReported("mtn", `key-${hold.id}`, clock.now())).toEqual({
+        holdId: hold.id,
+        firstAt: 5_000,
+        recorded: true,
+      });
+      clock.advance(7_000);
+      // A later report keeps the first one's time: the clock does not restart.
+      expect(await ledger.abortReported("mtn", `key-${hold.id}`, clock.now())).toEqual({
+        holdId: hold.id,
+        firstAt: 5_000,
+        recorded: false,
+      });
+      expect(await ledger.firstAbortAt("mtn", `key-${hold.id}`)).toBe(5_000);
+      // A key no write-ahead bound has nothing to record on.
+      expect(await ledger.abortReported("mtn", "never-bound", clock.now())).toBeUndefined();
+      expect(await ledger.firstAbortAt("mtn", "never-bound")).toBeUndefined();
+    });
+
+    it("rolls a first report back with its transaction", async () => {
+      const { clock, ledger, alice } = await setup();
+      const hold = unwrap(await ledger.reserve(alice, xaf(1_000n), { expiresAt }));
+      await sent(ledger, hold);
+      await expect(
+        ledger.transaction(async (tx) => {
+          await tx.abortReported("mtn", `key-${hold.id}`, clock.now());
+          throw new Error("rolled back");
+        }),
+      ).rejects.toThrow("rolled back");
+      expect(await ledger.firstAbortAt("mtn", `key-${hold.id}`)).toBeUndefined();
+    });
+  });
+
   describe("collections and deposits", () => {
     it("count a deposit up to the expected amount, and the rest is unattributed", async () => {
       const { ledger } = await setup();

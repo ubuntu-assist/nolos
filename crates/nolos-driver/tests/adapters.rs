@@ -39,7 +39,7 @@ const TOML: &str = "[rails]\nadapters = [\"rails/bad.rail.nolos\"]\n";
 
 /// Each failing loader case of `tests/rails/fail`, as a package's own adapter file, reports
 /// what the loader reports on its own, at the same place in that file: every loader code,
-/// N0902 to N0914 and N0917.
+/// N0902 to N0914 (N0917 is retired, ADR-0064).
 #[test]
 fn loader_errors_in_a_package_adapter_point_into_its_file() {
     let mut cases: Vec<PathBuf> = fs::read_dir(root().join("tests/rails/fail"))
@@ -83,7 +83,7 @@ fn loader_errors_in_a_package_adapter_point_into_its_file() {
         seen.extend(found.into_iter().map(|(c, _, _)| c));
     }
     for code in [
-        "N0902", "N0903", "N0904", "N0905", "N0906", "N0911", "N0912", "N0913", "N0914", "N0917",
+        "N0902", "N0903", "N0904", "N0905", "N0906", "N0911", "N0912", "N0913", "N0914",
     ] {
         assert!(seen.contains(code), "no case reports {code}: {seen:?}");
     }

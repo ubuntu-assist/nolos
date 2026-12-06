@@ -21,6 +21,8 @@ import {
   ResolutionStore,
   Subject,
 } from "./resolution.js";
+import { firstReport, keyRecordOf } from "./memory-keys.js";
+import type { MemoryKey } from "./memory-keys.js";
 
 /** One leg of a double-entry transaction. */
 export interface Entry {
@@ -75,7 +77,7 @@ interface State {
   /** `holdId|cause` of each reconciliation exception opened (ADR-0044 decision 6). */
   exceptions: Set<string>;
   /** `binding|key` → the hold it is bound to, and when the write-ahead bound it. */
-  keys: Map<string, { hold: string; at: number; neverReceivedAt?: number }>;
+  keys: Map<string, MemoryKey>;
   next: number;
 }
 
@@ -592,6 +594,20 @@ export class InMemoryLedger implements Ledger, ResolutionStore {
     });
   }
 
+  async abortReported(
+    binding: string,
+    key: string,
+    at: number,
+  ): Promise<{ holdId: string; firstAt: number; recorded: boolean } | undefined> {
+    await this.gate();
+    return this.run(() => firstReport(this.st.s.keys.get(`${binding}|${key}`), at));
+  }
+
+  async firstAbortAt(binding: string, key: string): Promise<number | undefined> {
+    await this.gate();
+    return this.st.s.keys.get(`${binding}|${key}`)?.firstAbortAt;
+  }
+
   async writeAheadAt(binding: string, key: string): Promise<number | undefined> {
     await this.gate();
     return this.st.s.keys.get(`${binding}|${key}`)?.at;
@@ -724,7 +740,7 @@ export class InMemoryLedger implements Ledger, ResolutionStore {
   async keyRecord(binding: string, key: string): Promise<KeyRecord | undefined> {
     await this.gate();
     const k = this.st.s.keys.get(`${binding}|${key}`);
-    return k === undefined ? undefined : { holdId: k.hold, at: k.at, ...(k.neverReceivedAt === undefined ? {} : { neverReceivedAt: k.neverReceivedAt }) };
+    return keyRecordOf(k);
   }
 
   async depositView(binding: string, railRef: string): Promise<DepositView | undefined> {

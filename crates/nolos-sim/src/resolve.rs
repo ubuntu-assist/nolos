@@ -118,9 +118,23 @@ fn evidence(w: &mut World, id: &str) -> Result<Evidence, SimError> {
         amount: rec.amount.clone(),
         expiry: rec.expiry,
     };
-    let (answer, marks) = w
-        .rails
-        .lookup(&mut w.ledger, &binding, &hold, &key, &req.op, w.now)?;
+    let (mut answer, mut marks) =
+        w.rails
+            .lookup(&mut w.ledger, &binding, &hold, &key, &req.op, w.now)?;
+    for _ in 0..2 {
+        if let Some((h, at)) = &marks.abort_reported {
+            let payload = crate::network::abort_payload(&binding, &key, h, *at);
+            w.emit("abort_reported", payload);
+        }
+        // A failure not final yet (A1′, ADR-0064): the team asks again once it is.
+        let Some(t) = marks.abort_final_at else {
+            break;
+        };
+        w.now = w.now.max(t);
+        (answer, marks) = w
+            .rails
+            .lookup(&mut w.ledger, &binding, &hold, &key, &req.op, w.now)?;
+    }
     Ok(match answer {
         Value::Enum(tag, _) if tag == "Committed" => {
             Evidence::Committed(rec.amount.minor, "final_status", r#ref)

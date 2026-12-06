@@ -3669,6 +3669,81 @@ skip), `nolos-cli/build.rs`, and a protocol test that opens every `tests/soundne
 N0002, no error), a failing `tests/check/fail` file (its code, nothing for its neighbours) and
 the prelude (nothing).
 
+## ADR-0064 — `aborts_final = false` enforced: a failure is `Unknown` until `abort_final_after` after its first report; N0917 retired (P1.2)
+**Status:** Accepted (prompt 51; implements ADR-0062 decisions D5, D6 and D7)
+**Context:** ADR-0045 made the loader refuse `aborts_final = false` (N0917), because `HttpRail`
+delivered every mapped failure as `Aborted` at once. Assumption A1′ (ADR-0023) holds only if
+the runtime waits `abort_final_after` before it treats such a failure as final.
+ADR-0062 settled how long the wait is and where it is kept:
+- D6: the wait is per adapter, measured by time only, with no runtime-wide default;
+- D5: it is measured from the first failure report, kept durably on the key and journaled;
+- D7: an `until` that comes first is journaled, with no new check.
+
+**Decision:**
+1. **The generated spec carries the delay.** An adapter with `aborts_final = false` gets
+   `abortFinalAfterMs` in its `RailSpec`, and in its client's `finality`. Resolution
+   (ADR-0058) and the scheduler read it from there. An adapter whose failures are final gets
+   neither.
+2. **`HttpRail` delivers a non-final failure as `Unknown(p)`.**
+   - A mapped `Aborted` answer from such a rail is first recorded in the binding's abort log.
+     The answer may come from a request, `p.status()`, the scheduler's poll or a resolution.
+   - It is `Unknown` until `abort_final_after` has passed since the key's first failure
+     report. It is `Aborted` from then on: `now >= first + D`.
+   - `lastUnknown` is `abort_not_final`, and the outcome is marked
+     `abortFinalAt = first + D`. The probe keeps the answer's reference.
+   - A failure answer `HttpRail` cannot read (e.g. a missing mapped reason) stays `Unknown`
+     for its own cause and records nothing.
+3. **The first report is durable (D5).**
+   - It is written once on the key's write-ahead record: `idem_keys.first_abort_at`
+     (migration `0011`), or the in-memory key.
+   - In the same transaction it is journaled as `abort_reported { binding, key, holdId, at }`.
+   - `ledgerAborts(ledger, journal, clock)` is that log. `HttpRail` takes it as `aborts`.
+   - A client of such an adapter constructed without `aborts` throws, naming the binding. A
+     restarted process therefore cannot restart the clock.
+   - A key with no write-ahead has nothing to record on. Its report counts from now each
+     time, so it is never final early.
+4. **Resolution measures from the first report.** When `first_abort_at` exists, ADR-0058's
+   "a failure is final only `abort_final_after` after" counts from it, not from the
+   write-ahead. It is later, and therefore safer.
+5. **D7: `until_before_abort_final`.**
+   - When a defer row reaches `Timeout` while its rail's first failure report is not final yet
+     (`until < first + D`), the scheduler journals
+     `until_before_abort_final { defer, deferId, binding, key, until, abortFinalAt }`. It does
+     so in the transaction that checks the row, before the arm runs.
+   - The arm still runs: `Timeout` escalates. That is correct, only slower, and the entry lets
+     a pilot tune its `until`s.
+   - The entry is written once per row. A crash after that transaction and before the arm's
+     first commit can write it again. It is advice, not evidence.
+6. **The simulator does the same.**
+   - Its client reads a non-final failure the same way: `first_abort_at` on the key, the
+     `abort_reported` and `until_before_abort_final` entries, and the same payloads, so the
+     differential suite compares them.
+   - `late_success_after_abort(after)` on such a rail is allowed within `abort_final_after` of
+     the rail's report, and breaks nothing.
+   - At or after that time it breaks A1′. It is reported under the invariant `rail honesty
+     (A1)`, and its detail names A1′.
+   - The simulated resolution waits until a non-final failure is final, then asks again.
+   - The crash-equivalence snapshot leaves out `abort_reported` and
+     `until_before_abort_final`, as it leaves out `never_received` (ADR-0046): they record when
+     a lookup happened, not what the program did.
+7. **N0917 is retired and never reused.** The loader accepts `aborts_final = false` with
+   `abort_final_after` (N0904 still requires the delay). The old failing case is now a passing
+   one (`tests/rails/pass/aborts_not_final.rail.nolos`), and `09` keeps the code's row.
+
+**Guarantees affected:** none weakened. A1′ is now enforced by the runtime rather than
+assumed away by refusing such adapters. Agreement holds on a rail that undoes a failure within
+`abort_final_after`.
+
+**Consequences:**
+- Compiler: `nolos-rails` (no N0917), `nolos-codegen-ts` (`abortFinalAfterMs`).
+- Runtime: `runtime/ts` (`aborts.ts`, `HttpRail`, `Ledger.abortReported`/`firstAbortAt` on all
+  three stores, `KeyRecord.firstAbortAt`, the scheduler, resolution).
+- Simulator: `nolos-sim` (rails, ledger, scheduler, resolution, crash projection).
+- Tests: the fixture package `tests/packages/non_final_abort` (in the differential suite and
+  with a golden client); `HttpRail` unit tests; ledger conformance and a scheduler suite on
+  memory, PGlite and Postgres; simulator tests; the soundness generator drawing such a
+  binding.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

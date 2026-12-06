@@ -403,11 +403,18 @@ pub fn snapshot(w: &World) -> Snapshot {
         .map(|e| (e.kind.to_owned(), e.hold.as_ref().map(|h| r(h))))
         .collect();
     // A4's `never_received` is evidence of when a lookup happened, not of what the program did:
-    // a retry's later lookup may record it where the run without the crash did not.
+    // a retry's later lookup may record it where the run without the crash did not. So are
+    // A1′'s `abort_reported` and `until_before_abort_final` (ADR-0064), which follow from when
+    // the first failure report was.
     let journal = w
         .journal
         .iter()
-        .filter(|e| e.kind != "never_received")
+        .filter(|e| {
+            !matches!(
+                e.kind.as_str(),
+                "never_received" | "abort_reported" | "until_before_abort_final"
+            )
+        })
         .map(|e| (e.kind.clone(), r(&e.payload)))
         .collect();
     let mut rails: Vec<_> = w

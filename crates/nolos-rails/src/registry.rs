@@ -78,7 +78,7 @@ impl Rails {
     /// Loads the package's own adapter file `source` (its path as `nolos.toml` writes it),
     /// whose text is `text`, read as `file`. `entry` is the span of its entry in `nolos.toml`.
     ///
-    /// The loader's errors (N0902–N0917) have spans in the adapter file. Its import path is
+    /// The loader's errors (N0902–N0914) have spans in the adapter file. Its import path is
     /// `rails::<stem>`: a stem another file has is N0921, and an adapter name another file
     /// declares, a built-in's included, is N0920 (ADR-0062 decisions 1 and 2).
     pub fn add(

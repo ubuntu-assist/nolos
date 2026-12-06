@@ -95,6 +95,7 @@ impl Sim<'_> {
         let row = &row;
         let owner = Owner::Defer(row.id.clone());
         let (arm, payload) = if self.w.now >= row.until {
+            self.until_before_abort_final(row);
             ("timeout", None)
         } else {
             self.last_mismatch = false;
@@ -209,6 +210,37 @@ impl Sim<'_> {
         match self.drive(&owner, Begin::Arm(arm.to_owned()), stack, None, None) {
             Ok(_) | Err(SimError::Lost(_)) => Ok(()),
             Err(e) => Err(e),
+        }
+    }
+
+    /// D7 (ADR-0064): a row reaching `Timeout` while its rail's reported failure is not final
+    /// yet, as the runtime journals it.
+    fn until_before_abort_final(&mut self, row: &crate::world::DeferRow) {
+        let Value::HoldProbe { binding, key, .. } = &row.probe else {
+            return;
+        };
+        let (Some(after), Some(first)) = (
+            self.w.rails.abort_final_after(binding),
+            self.w.ledger.first_abort_at(binding, key),
+        ) else {
+            return;
+        };
+        if row.until < first + after {
+            use crate::json::Json;
+            let s = |t: &str| Json::Str(t.to_owned());
+            let n = |x: i128| Json::Num(x.to_string());
+            self.w.emit(
+                "until_before_abort_final",
+                Json::Obj(vec![
+                    ("defer".into(), s(&row.id)),
+                    ("deferId".into(), s(&row.defer_id)),
+                    ("binding".into(), s(binding)),
+                    ("key".into(), s(key)),
+                    ("until".into(), n(row.until)),
+                    ("abortFinalAt".into(), n(first + after)),
+                ])
+                .canonical(),
+            );
         }
     }
 

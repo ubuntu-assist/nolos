@@ -90,6 +90,8 @@ export interface KeyRecord {
   readonly holdId: string;
   readonly at: number;
   readonly neverReceivedAt?: number;
+  /** When the rail first reported a failure under the key (A1′, ADR-0064). */
+  readonly firstAbortAt?: number;
 }
 
 /** A recorded deposit. */
@@ -668,7 +670,8 @@ export class EscalationQueue {
       }
       case "Aborted": {
         const k = await this.o.ledger.keyRecord(binding, key);
-        await this.failureFinal(binding, k?.at ?? this.clock.now(), `${binding}#${key}`);
+        // From the first failure report when one is recorded (ADR-0064): later, so safer.
+        await this.failureFinal(binding, k?.firstAbortAt ?? k?.at ?? this.clock.now(), `${binding}#${key}`);
         return { fate: "failed", detail: detail("aborted") };
       }
       case "Unknown":

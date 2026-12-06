@@ -4,6 +4,7 @@ import { PostgresDeferStore, PostgresDurable, PostgresJournal, PostgresLedger } 
 import type { Db } from "../src/postgres/index.js";
 import type { ManualClock } from "../src/index.js";
 import { aggregatorSuite } from "./aggregator.js";
+import { nonFinalSuite } from "./non-final.js";
 import { armSuite } from "./arms.js";
 import { durableSuite } from "./durable.js";
 import { splitFailureSuite } from "./split-failure.js";
@@ -28,6 +29,7 @@ if (URL !== undefined) {
   armSuite("Durable arms on Postgres", postgres);
   splitFailureSuite("Split failure on Postgres", postgres);
   aggregatorSuite("Aggregator_Generic on Postgres", postgres);
+  nonFinalSuite("Non-final failures (A1′) on Postgres", postgres);
 } else {
   describe("Atomic segments on Postgres", () => {
     it.skipIf(!REQUIRED)("needs NOLOS_PG_URL", () => {

@@ -3,6 +3,7 @@
 //! deposit (ADR-0044 decision 6), and the exceptions they open.
 
 use crate::json::Json;
+use crate::rails::Marks;
 use crate::run::Sim;
 use crate::value::{Amount, HoldKind, HoldRef, Value};
 use crate::world::{Owner, Step, World};
@@ -108,6 +109,7 @@ impl Sim<'_> {
             .rails
             .lookup(&mut self.w.ledger, binding, &h, key, op, now)?;
         self.last_mismatch = marks.amount_mismatch;
+        self.abort_reported(binding, key, &marks);
         if marks.not_found {
             if let Some(after) = self.w.rails.final_after(binding) {
                 if let Some((hid, at)) = self
@@ -130,6 +132,14 @@ impl Sim<'_> {
             }
         }
         Ok(out)
+    }
+
+    /// `abort_reported`, as the runtime's abort log journals a first failure report (ADR-0064).
+    pub(crate) fn abort_reported(&mut self, binding: &str, key: &str, marks: &Marks) {
+        if let Some((hold, at)) = &marks.abort_reported {
+            self.w
+                .emit("abort_reported", abort_payload(binding, key, hold, *at));
+        }
     }
 
     /// The network step after a commit, charged to `owner`'s latency meter (ADR-0051).
@@ -171,6 +181,7 @@ impl Sim<'_> {
                 let waited = self.p.timeout_ms(binding) * waits as i128;
                 self.w.charge(owner, waited);
                 self.last_mismatch = marks.amount_mismatch;
+                self.abort_reported(binding, key, &marks);
                 self.effect("rail".into())?;
                 if std::mem::take(&mut self.reask) {
                     // As a retry learns it: by lookup under the key, never a resend.
@@ -304,4 +315,15 @@ pub(crate) fn mismatch_payload(hold: &str, cause: &str, detail: Option<Json>) ->
         m.extend(d);
     }
     Json::Obj(m).canonical()
+}
+
+/// The payload of `abort_reported { binding, key, holdId, at }` (ADR-0064 D5).
+pub(crate) fn abort_payload(binding: &str, key: &str, hold: &str, at: i128) -> String {
+    Json::Obj(vec![
+        ("binding".into(), Json::Str(binding.to_owned())),
+        ("key".into(), Json::Str(key.to_owned())),
+        ("holdId".into(), Json::Str(hold.to_owned())),
+        ("at".into(), Json::Num(at.to_string())),
+    ])
+    .canonical()
 }

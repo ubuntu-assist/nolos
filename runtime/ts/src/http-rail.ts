@@ -11,7 +11,9 @@ import { invariant, NolosInternalError } from "./errors.js";
 import { Abort, HoldProbe, Probe, Receipt, Reason } from "./evidence.js";
 import { Collection, Hold } from "./hold.js";
 import { issueAbort, issueHoldProbe, issueReceipt } from "./internal.js";
+import type { AbortLog } from "./aborts.js";
 import { aborted, committed, Outcome, unknown } from "./outcome.js";
+import type { Unknown } from "./outcome.js";
 import { RailClient } from "./runtime.js";
 import { formatMajor, parseMajor } from "./wire.js";
 
@@ -62,6 +64,11 @@ export interface RailSpec {
   /** `not_found_final_after` (A4) and `idempotency_retention`, in ms (ADR-0044 decision 7). */
   readonly notFoundFinalAfterMs: number;
   readonly idempotencyRetentionMs: number;
+  /**
+   * `abort_final_after`, in ms, of an adapter with `aborts_final = false` (A1′, ADR-0064): a
+   * failure it reports is `Unknown` until this long after its first report. Absent: final at once.
+   */
+  readonly abortFinalAfterMs?: number;
   readonly keyHeader?: string;
   readonly ops: Readonly<Record<string, OpSpec>>;
 }
@@ -84,6 +91,11 @@ export interface HttpRailOptions {
   readonly timeoutMs?: number;
   /** Sent with every request, e.g. credentials. */
   readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * Where the first failure report of each key is kept: required by an adapter with
+   * `aborts_final = false` (ADR-0064), e.g. `ledgerAborts(ledger, journal, clock)`.
+   */
+  readonly aborts?: AbortLog;
 }
 
 /** A hold-bound outcome. */
@@ -108,7 +120,9 @@ export type UnknownCause =
   | "not_found"
   | "unknown_state"
   | "key_mismatch"
-  | "reference_mismatch";
+  | "reference_mismatch"
+  /** A failure from a rail with `aborts_final = false`, before `abort_final_after` (ADR-0064). */
+  | "abort_not_final";
 
 /** One rail binding over HTTP. */
 export class HttpRail implements RailClient {
@@ -120,7 +134,15 @@ export class HttpRail implements RailClient {
     readonly binding: string,
     readonly spec: RailSpec,
     private readonly options: HttpRailOptions,
-  ) {}
+  ) {
+    // A non-final failure must be measured from a time that survives a restart (ADR-0064 D5).
+    if (spec.abortFinalAfterMs !== undefined && options.aborts === undefined) {
+      throw new NolosInternalError(
+        `rail binding \`${binding}\` (\`${spec.adapter}\`, aborts_final = false) needs \`aborts\`, ` +
+          "where the first failure report of each key is kept (ADR-0064)",
+      );
+    }
+  }
 
   /** Calls operation `op` with the program's arguments, the hold first. */
   async call(op: string, args: readonly unknown[]): Promise<HoldOutcome> {
@@ -260,6 +282,16 @@ export class HttpRail implements RailClient {
             return probe("missing_field");
           }
           reason = r;
+        }
+        // A1′ (ADR-0064): a failure this rail may still undo is `Unknown` until
+        // `abort_final_after` after its first report, which survives a restart.
+        const after = this.spec.abortFinalAfterMs;
+        if (after !== undefined && this.options.aborts !== undefined) {
+          const { firstAt, now } = await this.options.aborts.reported(this.binding, key);
+          if (now < firstAt + after) {
+            const out = probe("abort_not_final", seen) as Unknown<HoldProbe>;
+            return { ...out, abortFinalAt: firstAt + after };
+          }
         }
         this.lastUnknown = undefined;
         return aborted(issueAbort(holdId, reason));

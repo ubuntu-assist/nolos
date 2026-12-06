@@ -54,6 +54,21 @@ pub fn compile(modules: &[(String, PathBuf)]) -> Module {
     ir
 }
 
+/// Verified IR of the package at `dir` (under the repository), with its adapters: the built-ins
+/// and its own `[rails] adapters` (ADR-0062).
+pub fn package(dir: &str) -> (Module, nolos_rails::Rails) {
+    let package = discover(&root().join(dir)).unwrap();
+    let currencies = CurrencyTable::iso();
+    let checked =
+        nolos_driver::check_package(&package, &|p| fs::read_to_string(p), &currencies).unwrap();
+    let errors: Vec<_> = checked.all().filter(|d| d.is_error()).collect();
+    assert!(errors.is_empty(), "{dir}: {errors:?}");
+    let checked = checked.checked.expect("a checked package");
+    let ir = nolos_driver::lower_ir(&checked, &currencies).unwrap_or_else(|e| panic!("{e}"));
+    nolos_driver::verify_ir(&ir).unwrap_or_else(|e| panic!("{e}"));
+    (ir, checked.package.rails.clone())
+}
+
 /// The examples package (`offline.nolos` waits for M8), compiled once.
 pub fn examples() -> Module {
     static M: OnceLock<Module> = OnceLock::new();

@@ -77,6 +77,8 @@ export { divide } from "./rounding.js";
 export type { Rounding } from "./rounding.js";
 export { formatMajor, parseMajor } from "./wire.js";
 export { HttpRail, toJson } from "./http-rail.js";
+export { ledgerAborts } from "./aborts.js";
+export type { AbortLog } from "./aborts.js";
 export type {
   EndpointSpec,
   Fetch,
