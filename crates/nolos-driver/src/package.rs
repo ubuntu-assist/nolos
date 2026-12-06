@@ -65,6 +65,36 @@ pub fn discover(path: &Path) -> io::Result<PackageFiles> {
     })
 }
 
+/// The package the editor checks `file` in (ADR-0063): [`discover`]'s when a `nolos.toml` is
+/// above it, else `file` alone. A folder with no `nolos.toml` is usually a set of independent
+/// programs (tests, fixtures), which checked together would clash.
+pub fn discover_file(file: &Path) -> io::Result<PackageFiles> {
+    let start = file
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if file.is_dir() || start.ancestors().any(|dir| dir.join(CONFIG_FILE).is_file()) {
+        return discover(file);
+    }
+    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let (modules, signature_files) = if name.ends_with(SIGNATURE_EXTENSION) {
+        (Vec::new(), vec![file.to_path_buf()])
+    } else if name.ends_with(".nolos") && !name.ends_with(".rail.nolos") {
+        (
+            vec![(module_path(start, file), file.to_path_buf())],
+            Vec::new(),
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    Ok(PackageFiles {
+        root: start.to_path_buf(),
+        config: None,
+        modules,
+        signature_files,
+    })
+}
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     let mut children: Vec<PathBuf> = fs::read_dir(dir)?.flatten().map(|e| e.path()).collect();
     children.sort();

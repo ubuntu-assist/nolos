@@ -3,6 +3,11 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **The editor checks a file with no `nolos.toml` above it on its own (ADR-0063).** Opening a
+  file in `tests/soundness/` no longer reports N0002 for every file of the folder. The embedded
+  prelude under `crates/` is never checked, so there is no N0910 in the editor.
+  `nolos --version` now names the commit it was built from. N0920–N0922 have `nolos explain`
+  pages.
 - **A package's own adapter files (pilot precondition P1.1, ADR-0062).**
   - `nolos.toml` `[rails] adapters = ["rails/gsma_cm.rail.nolos"]` names the files, and
     `import rails::gsma_cm` imports one.

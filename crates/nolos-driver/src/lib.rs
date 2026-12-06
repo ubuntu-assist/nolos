@@ -27,7 +27,9 @@ use nolos_types::TyCtxt;
 
 pub use adapters::read_adapters;
 pub use config::{check_accounts, AccountEntry, AdapterEntry, Config, LOCALES};
-pub use package::{discover, module_path, PackageFiles, CONFIG_FILE, SIGNATURE_EXTENSION};
+pub use package::{
+    discover, discover_file, module_path, PackageFiles, CONFIG_FILE, SIGNATURE_EXTENSION,
+};
 pub use package_check::{check_package, is_config, package_keywords, PackageCheck, PackageError};
 pub use prelude::{load_prelude, signature_file_error, Ice, PRELUDE_FILE, PRELUDE_TEXT};
 

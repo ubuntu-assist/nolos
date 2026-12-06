@@ -1,4 +1,5 @@
-//! Embeds `docs/diagnostics/N####.md` into the binary for `nolos explain`.
+//! Embeds `docs/diagnostics/N####.md` into the binary for `nolos explain`, and the git commit
+//! it is built from for `nolos --version`.
 
 use std::env;
 use std::fs;
@@ -39,5 +40,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         PathBuf::from(env::var("OUT_DIR")?).join("explanations.rs"),
         out,
     )?;
+
+    // The commit `nolos --version` names (ADR-0063), so an installed binary can be matched to
+    // `git rev-parse HEAD`; `unknown` outside a git checkout.
+    let git = manifest_dir.join("../../.git");
+    // Only paths that exist: a missing one would rerun this script on every build.
+    for watched in ["HEAD", "refs/heads", "packed-refs"] {
+        let path = git.join(watched);
+        if path.exists() {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
+    let sha = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(&manifest_dir)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_owned());
+    println!("cargo:rustc-env=NOLOS_GIT_SHA={sha}");
     Ok(())
 }

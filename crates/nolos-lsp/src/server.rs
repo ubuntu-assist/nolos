@@ -20,7 +20,7 @@ use lsp_types::{
     ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind, Url,
 };
 use nolos_currency::CurrencyTable;
-use nolos_driver::{check_package, discover, is_config, PackageCheck, PackageError};
+use nolos_driver::{check_package, discover_file, is_config, PackageCheck, PackageError};
 use nolos_span::SourceMap;
 use serde::Deserialize;
 
@@ -128,7 +128,8 @@ struct Server<'c> {
 
 /// A package's last check, and the documents it published diagnostics for.
 struct Checked {
-    root: PathBuf,
+    /// Which package: see [`key`].
+    key: PathBuf,
     check: PackageCheck,
     published: Vec<Url>,
 }
@@ -199,6 +200,9 @@ impl Server<'_> {
 
     /// Records a change to `path`.
     fn touched(&mut self, path: PathBuf) {
+        if is_embedded_prelude(&path) {
+            return;
+        }
         if is_rail(&path) {
             if !self.dirty_rails.contains(&path) {
                 self.dirty_rails.push(path);
@@ -274,16 +278,16 @@ impl Server<'_> {
             // A package's own adapter file (`nolos.toml` `[rails] adapters`, ADR-0062) is part
             // of its package: checking the package publishes its diagnostics. Any other adapter
             // file is loaded on its own (ADR-0055 L4).
-            if let Ok(package) = discover(&path) {
+            if let Ok(package) = discover_file(&path) {
                 if package.config.is_some() {
-                    if !roots.contains(&package.root) {
-                        roots.push(package.root.clone());
+                    if !roots.contains(&key(&package)) {
+                        roots.push(key(&package));
                         self.check(&package)?;
                     }
                     if self
                         .packages
                         .iter()
-                        .any(|c| c.root == package.root && c.check.file_id(&path).is_some())
+                        .any(|c| c.key == key(&package) && c.check.file_id(&path).is_some())
                     {
                         continue;
                     }
@@ -292,11 +296,11 @@ impl Server<'_> {
             self.publish_rail(&path)?;
         }
         for path in std::mem::take(&mut self.dirty) {
-            let Ok(package) = discover(&path) else {
+            let Ok(package) = discover_file(&path) else {
                 continue;
             };
-            if !roots.contains(&package.root) {
-                roots.push(package.root.clone());
+            if !roots.contains(&key(&package)) {
+                roots.push(key(&package));
                 self.check(&package)?;
             }
         }
@@ -340,7 +344,7 @@ impl Server<'_> {
                     .push(convert::diagnostic(d, &check.sources, self.enc, &uri_of));
             }
         }
-        let index = self.packages.iter().position(|c| c.root == package.root);
+        let index = self.packages.iter().position(|c| c.key == key(package));
         let stale: Vec<Url> = index
             .map(|i| self.packages[i].published.clone())
             .unwrap_or_default()
@@ -355,7 +359,7 @@ impl Server<'_> {
             self.publish(uri, diagnostics);
         }
         let entry = Checked {
-            root: package.root.clone(),
+            key: key(package),
             check,
             published,
         };
@@ -437,6 +441,9 @@ impl Server<'_> {
     /// The check that covers `path`, checking its package now if pending changes or no check
     /// cover it yet.
     fn checked_for(&mut self, path: &Path) -> Result<Option<&Checked>, (ErrorCode, String)> {
+        if is_embedded_prelude(path) {
+            return Ok(None);
+        }
         if self.due.is_some() {
             self.flush().map_err(|e| (ErrorCode::InternalError, e))?;
         }
@@ -445,7 +452,7 @@ impl Server<'_> {
             .iter()
             .any(|c| c.check.file_id(path).is_some())
         {
-            if let Ok(package) = discover(path) {
+            if let Ok(package) = discover_file(path) {
                 self.check(&package)
                     .map_err(|e| (ErrorCode::InternalError, e))?;
             }
@@ -552,6 +559,31 @@ fn overlay<'a>(open: &'a HashMap<PathBuf, String>, path: &Path) -> Option<&'a St
     open.iter()
         .find(|(k, _)| k.canonicalize().ok().as_ref() == Some(&canonical))
         .map(|(_, v)| v)
+}
+
+/// What identifies a package among the server's checks (ADR-0063): the directory of its
+/// `nolos.toml`, or, for a file with none above it, the file itself.
+fn key(package: &nolos_driver::PackageFiles) -> PathBuf {
+    if package.config.is_some() {
+        return package.root.clone();
+    }
+    package
+        .modules
+        .first()
+        .map(|(_, f)| f)
+        .or(package.signature_files.first())
+        .cloned()
+        .unwrap_or_else(|| package.root.clone())
+}
+
+/// The compiler's embedded prelude under `crates/` (`crates/**/prelude/`): not a user package,
+/// so the editor never checks it (ADR-0063). Go-to-definition shows it as `nolos-prelude:`.
+fn is_embedded_prelude(path: &Path) -> bool {
+    let parts: Vec<_> = path.components().map(|c| c.as_os_str()).collect();
+    parts
+        .iter()
+        .position(|c| *c == "crates")
+        .is_some_and(|i| parts[i + 1..].iter().rev().skip(1).any(|c| *c == "prelude"))
 }
 
 /// A `.rail.nolos` adapter file.

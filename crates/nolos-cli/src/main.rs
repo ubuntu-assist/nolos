@@ -31,7 +31,10 @@ pub(crate) const EXIT_ICE: u8 = 2;
 
 /// Nolos — the programming language where a lost transaction won't compile.
 #[derive(Parser)]
-#[command(name = "nolos", version)]
+#[command(
+    name = "nolos",
+    version = concat!(env!("CARGO_PKG_VERSION"), " (", env!("NOLOS_GIT_SHA"), ")")
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,

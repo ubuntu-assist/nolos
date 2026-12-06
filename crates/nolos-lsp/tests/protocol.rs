@@ -564,6 +564,55 @@ fn a_package_adapter_file_is_checked_with_its_package() {
     c.shutdown();
 }
 
+/// A `.nolos` file with no `nolos.toml` above it is a package of its own (ADR-0063): the
+/// independent programs of `tests/soundness/`, which declare the same accounts, do not clash,
+/// and a deliberately failing case still shows its code. The compiler's embedded prelude under
+/// `crates/` is never checked.
+#[test]
+fn a_file_without_a_package_is_checked_alone() {
+    let mut c = Client::start(&[&repo()], false);
+    let soundness = repo().join("tests/soundness");
+    let mut files: Vec<PathBuf> = fs::read_dir(&soundness)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "nolos"))
+        .collect();
+    files.sort();
+    assert!(files.len() > 1);
+    for f in &files {
+        c.open(f, &fs::read_to_string(f).unwrap());
+        let ds = c.diagnostics(&uri(f));
+        assert!(
+            !summary(&ds).iter().any(|r| r.0 == "N0002"),
+            "{}: {ds:?}",
+            f.display()
+        );
+        assert!(
+            !ds.iter().any(|d| d["severity"] == 1),
+            "{}: {ds:?}",
+            f.display()
+        );
+    }
+
+    // A failing case shows its own code, and nothing is published for its neighbours.
+    let fail = repo().join("tests/check/fail/N0001_unknown_names.nolos");
+    c.open(&fail, &fs::read_to_string(&fail).unwrap());
+    let ds = c.diagnostics(&uri(&fail));
+    assert!(summary(&ds).iter().any(|r| r.0 == "N0001"), "{ds:?}");
+    let neighbour = repo().join("tests/check/fail/N0001_patterns.nolos");
+    assert!(c
+        .diagnostics_within(&uri(&neighbour), Duration::from_millis(500))
+        .is_none());
+
+    // The embedded prelude: no N0910, nothing at all.
+    let prelude = repo().join("crates/nolos-driver/prelude/prelude.sig.nolos");
+    c.open(&prelude, &fs::read_to_string(&prelude).unwrap());
+    assert!(c
+        .diagnostics_within(&uri(&prelude), Duration::from_millis(500))
+        .is_none());
+    c.shutdown();
+}
+
 #[test]
 fn unknown_requests_are_method_not_found() {
     let dir = temp_package("unknown");
