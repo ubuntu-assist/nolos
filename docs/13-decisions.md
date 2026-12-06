@@ -3411,6 +3411,67 @@ scheduling order). `07` §3, `10` and the CHANGELOG change.
   same bijection only if the strict comparison ever raises a false alarm, that is, a failure
   where the ids differ only by renaming. That change would then get its own note here.
 
+## ADR-0060 — The independent owned-list check (pilot precondition P3)
+**Status:** Accepted (prompt 48; the user's decisions, with four conflicts settled by the user)
+**Context:** Recovery trusts the compiler's ownership bookkeeping: a checkpoint's `live` list
+(verifier rule 11) is all the TypeScript runtime persists of a frame, and a stop escalates what
+the `owned` lists name (ADR-0048). The simulator keeps every frame's whole environment, so a
+wrong list never shows in its runs. A wrong list after a crash would lose or double a hold on
+restart. P3 (M4 review R5) asks for a check that does not trust that bookkeeping. The user's
+decisions (prompt 48) conflicted with the spec in four places, which the user then settled:
+`escalate` consumes a hold (`01` §3.5), so the IR never lists an escalated hold; `Pin` is
+affine and the IR's lists carry linear values only (`01` §2); values captured by a `defer` are
+the defer's, not the flow's (`01` §5, ADR-0048); and no IR list exists at a resolution
+(ADR-0058).
+
+**Decision:**
+1. **Tokens.** A live token is a value of a linear kind of `01` §2 that was created and not yet
+   consumed: `Money`, `Remainder`, a `Hold` or `Collection`, a `Probe`/`Probe<ι>`, a `Receipt<ι>`
+   or `Abort<ι>`, also inside tuples, lists, records, enums and closures. `Amount`s and other
+   Copy values are not tokens, and neither are affine values (`Quote`, `Pin`).
+2. **Independence.** `nolos-sim`'s witness (`ownership.rs`) derives each owner's list from the
+   effects of the instructions executed: a result's unknown token is **created** there; the
+   operands an operation consumes by its own table (`post`, `void`, `credit`, `absorb`,
+   `capture`, `hold_funds`, `split`, `split_by`, `merge`, `into_money`, `convert`, `escalate`,
+   `probe.status`) are **consumed**, unless the result gives them back; `defer.schedule`
+   **moves** its captured values and probe to the row; a rail call's outcome creates its
+   evidence. It shares no code with the interpreter's bookkeeping (`RunRec::holds`, the
+   ledger's live set, `stop.rs`'s `linear`) or the type checker. The runtime's own moves are
+   effects too: a stop (ADR-0048) and the fallback (ADR-0043 decision 5) move the run's holds
+   to the queue, a stop consumes the rest into suspense, an arm's start consumes its row's
+   probe and creates its evidence, a resolution takes its hold off the queue. Its state is
+   durable, and commits or rolls back with the segment, as the ledger does.
+3. **Owners.** Each invocation and each defer row has its own list; `escalate`, a stop and the
+   fallback move holds and collections to one **escalation queue** list. Money, a `Remainder`
+   or a probe escalated is consumed (into suspense, or closed).
+4. **Compare points and rules.**
+   - After every segment commit: the run's list equals the interpreter's view, the linear
+     values its frames name in the IR: the waiting checkpoint's `live`, each caller's durable
+     call's `live`, a pending durable call's arguments, a returned value its caller has not
+     taken yet.
+   - After crash recovery: the same, against the checkpoint the restarted process loads.
+   - At the end of a run (an invocation or an arm, also a stop or the fallback): its list is
+     empty.
+   - After each escalation resolution, and at every point above: the queue equals the ledger's
+     open escalation records for holds and collections (no resolution recorded).
+   - A token used after it was consumed is a mismatch too.
+5. **Reporting.** A difference is the soundness invariant **`owned-list mismatch`**: the point
+   and owner, each token that differs with its creation site and the last instruction that
+   touched it, and both lists. It is a P0, reported by `check::after` like every invariant, so it
+   goes through the soundness suite's shrink, `tests/soundness/` and Nightly's alert
+   (ADR-0059).
+6. **Its own tests.** The simulator tests break one compare point each and show the check
+   fires: a checkpoint `live` list missing a hold (commit), a dropped `credit` (run end), a
+   resume that loses a live value (`Sabotage::resume_loses_live_value`, recovery), and a
+   resolution applied without its record (`Sabotage::resolve_unrecorded`, resolution).
+
+**Guarantees affected:** none weakened. The check adds an independent witness of linearity at
+run time.
+
+**Consequences:** `nolos-sim` (`ownership.rs`, hooks in the interpreter, segments, resume,
+stop, fallback, scheduler and resolution; `check::after`), `10-testing.md` §3, the pilot plan
+(P3), `11-roadmap.md`, the CHANGELOG.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

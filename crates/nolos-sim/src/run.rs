@@ -226,6 +226,7 @@ impl<'p> Sim<'p> {
                 let Owner::Inv(id) = owner else {
                     return Err(SimError::Ir("an invocation without an id".into()));
                 };
+                self.w.witness.begin(owner, &inv.values);
                 self.w.invocations.insert(id.clone(), *inv);
             }
             Begin::Arm(arm) => {
@@ -246,6 +247,13 @@ impl<'p> Sim<'p> {
                 r.state = RowState::Running;
                 r.arm = Some(arm);
                 r.run.ir_hash = hash;
+                // ADR-0060: the scheduler's status consumed the probe; the arm's inputs are
+                // its captured values and the evidence that status created.
+                let probe = r.probe.clone();
+                if let Some(top) = stack.last() {
+                    let inputs: Vec<&Value> = top.env.values().collect();
+                    self.w.witness.arm(owner, &probe, &inputs);
+                }
             }
             Begin::No => {}
         }
@@ -277,7 +285,15 @@ impl<'p> Sim<'p> {
                 None => v,
             };
             if let Some(b) = top.bind.take() {
-                top.env.insert(b, v);
+                top.env.insert(b, v.clone());
+                // ADR-0060: the step the run waited on, and what its answer created.
+                let inst = self
+                    .interp()
+                    .func(&top.f)
+                    .ok()
+                    .and_then(|f| f.blocks.get(top.block))
+                    .and_then(|b| top.at.checked_sub(1).and_then(|i| b.insts.get(i)));
+                self.w.witness.bound(owner, top, inst, &v);
             }
         }
         let step = match self.interp().exec(&mut self.w, &mut seg, top) {
@@ -285,7 +301,11 @@ impl<'p> Sim<'p> {
             Ok(Exit::Suspend(s)) => s,
             // ADR-0048: the work before the split, the escalations and the end of the run
             // commit together.
-            Err(SimError::SplitFailed(s)) => self.stop(owner, stack, *s)?,
+            Err(SimError::SplitFailed(s)) => {
+                let step = self.stop(owner, stack, *s)?;
+                self.w.witness.stopped(owner);
+                step
+            }
             Err(e) => return Err(e),
         };
         let bottom = stack.len() == 1;
@@ -530,6 +550,16 @@ impl<'p> Sim<'p> {
                 input.take(),
                 check.take(),
             )?;
+            // ADR-0060: after every commit, the run's list against the interpreter's view, or
+            // nothing at its end; the queue against the ledger.
+            let ended = matches!(step, Step::Stop { .. })
+                || (matches!(step, Step::Done(_)) && stack.len() == 1);
+            let frames = match (&step, ended) {
+                (Step::Done(_), false) => &stack[..stack.len() - 1],
+                _ => &stack[..],
+            };
+            let n = self.w.run_mut(owner).map_or(0, |r| r.count);
+            self.check_owned(&format!("after commit {n}"), owner, frames, &step, ended);
             let tag = step.tag();
             self.effect(format!("commit:{tag}"))?;
             self.conservation();
@@ -630,6 +660,11 @@ impl<'p> Sim<'p> {
             SimError::Runtime(format!("{} is running with no checkpoint", owner.prefix()))
         })?;
         let mut stack = cp.frames;
+        if self.p.sabotage.resume_loses_live_value {
+            crate::compare::lose_live_value(self.p, &mut stack, &cp.step);
+        }
+        // ADR-0060: what the restarted process loads, against what the run owns.
+        self.check_owned("after crash recovery", owner, &stack, &cp.step, false);
         let (input, check) = match &cp.step {
             Step::Rail {
                 duplicate: true,
@@ -778,6 +813,15 @@ impl<'p> Sim<'p> {
             ("escalated".into(), Json::Arr(escalated)),
         ]);
         self.w.emit(kind, payload.canonical());
+        // ADR-0060: the fallback moved the run's holds to the queue, and the run owns nothing.
+        self.w.witness.interrupted(owner);
+        self.check_owned(
+            "at the end of an interrupted run",
+            owner,
+            &[],
+            &Step::Done(Value::Unit),
+            true,
+        );
         let result = Value::Enum("Interrupted".into(), Vec::new());
         if let Some(r) = self.w.run_mut(owner) {
             r.done = true;

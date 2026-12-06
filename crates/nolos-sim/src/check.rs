@@ -14,7 +14,7 @@ use crate::world::World;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Violation {
     /// Which: `conservation`, `no orphan`, `agreement`, `crash equivalence`, `totality`,
-    /// `request twice`, `segment twice`, `sms twice`, `deadline`, or `rail honesty (A1)` for a rail that
+    /// `request twice`, `segment twice`, `sms twice`, `deadline`, `owned-list mismatch` (ADR-0060), or `rail honesty (A1)` for a rail that
     /// contradicted a final answer it gave (ADR-0047 decision 4).
     pub invariant: &'static str,
     /// What was wrong.
@@ -102,6 +102,13 @@ pub fn after(w: &World) -> Vec<Violation> {
             detail,
         })
         .collect();
+    // ADR-0060: every mismatch the independent owned-list check found on the way.
+    for detail in &w.witness.found {
+        out.push(Violation {
+            invariant: "owned-list mismatch",
+            detail: detail.clone(),
+        });
+    }
     let mut v = |invariant: &'static str, detail: String| out.push(Violation { invariant, detail });
     for (id, r) in &w.ledger.holds {
         if matches!(r.state, HoldState::Reserved | HoldState::Pending) {

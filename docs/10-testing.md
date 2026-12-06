@@ -30,6 +30,7 @@
 | IdemKey bytes | `tests/vectors/idemkey.json`, `runtime/ts/test/idemkey-vectors.test.ts`, `crates/nolos-sim/tests/vectors.rs` | `vitest`, `cargo test` | The runtime and the simulator make the same key bytes for every vector (ADR-0050 decision 3) |
 | Every example × every fault | `crates/nolos-sim/tests/faults.rs` | `cargo test` | M4's gate: every example flow with a rail call holds every ADR-0046 invariant under every fault of `08` §3 (ADR-0050 decision 6) |
 | Soundness (property) | `crates/nolos-sim/tests/soundness.rs`, regressions in `tests/soundness/` | `proptest` | Random well-typed programs × random faults → the ADR-0046 invariants, crash equivalence and termination hold (§3, ADR-0049) |
+| Owned-list check | `crates/nolos-sim/src/ownership.rs`, `crates/nolos-sim/tests/owned.rs`; every simulator test and `soundness.rs` through `check::after` | `cargo test`, `proptest` | ADR-0060, pilot precondition P3: an independent witness derives what each run owns from the instructions executed and compares it with the IR's `live` lists after every commit and crash recovery, finds it empty at a run's end, and finds the escalation queue equal to the ledger's open escalations of holds and collections after each resolution. A difference is the invariant `owned-list mismatch`. One broken scenario per compare point: a checkpoint `live` list missing a hold (commit), a dropped `credit` (run end), a resume that loses a live value (recovery), a resolution applied without its record (resolution) |
 | Resolution in the simulator | `crates/nolos-sim/tests/resolution.rs`, `soundness.rs` | `cargo test`, `proptest` | After a run, `resolve.rs` resolves what it left (ADR-0058 Q-R4); conservation (suspense equals its open records), agreement for `Delivered`, `Refunded` and `Resolved`, evidence once, maker-checker and no orphan hold. The soundness generator resolves three cases in four with a random threshold, and the regressions too. One sabotaged scenario per invariant: resolving against the evidence, reusing evidence, one approver, a refund that moves nothing, escalations left open |
 | Lexer/parser agreement (property) | `crates/nolos-parser/tests/newline_agreement.rs` | `proptest` | Random nested programs: the lexer's MSISDN rule and §3.2 agree on every line break (ADR-0020); `PROPTEST_CASES` scales the run |
 | Fuzz | `fuzz/` | `cargo-fuzz` | Lexer, parser, IR parser, verifier: no panics |
@@ -119,7 +120,8 @@ and frameless fn calls, sms; nested up to depth 2), renders each as source, and 
 the checker rejects, printing the discard rate (above 50% fails). Faults are drawn per binding
 by facet (answer, fate, deposit), with `crash_after(n)`, `host_retry(n)` and `reuse_key`
 (ADR-0047), `commit_amount` included. Each case must hold every ADR-0046 invariant, crash
-equivalence and termination as a step bound. Two flows in five get a generous `within` (1 or 10
+equivalence and termination as a step bound, and the owned-list check (ADR-0060): the suite
+counts its comparisons by compare point, prints them, and fails if a point never ran. Two flows in five get a generous `within` (1 or 10
 minutes); its arms do nothing but `sms` after settling, since an arm may not reserve (N0603).
 **Deadline invariant** (ADR-0051 decision D6): with no process fault (no `crash_after`, no
 `host_retry`), every invocation of a `within D` flow is charged at most `D`, and at most the

@@ -322,7 +322,8 @@ fn hold(w: &mut World, p: &Program, e: &str, id: &str) -> Result<(), SimError> {
         weight: moved,
         approvers,
     };
-    if !record(w, p, r) {
+    // Sabotage (ADR-0060): the resolution is applied, but nothing records it.
+    if !p.sabotage.resolve_unrecorded && !record(w, p, r) {
         return Ok(());
     }
     let skip_moves = p.sabotage.refund_without_moving && outcome == "refunded";
@@ -337,6 +338,12 @@ fn hold(w: &mut World, p: &Program, e: &str, id: &str) -> Result<(), SimError> {
     if let Some(h) = w.ledger.holds.get_mut(id) {
         h.state = state;
     }
+    // ADR-0060: the hold leaves the queue; the queue against the ledger's open escalations.
+    w.witness.resolved(id);
+    w.witness.count("resolution");
+    let open = crate::ownership::open_escalations(&w.ledger);
+    w.witness
+        .compare_queue(&format!("after the resolution of {e}"), &open);
     Ok(())
 }
 

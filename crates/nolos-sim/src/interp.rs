@@ -285,7 +285,19 @@ impl<'a> Interp<'a> {
                         w.steps - 1
                     )));
                 }
-                self.inst(w, seg, frame, &block.insts[i])?;
+                let inst = &block.insts[i];
+                self.inst(w, seg, frame, inst)?;
+                // ADR-0060: the independent owned-list check sees every instruction a run
+                // executes. A test function is the host, and owns nothing.
+                if f.kind != nolos_ir::FnKind::Test
+                    && !matches!(&seg.owner, Owner::Inv(id) if id.starts_with('@'))
+                {
+                    let row = (inst.op == nolos_ir::Op::DeferSchedule)
+                        .then(|| w.defers.last().map(|d| d.id.clone()))
+                        .flatten();
+                    w.witness
+                        .observe(&seg.owner, frame, frame.block, i, inst, row.as_deref());
+                }
             }
             match &block.term {
                 Term::Return(v) => {

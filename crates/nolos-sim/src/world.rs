@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use crate::ledger::Ledger;
+use crate::ownership::Witness;
 use crate::rails::Rails;
 use crate::value::{Amount, HoldRef, Value};
 
@@ -276,6 +277,8 @@ pub struct World {
     pub charged: BTreeMap<String, i128>,
     /// The final notes of invocations, by id, as their host gives them (ADR-0052).
     pub notes: BTreeMap<String, Note>,
+    /// The independent owned-list check (ADR-0060): durable, so it commits with the segment.
+    pub witness: Witness,
 }
 
 impl World {

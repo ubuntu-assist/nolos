@@ -12,6 +12,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
+use std::sync::Mutex;
 
 use nolos_currency::CurrencyTable;
 use nolos_driver::SourceModule;
@@ -645,6 +646,19 @@ fn faults(fs: &[Fault]) -> FaultSet {
     set
 }
 
+/// The owned-list check's comparisons over the whole run, by compare point (ADR-0060): each
+/// point must have run, or the property passed without checking it.
+static CHECKED: Mutex<BTreeMap<&'static str, usize>> = Mutex::new(BTreeMap::new());
+
+fn count(w: &World, only: Option<&str>) {
+    let mut all = CHECKED.lock().unwrap();
+    for (point, n) in &w.witness.checked {
+        if only.map_or(true, |o| o == *point) {
+            *all.entry(*point).or_default() += n;
+        }
+    }
+}
+
 /// Runs `case` (whose source is `source`): `Ok(false)` if the checker rejects it, `Ok(true)`
 /// if it holds, `Err` with what broke.
 fn run(case: &Case, source: &str) -> Result<bool, String> {
@@ -694,6 +708,9 @@ fn run(case: &Case, source: &str) -> Result<bool, String> {
         &faults(&case.process),
     );
     verdict(case, &r)?;
+    if let Some(w) = r.world.as_deref() {
+        count(w, None);
+    }
     let Some(threshold) = case.resolve else {
         return Ok(true);
     };
@@ -703,6 +720,7 @@ fn run(case: &Case, source: &str) -> Result<bool, String> {
         .second_approver_above
         .insert("XAF".into(), i128::from(threshold));
     resolve_all(&mut w, &p).map_err(|e| format!("resolution did not end: {e}"))?;
+    count(&w, Some("resolution"));
     let mut violations = after(&w);
     violations.extend(unresolved(&w));
     let resolved = TestRun {
@@ -806,6 +824,14 @@ fn random_well_typed_flows_hold_every_invariant_under_random_faults() {
         panic!("soundness (seed {seed:#x}): {e}");
     }
     assert!(d * 2 <= t, "the discard rate is above 50%: {d} of {t}");
+    let checked = CHECKED.lock().unwrap().clone();
+    println!("soundness: owned-list comparisons by compare point (ADR-0060): {checked:?}");
+    for point in ["commit", "recovery", "end", "resolution"] {
+        assert!(
+            checked.get(point).copied().unwrap_or(0) > 0,
+            "the owned-list check never ran at `{point}`: {checked:?}"
+        );
+    }
 }
 
 // --- regressions --------------------------------------------------------------------------------

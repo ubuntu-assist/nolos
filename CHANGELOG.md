@@ -3,6 +3,23 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **Independent owned-list check (pilot precondition P3, ADR-0060).** `nolos-sim` now has a
+  witness (`ownership.rs`). It works out what each run owns from the instructions it executes:
+  what each operation creates, moves to a defer row or the escalation queue, and consumes. It
+  does not use the interpreter's bookkeeping or the type checker. It compares that list with
+  the IR's `live` lists after every segment commit and after crash recovery, and requires it
+  to be empty at the end of every run. After each resolution, and at every one of those points,
+  the escalation queue must equal the ledger's open escalations of holds and collections.
+  - A difference is the new soundness invariant `owned-list mismatch`. It reports the token,
+    where it was created, the last instruction that touched it, and both lists.
+  - Every simulator test reports it, and so does the soundness suite, through the usual shrink
+    and Nightly alert. The suite also fails if a compare point never ran.
+  - Tokens are the linear kinds of `01` §2. `Pin` and `Quote` are affine and are not tokens.
+  - `crates/nolos-sim/tests/owned.rs` breaks each compare point once and shows the check fires.
+  - The first finding was in the check itself: at a `probe.status` the probe is the pending
+    step, not in `live`, so the interpreter's view includes it. No compiler or runtime
+    difference has been found so far.
+- Differential testing on PGlite and Postgres (P2) is done: CI green on `ec0dc4d`.
 - **Differential testing on PGlite and Postgres (pilot precondition P2, ADR-0050 note).**
   `runtime/ts/test/diff.test.ts` now runs every program on three stores, the in-memory one,
   PGlite and Postgres 16, against `nolos sim serve`. The CI `differential` job has a Postgres

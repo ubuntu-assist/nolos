@@ -12,12 +12,14 @@
 #![deny(unsafe_code)]
 
 pub mod check;
+mod compare;
 pub mod diff;
 pub mod faults;
 mod insts;
 mod interp;
 pub mod json;
 pub mod ledger;
+pub mod ownership;
 pub mod rails;
 pub mod resolve;
 pub mod run;
@@ -133,6 +135,12 @@ pub struct Sabotage {
     pub refund_without_moving: bool,
     /// The operations team resolves nothing: no orphan after resolution.
     pub leave_escalations_open: bool,
+    /// A resume loses the first linear value its checkpoint's `live` list names: the owned-list
+    /// check after crash recovery (ADR-0060).
+    pub resume_loses_live_value: bool,
+    /// A resolution moves the money and closes the hold but records nothing: the owned-list
+    /// check after a resolution (ADR-0060).
+    pub resolve_unrecorded: bool,
 }
 
 /// A program and what it runs with: house accounts and FX rates. Tariffs are functions of the
