@@ -237,7 +237,8 @@ to. A milestone is not done while one of its backlog items is open.
       `Amount<XAF, 0>` (ADR-0047) (moved from M4, ADR-0050)
 - [ ] **M6.** FX `rate_source` (ADR-0033 decision 18): `[fx] rate_source = "local" | "remote"` in
       `nolos.toml`, so lowering can skip the quote checkpoint for a local rate. Moved out of pilot
-      precondition P1 by ADR-0062 (D19/D20): the pilot is XAF only and never quotes
+      precondition P1 by ADR-0062 (D19/D20): the pilot is XAF only and never quotes. Its place in
+      M6 was approved by the user (prompt 51)
 - [ ] **M10.** N0110: prove Σ parts ≤ amount statically where possible, otherwise warn N0110 (`01` §3.3,
       §5; today no phase emits it, R4 of the M4 review); then add `// Warnings: N0110` to corpus
       entry 10. Settles open question Q1 (`13-decisions.md`)

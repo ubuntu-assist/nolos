@@ -24,7 +24,7 @@ The pilot runs GSMA (`GsmaMM_v1_2`) for merchant payment and P2P, XAF only, one 
 | P1.3 | Callbacks in the generated clients | L | P1.1 (the pilot's own GSMA file declares its callback) |
 | P1.4 | Journal and escalate a rail that contradicts a final answer | M | P1.2, P1.3 |
 | P1.5 | Corpus entry 2 with real callbacks | S | P1.3 |
-| ~~P1.6~~ | FX `rate_source`: moved to the Post-M5 backlog (D20) | S | — |
+| ~~P1.6~~ | FX `rate_source`: moved to the Post-M5 backlog, under M6 (D20; M6 approved in prompt 51) | S | — |
 
 P1.1 comes first because the pilot needs the operator's real timeouts and finality windows in
 its own adapter file. P1.2 does not need callbacks, and changes what a failure means everywhere
