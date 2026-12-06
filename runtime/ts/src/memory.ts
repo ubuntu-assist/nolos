@@ -22,64 +22,9 @@ import {
   Subject,
 } from "./resolution.js";
 import { firstReport, keyRecordOf } from "./memory-keys.js";
-import type { MemoryKey } from "./memory-keys.js";
+import type { Entry, HoldRecord, State } from "./memory-state.js";
 
-/** One leg of a double-entry transaction. */
-export interface Entry {
-  readonly tx: number;
-  readonly account: string;
-  readonly currency: string;
-  readonly delta: bigint;
-}
-
-interface HoldRecord {
-  kind: "hold" | "collection";
-  state: HoldState;
-  currency: string;
-  scale: number;
-  minor: bigint;
-  /** Where the funds go back to on `void` or `expire`. */
-  source: string;
-  expiry: number;
-  binding?: string;
-  key?: string;
-  requestHash?: string;
-  /** A collection's recorded deposit (ADR-0025). */
-  deposited: bigint;
-}
-
-interface Unattributed {
-  id: string;
-  binding: string;
-  currency: string;
-  minor: bigint;
-  railRef: string;
-  createdAt: number;
-  status: "open" | "released";
-  destination?: string;
-}
-
-interface State {
-  balances: Map<string, bigint>;
-  entries: Entry[];
-  holds: Map<string, HoldRecord>;
-  deposits: Map<string, DepositResult>;
-  unattributed: Unattributed[];
-  suspense: { currency: string; minor: bigint; escalation: string; originTx: number; status: "open" | "released"; destination?: string }[];
-  escalations: Escalation[];
-  /** Each escalation's record, as `07` §2 persists it (ADR-0058). */
-  meta: Map<string, res.EscalationMeta>;
-  resolutions: Map<string, res.StoredResolution>;
-  evidenceUsed: Set<string>;
-  proposals: Proposal[];
-  /** The escalation of each escalated hold or collection. */
-  escalationOf: Map<string, string>;
-  /** `holdId|cause` of each reconciliation exception opened (ADR-0044 decision 6). */
-  exceptions: Set<string>;
-  /** `binding|key` → the hold it is bound to, and when the write-ahead bound it. */
-  keys: Map<string, MemoryKey>;
-  next: number;
-}
+export type { Entry } from "./memory-state.js";
 
 /** Accounts that receive from or pay to the world outside this ledger, so may go negative. */
 const OUTSIDE = /^(seed|external:|outbound:)/;

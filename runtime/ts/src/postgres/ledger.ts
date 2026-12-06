@@ -5,7 +5,7 @@ import { Abort, HoldProbe, Insufficient, Probe, Receipt, Reason, unuseEvidence, 
 import { AccountRef, Collection, Hold, HoldState, WalletRef } from "../hold.js";
 import { canonicalize, JsonValue } from "../jcs.js";
 import { DepositResult, Destination, Escalation, Ledger } from "../ledger.js";
-import { Entry } from "../memory.js";
+import type { Entry } from "../memory-state.js";
 import { ISSUE, Money, Remainder, spend, unspend } from "../money.js";
 import { err, ok, Result } from "../outcome.js";
 import { Quote } from "../quote.js";
@@ -24,49 +24,7 @@ import {
 import { Db, internal, Sql } from "./db.js";
 import * as res from "./resolution.js";
 import * as aborts from "./aborts.js";
-
-interface HoldRow {
-  id: string;
-  kind: "hold" | "collection";
-  state: HoldState;
-  currency: string;
-  scale: number;
-  amount: string;
-  deposited: string;
-  source: string;
-  binding: string | null;
-  expires_at: string;
-}
-
-/** The kind and binding of a raw account id, as `07` §2 has them (ADR-0035). */
-function accountKind(id: string): { kind: string; binding: string | null } {
-  const [prefix, rest = null] = id.split(/:(.*)/s);
-  switch (prefix) {
-    case "wallet":
-      return { kind: "wallet", binding: null };
-    case "account":
-      return { kind: "designated", binding: null };
-    case "K":
-      return { kind: "collection", binding: rest };
-    case "hold":
-      return { kind: "hold", binding: null };
-    case "outbound":
-      return { kind: "outbound", binding: rest };
-    case "external":
-      return { kind: "external", binding: rest };
-    case "desk":
-      return { kind: "fx_desk", binding: null };
-    case "custody":
-    case "suspense":
-    case "seed":
-      return { kind: prefix, binding: null };
-    default:
-      throw new NolosInternalError(`unknown account ${id}`);
-  }
-}
-
-const HOLD_COLUMNS = `id, kind, state, currency, scale, amount_minor::text AS amount,
-  deposited_minor::text AS deposited, source, binding, expires_at::text AS expires_at`;
+import { accountKind, HOLD_COLUMNS, HoldRow } from "./rows.js";
 
 /**
  * The `Ledger` of `07` §2 on Postgres (ADR-0035): every operation is one `SERIALIZABLE`
