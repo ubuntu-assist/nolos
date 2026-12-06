@@ -212,6 +212,14 @@ pub mod codes {
     pub const N0918: Code = Code::new(918);
     /// A rail binding option that is parsed but has no effect yet (ADR-0051).
     pub const N0919: Code = Code::new(919);
+    /// An adapter name declared twice: by a built-in or another of the package's adapter files
+    /// (ADR-0062).
+    pub const N0920: Code = Code::new(920);
+    /// A package adapter file whose name is not `<name>.rail.nolos`, or whose import path
+    /// `rails::<name>` another file already has (ADR-0062).
+    pub const N0921: Code = Code::new(921);
+    /// A package adapter file named in `nolos.toml` that cannot be read (ADR-0062).
+    pub const N0922: Code = Code::new(922);
 }
 
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and

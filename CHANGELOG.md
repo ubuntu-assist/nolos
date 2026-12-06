@@ -3,6 +3,28 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **A package's own adapter files (pilot precondition P1.1, ADR-0062).**
+  - `nolos.toml` `[rails] adapters = ["rails/gsma_cm.rail.nolos"]` names the files, and
+    `import rails::gsma_cm` imports one.
+  - Each file goes through the built-ins' loader and checks, and its errors (N0902–N0914, N0917)
+    point into that file.
+  - New codes:
+    - N0920: an adapter name that is already taken;
+    - N0921: a bad file name, or an import path that is already taken;
+    - N0922: a file that cannot be read.
+  - The type checker, budgets, TypeScript backend, simulator, `nolos build`/`test`/`ir`/`sim
+    serve` and the language server use the package's adapters.
+  - The fixture `tests/packages/user_adapter` is in the codegen goldens, under `tsc --strict`
+    and in the differential suite.
+- **P1 decisions recorded (ADR-0062).** D1–D20 are as recommended, with the user's changes:
+  - D6: `abort_final_after` is per adapter, with no runtime-wide default;
+  - D11: `callback_auth = none` is accepted only under `@test` and the simulator;
+  - D13: the dedupe applies to every auth method, and the timestamp window only to signed
+    timestamps;
+  - D20: FX `rate_source` moves to the Post-M5 backlog.
+
+  The operator's GSMA callback authentication and callback-URL style are open items in the
+  pilot plan.
 - **Hover hold states while the package has errors elsewhere (ADR-0061).** Hovering `hold` in
   `examples/p2p.nolos` used to say "not computed while the package has errors (N0916)" on every
   line, because `offline.nolos` keeps its M8 errors. The driver now lowers each flow and fn that

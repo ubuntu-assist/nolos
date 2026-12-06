@@ -193,8 +193,7 @@ Plan: `docs/pilot-plan.md`. **Preconditions:** the pilot does not start until th
 done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 43):
 
 - [ ] Adapters: callbacks in the generated clients (G5, ADR-0037); adapter files named in
-      `nolos.toml` `[rails]` (user adapters); an FX adapter's `rate_source`, which lets lowering
-      skip the quote checkpoint (ADR-0033); enforce `aborts_final = false` in `HttpRail` (a
+      `nolos.toml` `[rails]` (user adapters: **done**, P1.1, prompt 50, ADR-0062); enforce `aborts_final = false` in `HttpRail` (a
       non-final failure is `Unknown` until `abort_final_after`, ADR-0022), then lift N0917
       (ADR-0045). With callbacks: the runtime journals and escalates a rail that
       contradicts a final answer (`late_success_after_abort`, ADR-0047, which the simulator only
@@ -236,6 +235,9 @@ to. A milestone is not done while one of its backlog items is open.
       warning N0919 (ADR-0051)
 - [ ] **M6.** Multi-currency test balances: `sim.balance` in the currency the test asks for, not only
       `Amount<XAF, 0>` (ADR-0047) (moved from M4, ADR-0050)
+- [ ] **M6.** FX `rate_source` (ADR-0033 decision 18): `[fx] rate_source = "local" | "remote"` in
+      `nolos.toml`, so lowering can skip the quote checkpoint for a local rate. Moved out of pilot
+      precondition P1 by ADR-0062 (D19/D20): the pilot is XAF only and never quotes
 - [ ] **M10.** N0110: prove Σ parts ≤ amount statically where possible, otherwise warn N0110 (`01` §3.3,
       §5; today no phase emits it, R4 of the M4 review); then add `// Warnings: N0110` to corpus
       entry 10. Settles open question Q1 (`13-decisions.md`)

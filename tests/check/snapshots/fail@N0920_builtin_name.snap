@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0920]: adapter `GsmaMM_v1_2` is already built into the compiler
+  --> fail/N0920_builtin_name/rails/gsma_twin.rail.nolos:2:9
+  |
+2 | adapter GsmaMM_v1_2 {
+  |         ^^^^^^^^^^^ a second adapter with this name
+  |
+  = help: give this adapter its own name, e.g. with the operator's suffix (`GsmaMM_v1_2_CM`), so a binding says which one it runs (ADR-0062)

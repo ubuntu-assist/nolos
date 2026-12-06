@@ -9,8 +9,17 @@ Adapters are declared in a restricted dialect (`02` §7.2, ADR-0037) that descri
 their outcome semantics and their protocol: what to send, and how to read the answer. The
 built-in adapters live in `rails/` and are embedded in the compiler; the three blocks below are
 those files, byte for byte (a test checks it). An error in a built-in is an internal compiler
-error. Adapter files of a package's own (`nolos.toml` `[rails]`) come later. `Aggregator_Generic`
-is built in (ADR-0045).
+error. `Aggregator_Generic` is built in (ADR-0045).
+
+**A package's own adapter files (ADR-0062).** `nolos.toml` lists them, relative to itself:
+`[rails] adapters = ["rails/gsma_cm.rail.nolos"]`. A program imports one by its file name,
+`import rails::gsma_cm`. Such a file goes through the same loader and checks as the built-ins,
+and its errors are the package's, with spans in the file. It may not take a built-in's import
+path or a name already used (N0921, N0920), and a file that cannot be read is N0922. Its
+client is `rails/<stem>.ts`. The pilot copies the built-in GSMA file under its own name
+(`GsmaMM_v1_2_CM`) with the operator's timeouts and finality windows. A binding's base URL,
+secrets and callback URL are never in `nolos.toml`: they are given to `connect()` at
+deployment (ADR-0062 D3).
 
 ```nolos
 /// A generic payment aggregator (PawaPay or Paystack style: create, then a callback or a status):
@@ -224,10 +233,11 @@ created by another binding is rejected in programs with **N0308**. The loader ch
   operation named `expect`, `status` or `collection`, a hold that is not the first parameter,
   not exactly one `IdemKey`, or an unknown placeholder (ADR-0037).
 
-**FX rates (ADR-0033).** An FX adapter declares `rate_source = remote` (the default) or
-`rate_source = local`. A remote rate may be a network wait, so `fx::quote` ends the segment with a
-checkpoint. A local one, read from the ledger's own rate table, does not. The loader reads it from
-M4; until then every quote has a checkpoint.
+**FX rates (ADR-0033).** A rate source is either `remote` (the default) or `local`. A remote
+rate may be a network wait, so `fx::quote` ends the segment with a checkpoint. A local one, read
+from the ledger's own rate table, does not. No FX adapter exists: the setting will be
+`[fx] rate_source` in `nolos.toml`, and it is in the Post-M5 backlog (ADR-0062 D19/D20). Until
+then every quote has a checkpoint.
 
 **Abort finality (ADR-0022).** Agreement with the rail rests on assumption A1 (`01` §4): a
 rail's reports agree with one fate that never changes once final. An adapter declares
@@ -235,8 +245,38 @@ rail's reports agree with one fate that never changes once final. An adapter dec
 - `true` (default): a reported failure is final;
 - `false`: the rail may report a failure and succeed later. The adapter must declare
   `abort_final_after = D` (N0904). The runtime delivers a non-final failure as `Unknown(p)`.
-  Reconciliation reports `Aborted` only when the failure is final (a final status, or `D`
-  elapsed since the failure report); otherwise the block reaches `Timeout`.
+  Reconciliation reports `Aborted` only when the failure is final, that is when `D` has
+  elapsed since the first failure report (time only: the dialect marks no status final, and
+  there is no runtime-wide default, ADR-0062 D6). Otherwise the block reaches `Timeout`.
+
+**Callbacks (pilot precondition P1.3; designed in ADR-0062 D8–D15, not built yet).**
+- **Endpoint.** The runtime exports the handler `rt.callbacks.handle(binding, req)`.
+  `@nolos/runtime` ships a `node:http` adapter that mounts it at
+  `POST|PUT /nolos/callbacks/<binding>`, one path per binding. The host owns the server and TLS.
+- **The callback URL.** It comes from `connect()`. An adapter that declares
+  `callback_header = "X-Callback-URL"` sends it with each request; without that setting, the
+  URL is registered with the rail out of band.
+- **Reading a callback.** Each operation has a `callback { key = …, status = …, … }` block,
+  read like `response`. `key` is required and may come from a header. A callback without a key
+  is refused (400).
+- **Authentication.** `callback_auth` is one of `hmac_sha256(header, over = body)`,
+  `jws(header)`, `mtls` or `none`.
+  - Secrets come from `connect()`, and comparisons are constant-time.
+  - A failure answers 401, is journaled as `callback_rejected`, and changes nothing.
+  - `none` is accepted only under `@test` and the simulator. A production `connect()` of such
+    a binding throws, naming the binding.
+- **Replay protection.** A durable `callback_events` dedupe covers every auth method. A
+  5-minute skew window on the signed timestamp applies to `hmac_sha256` and `jws`, not to
+  `mtls`.
+- **What a callback changes.** It is a hint, never evidence:
+  - it makes a `Pending` hold's reconciliation due now, and the adapter's `lookup` decides;
+  - a deposit is recorded only from an authenticated callback that a lookup confirms.
+- **Answers to the rail.**
+  - 200 once recorded, and 200 for an unknown key (journaled `callback_unknown_key`);
+  - 401 for a bad signature;
+  - 400 for an unreadable body.
+- **Early callbacks.** A callback that arrives before the request's own answer is only
+  recorded, and a later `defer` row runs at once.
 
 **A1′ (time-based finality, ADR-0023).** A rail with `aborts_final = false` never commits more
 than `abort_final_after` after reporting a failure. A commit later than that breaks A1′: the

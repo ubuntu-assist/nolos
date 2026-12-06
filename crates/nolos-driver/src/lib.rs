@@ -6,6 +6,7 @@
 
 #![deny(unsafe_code)]
 
+mod adapters;
 mod clean;
 mod config;
 pub mod escalation;
@@ -24,7 +25,8 @@ use nolos_span::{FileId, SourceMap};
 use nolos_typeck::Typeck;
 use nolos_types::TyCtxt;
 
-pub use config::{check_accounts, AccountEntry, Config, LOCALES};
+pub use adapters::read_adapters;
+pub use config::{check_accounts, AccountEntry, AdapterEntry, Config, LOCALES};
 pub use package::{discover, module_path, PackageFiles, CONFIG_FILE, SIGNATURE_EXTENSION};
 pub use package_check::{check_package, is_config, package_keywords, PackageCheck, PackageError};
 pub use prelude::{load_prelude, signature_file_error, Ice, PRELUDE_FILE, PRELUDE_TEXT};
@@ -118,6 +120,7 @@ pub fn check_modules(
         sources,
         modules,
         config,
+        config,
         keywords,
         whole_package,
         currencies,
@@ -133,21 +136,36 @@ pub fn check_with_keywords(
     keywords: nolos_syntax::Keywords,
     currencies: &CurrencyTable,
 ) -> Result<Checked, Ice> {
-    run(sources, modules, None, keywords, true, currencies)
+    run(sources, modules, None, None, keywords, true, currencies)
+}
+
+/// [`check`] with no `nolos.toml` checks (accounts, escalation, latencies), but with the
+/// package's keyword tables and its own adapter files from `config` (ADR-0056, ADR-0062), the
+/// files already read by [`read_adapters`]: `nolos ir` of one module of a package.
+pub fn check_with_adapters(
+    sources: &SourceMap,
+    modules: &[SourceModule],
+    config: Option<&Config>,
+    currencies: &CurrencyTable,
+) -> Result<Checked, Ice> {
+    let keywords = config.map_or(nolos_syntax::Keywords::English, |c| c.keywords);
+    run(sources, modules, None, config, keywords, true, currencies)
 }
 
 fn run(
     sources: &SourceMap,
     modules: &[SourceModule],
     config: Option<&Config>,
+    rails_from: Option<&Config>,
     keywords: nolos_syntax::Keywords,
     whole_package: bool,
     currencies: &CurrencyTable,
 ) -> Result<Checked, Ice> {
     let prelude = load_prelude(currencies)?;
-    // The built-in adapters type rail calls (ADR-0037); a broken one is an internal error.
-    nolos_rails::builtins().map_err(Ice)?;
-    let mut diagnostics = Vec::new();
+    // The adapters type rail calls (ADR-0037): the built-ins, a broken one an internal error,
+    // and the package's own (ADR-0062), whose errors are the package's.
+    let (rails, rail_errors) = adapters::load(rails_from, sources)?;
+    let mut diagnostics = rail_errors;
     let mut asts = Vec::new();
     for m in modules {
         let text = sources.get(m.file).map_or("", |f| f.text());
@@ -166,7 +184,7 @@ fn run(
             ast,
         })
         .collect();
-    let resolved = nolos_resolve::resolve(&inputs, currencies);
+    let resolved = nolos_resolve::resolve_with(&inputs, currencies, rails);
     diagnostics.extend(resolved.diagnostics);
     let mut tcx = TyCtxt::new();
     let mut types = nolos_typeck::typeck(&resolved.package, &prelude, &mut tcx, currencies);

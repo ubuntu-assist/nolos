@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0921]: rail package `rails::gsma` already exists
+  --> fail/N0921_builtin_stem/nolos.toml:3:13
+  |
+3 | adapters = ["rails/gsma.rail.nolos"]
+  |             ^^^^^^^^^^^^^^^^^^^^^^^ this adapter file
+  |
+  = help: `rails/gsma_mm_v1_2.rail.nolos` is already imported as `rails::gsma`; rename this file: its name without `.rail.nolos` is its import path (ADR-0062)

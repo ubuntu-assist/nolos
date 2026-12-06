@@ -31,8 +31,8 @@ jobs:
           fi
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: nolos fmt --check on the examples and the built-in adapters (ADR-0054)
-        run: cargo run -q -p nolos-cli -- fmt --check examples rails
+      - name: nolos fmt --check on the examples, the built-in adapters and the package fixtures (ADR-0054, ADR-0062)
+        run: cargo run -q -p nolos-cli -- fmt --check examples rails tests/packages
       - name: test
         run: cargo test --workspace
 

@@ -1,0 +1,3 @@
+# A package adapter's loader errors point into its own file (ADR-0062).
+[rails]
+adapters = ["rails/broken.rail.nolos"]

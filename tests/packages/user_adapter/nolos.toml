@@ -1,0 +1,11 @@
+# A package with its own adapter file (pilot precondition P1.1, ADR-0062): the operator's GSMA
+# endpoint with its own timeouts and finality windows, under its own adapter name.
+[package]
+name = "user-adapter"
+version = "0.1.0"
+
+[accounts]
+revenue = "acct:revenue"
+
+[rails]
+adapters = ["rails/gsma_cm.rail.nolos"]

@@ -1,7 +1,8 @@
 # P1 plan — Adapters (pilot precondition P1)
 
-Status: **proposal, waiting for decisions** (prompt 49). No P1 code is written until the
-decisions below are answered and recorded in an ADR.
+Status: **decisions answered** (prompt 50) and recorded in ADR-0062: D1–D20 as recommended,
+with changes to D6, D11, D13 and D19/D20 (see the summary table at the end). **P1.1 is
+implemented** (prompt 50). P1.2–P1.5 are next. P1.6 has left P1 for the Post-M5 backlog.
 
 Sources read: ADR-0037 to ADR-0060, `08-rails.md`, `pilot-plan.md`, corpus entry 2, and the
 current code. What exists today:
@@ -23,17 +24,24 @@ The pilot runs GSMA (`GsmaMM_v1_2`) for merchant payment and P2P, XAF only, one 
 | P1.3 | Callbacks in the generated clients | L | P1.1 (the pilot's own GSMA file declares its callback) |
 | P1.4 | Journal and escalate a rail that contradicts a final answer | M | P1.2, P1.3 |
 | P1.5 | Corpus entry 2 with real callbacks | S | P1.3 |
-| P1.6 | FX `rate_source` | S | P1.1 |
+| ~~P1.6~~ | FX `rate_source`: moved to the Post-M5 backlog (D20) | S | — |
 
 P1.1 comes first because the pilot needs the operator's real timeouts and finality windows in
 its own adapter file. P1.2 does not need callbacks, and changes what a failure means everywhere
 after it. P1.3 is the large one. P1.4 is the A1 monitor of the pilot plan §7: it needs a place
-where late reports arrive (P1.3) and a finality rule to break (P1.2). P1.6 is last and may leave
-P1 (decision D17).
+where late reports arrive (P1.3) and a finality rule to break (P1.2). P1.6 has left P1 (D20).
 
 ---
 
-## P1.1 User adapters from `nolos.toml` `[rails]` (M)
+## P1.1 User adapters from `nolos.toml` `[rails]` (M) — done (prompt 50, ADR-0062)
+
+**As built.**
+- `[rails] adapters` is loaded beside the built-ins, with codes N0920–N0922.
+- The fixture `tests/packages/user_adapter` is checked, built and type-checked by `npm test`,
+  run by `nolos test`, and served to the differential suite.
+- Every `tests/rails/fail` case is rerun as a package adapter
+  (`crates/nolos-driver/tests/adapters.rs`).
+- An LSP protocol test covers diagnostics, edits, hover and definition in the package's file.
 
 **What.** A package names its own `*.rail.nolos` files. The loader reads them with the same
 parser and checks as the built-ins. An error in them is a user diagnostic with a span in the
@@ -251,7 +259,7 @@ alone settles it, and under `duplicate_callback`, where it settles once.
   the bug it shows is still caught the same way, update its comment, and add the corrected
   program as a passing simulator test beside it.
 
-## P1.6 FX `rate_source` (S)
+## P1.6 FX `rate_source` (S) — moved to the Post-M5 backlog (D20)
 
 **What.** ADR-0033 decision 18: an FX source that declares its rate local lets lowering emit
 `fx.quote …, rate=local` with no checkpoint. No FX adapter exists, so there is nowhere to
@@ -274,30 +282,33 @@ the simulator and the differential suite.
 
 ## Summary of decisions
 
-| # | Decision | Recommendation |
+Answered in prompt 50 and recorded in ADR-0062. Each row is the decision as taken: the
+recommendation, or the user's change where marked.
+
+| # | Decision | Decision (ADR-0062) |
 |---|---|---|
 | D1 | `[rails]` shape and import name | `adapters = [paths]`, `import rails::<stem>` |
 | D2 | Shadowing a built-in adapter name | Refused, new code N0920 |
 | D3 | Base URL, secrets, callback URL | `connect()` options at deployment, never `nolos.toml` |
-| D4 | Tooling for `.rail.nolos` | Diagnostics now, formatting later |
+| D4 | Tooling for `.rail.nolos` | Diagnostics in the editor. `nolos fmt` already formats adapter files (ADR-0054) |
 | D5 | Failure-report time | Durable `first_abort_at` per key, journaled `abort_reported` |
-| D6 | Final failure states | Time only in P1 |
+| D6 | Final failure states | **Changed:** time only; `abort_final_after` is declared per adapter and required when `aborts_final = false`; no runtime-wide default |
 | D7 | `until` before the failure is final | No check; journal `until_before_abort_final` |
 | D8 | Callback endpoint | Runtime handler plus a `node:http` adapter, one path per binding, host owns the server |
 | D9 | Telling the rail the callback URL | Optional `callback_header`, URL from `connect()` |
 | D10 | Reading a callback | Per-operation `callback { … }` block, `key` required, may come from a header |
-| D11 | Signature verification | `callback_auth`: `hmac_sha256`, `jws`, `mtls` or `none`; constant-time; 401 and journal on failure |
+| D11 | Signature verification | `callback_auth`: `hmac_sha256`, `jws`, `mtls` or `none`; constant-time; 401 and journal on failure. **Changed:** `none` only under `@test` and the simulator; a production `connect()` of a `none` binding throws, naming it (both tested) |
 | D12 | What a callback may change | A hint: it wakes a lookup; a deposit needs signed auth and a confirming lookup |
-| D13 | Replay protection | Durable dedupe table plus signed-timestamp skew window; effects idempotent |
+| D13 | Replay protection | **Changed:** the durable `callback_events` dedupe for every auth method; the 5-minute timestamp window only for `hmac_sha256` and `jws`, not `mtls` |
 | D14 | Answer to the rail | 200 after recording, 401 bad signature, 400 unreadable, 200 for unknown keys |
 | D15 | Callback before the answer | Record only; a later `defer` row runs at once |
 | D16 | Contradiction handling | Reconciliation exception, journal, page, no automatic money movement |
 | D17 | Contradiction dedupe | One per `(binding, key, reported fate)` |
 | D18 | Corpus entry 2 | Keep the failing program, add the corrected one as a simulator test |
-| D19 | Where `rate_source` lives | `[fx] rate_source` in `nolos.toml` |
-| D20 | `rate_source` in P1 | Move to the Post-M5 backlog |
+| D19 | Where `rate_source` lives | `[fx] rate_source` in `nolos.toml`, when it is built |
+| D20 | `rate_source` in P1 | **Taken:** moved to the Post-M5 backlog; P1 is done without it |
 
-One fact to confirm with the operator before P1.3: how its GSMA endpoint authenticates
+Still open (pilot plan §1), to confirm with the operator before P1.3: how its GSMA endpoint authenticates
 callbacks (signature, mTLS or nothing), and whether it sends `X-Callback-URL` callbacks or
 needs a URL registered in advance. The recommendations above hold in every case. The
 operator's answer decides which `callback_auth` the pilot's adapter declares, and whether its

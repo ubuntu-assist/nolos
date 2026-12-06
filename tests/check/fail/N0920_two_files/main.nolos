@@ -1,0 +1,3 @@
+fn id(a: Amount<XAF, 0>) -> Amount<XAF, 0> {
+  a
+}

@@ -22,6 +22,8 @@ use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 
 use nolos_currency::CurrencyTable;
+use std::sync::Arc;
+
 use nolos_rails::{parse_major, Adapter, Custody, Field, Json as Template, Method, OpDef, ParamTy};
 use nolos_sim::diff::{trace, typed, typed_args};
 use nolos_sim::faults::FaultSet;
@@ -50,7 +52,7 @@ const SERVED_DESK_XAF: i128 = nolos_sim::testing::DESK_XAF;
 
 struct State {
     program: Program,
-    adapters: BTreeMap<String, &'static Adapter>,
+    adapters: BTreeMap<String, Arc<Adapter>>,
     scenario: Option<Scenario>,
 }
 
@@ -93,13 +95,13 @@ pub fn serve(paths: &[PathBuf], port: u16) -> u8 {
     let mut adapters = BTreeMap::new();
     for r in &program.module.rails {
         let name = r.adapter.rsplit("::").next().unwrap_or(&r.adapter);
-        match nolos_rails::find(name) {
+        match program.rails.find(name) {
             Some(b) => {
-                adapters.insert(r.name.clone(), &b.adapter);
+                adapters.insert(r.name.clone(), Arc::clone(&b.adapter));
             }
             None => {
                 eprintln!(
-                    "error: `{}` uses `{name}`, which is not a built-in adapter",
+                    "error: `{}` uses `{name}`, which is not an adapter of this package",
                     r.name
                 );
                 return EXIT_ERRORS;
@@ -298,7 +300,7 @@ fn scenario(state: &mut State, body: &str) -> Result<Reply, String> {
         .iter()
         .map(|r| (r.name.clone(), r.adapter.clone()))
         .collect();
-    let mut rails = Rails::new(&bindings).map_err(|e| e.to_string())?;
+    let mut rails = Rails::new(&bindings, &p.rails).map_err(|e| e.to_string())?;
     let mut rail_set = set.clone();
     (
         rail_set.crash_after,
@@ -481,10 +483,13 @@ fn rail(state: &mut State, req: &Http, rest: &str) -> Result<Reply, String> {
         Some((b, p)) => (decode(b), format!("/{p}")),
         None => (decode(rest), "/".to_owned()),
     };
-    let adapter = *state
-        .adapters
-        .get(&binding)
-        .ok_or_else(|| format!("no binding `{binding}`"))?;
+    let adapter = Arc::clone(
+        state
+            .adapters
+            .get(&binding)
+            .ok_or_else(|| format!("no binding `{binding}`"))?,
+    );
+    let adapter = &*adapter;
     let sc = current(state)?;
     let now = sc.now;
     for o in &adapter.ops {

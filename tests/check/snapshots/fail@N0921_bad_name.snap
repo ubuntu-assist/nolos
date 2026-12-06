@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0921]: `rails/MTN-cm.rail.nolos` is not a usable adapter file name
+  --> fail/N0921_bad_name/nolos.toml:3:13
+  |
+3 | adapters = ["rails/MTN-cm.rail.nolos"]
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^ this adapter file
+  |
+  = help: name the file `<name>.rail.nolos`, where `<name>` is lowercase letters, digits and `_` and starts with a letter: programs import it as `rails::<name>` (ADR-0062)

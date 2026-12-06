@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0913]: `max_status_polls` is set twice
+  --> fail/N0913_package_adapter/rails/broken.rail.nolos:7:3
+  |
+7 |   max_status_polls = 30
+  |   ^^^^^^^^^^^^^^^^ set again here
+  |
+  = help: see the adapter grammar in `docs/02-grammar.md` §7.2 (ADR-0037)

@@ -254,7 +254,9 @@ impl Resolver<'_> {
             return;
         };
         if let Res::Module(ModRef::Builtin(p)) = res {
-            if builtin_package(p).is_some_and(|p| !p.adapters.is_empty()) {
+            if builtin_package(p).is_some_and(|p| !p.adapters.is_empty())
+                || self.package.rails.package(p).is_some()
+            {
                 self.scopes[m.index()].rail_packages.push(p);
             }
         }
@@ -269,7 +271,27 @@ impl Resolver<'_> {
         if let Some(i) = self.inputs.iter().position(|input| input.path == path) {
             return Some(ModRef::Package(ModuleId(i as u32)));
         }
-        builtin_package(path).map(|p| ModRef::Builtin(p.path))
+        builtin_package(path)
+            .map(|p| p.path)
+            .or_else(|| self.package.rails.package(path).map(|f| f.package))
+            .map(ModRef::Builtin)
+    }
+
+    /// Adapter `name` of rail package `path`: a built-in one, or one of the package's own
+    /// adapter files (ADR-0062).
+    pub(crate) fn package_adapter(&self, path: &str, name: &str) -> Option<Res> {
+        if let Some(p) = builtin_package(path) {
+            let a = p.adapters.iter().find(|a| **a == name)?;
+            return Some(Res::Adapter {
+                package: p.path,
+                name: a,
+            });
+        }
+        let f = self.package.rails.package(path)?;
+        (f.adapter.name == name).then(|| Res::Adapter {
+            package: f.package,
+            name: nolos_rails::intern(name),
+        })
     }
 
     /// The item `name` of `module`, as seen from module `from`: values first, then types.
@@ -283,24 +305,18 @@ impl Resolver<'_> {
     ) -> Option<(Res, Namespace)> {
         match module {
             ModRef::Builtin(path) => {
-                let package = builtin_package(path)?;
-                if let Some(v) = package.values.iter().find(|v| **v == name) {
-                    return Some((
-                        Res::BuiltinValue {
-                            package: package.path,
-                            name: v,
-                        },
-                        Namespace::Value,
-                    ));
+                if let Some(package) = builtin_package(path) {
+                    if let Some(v) = package.values.iter().find(|v| **v == name) {
+                        return Some((
+                            Res::BuiltinValue {
+                                package: package.path,
+                                name: v,
+                            },
+                            Namespace::Value,
+                        ));
+                    }
                 }
-                let a = package.adapters.iter().find(|a| **a == name)?;
-                Some((
-                    Res::Adapter {
-                        package: package.path,
-                        name: a,
-                    },
-                    Namespace::Value,
-                ))
+                Some((self.package_adapter(path, name)?, Namespace::Value))
             }
             ModRef::Package(target) => {
                 let symbol = self.package.symbols.intern(name);

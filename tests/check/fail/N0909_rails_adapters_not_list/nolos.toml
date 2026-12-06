@@ -1,0 +1,3 @@
+# `[rails] adapters` is a list of paths (ADR-0062).
+[rails]
+adapters = "rails/mtn.rail.nolos"

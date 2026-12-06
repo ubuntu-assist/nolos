@@ -285,9 +285,10 @@ fn ir(file: &Path) -> u8 {
         eprintln!("error: `{}` is not a module", file.display());
         return EXIT_ERRORS;
     };
-    let mut result = ir_of(&package.modules, &path, &canonical, &currencies);
+    let config = package.config.as_deref();
+    let mut result = ir_of(&package.modules, &path, &canonical, config, &currencies);
     if matches!(result, Ok(None)) {
-        result = ir_of(&alone, &path, &canonical, &currencies);
+        result = ir_of(&alone, &path, &canonical, config, &currencies);
     }
     match result {
         Ok(Some(text)) => {
@@ -384,8 +385,8 @@ fn build(paths: &[PathBuf], target: Target, out: &Path) -> u8 {
         return EXIT_ERRORS;
     };
     let whole = chosen.len() == package.modules.len();
-    let ir = match lowered(&chosen, config, whole, &currencies) {
-        Ok(Some(module)) => module,
+    let (ir, rails) = match lowered(&chosen, config, whole, &currencies) {
+        Ok(Some(lowered)) => lowered,
         Ok(None) => return EXIT_ERRORS,
         Err(Failure::Read(message)) => {
             eprintln!("error: {message}");
@@ -408,7 +409,7 @@ fn build(paths: &[PathBuf], target: Target, out: &Path) -> u8 {
             (path.clone(), given)
         })
         .collect();
-    let files = match nolos_codegen_ts::package(&ir, &modules, env!("CARGO_PKG_VERSION")) {
+    let files = match nolos_codegen_ts::package(&ir, &modules, env!("CARGO_PKG_VERSION"), &rails) {
         Ok(files) => files,
         Err(e) => {
             eprintln!("internal compiler error: TypeScript backend: {e}");
@@ -429,14 +430,15 @@ fn build(paths: &[PathBuf], target: Target, out: &Path) -> u8 {
     EXIT_OK
 }
 
-/// Checks `modules` with `config` and lowers them to verified IR, or prints every error and
-/// returns `None`. `whole` says whether they are the whole package (N0908, ADR-0038).
+/// Checks `modules` with `config` and lowers them to verified IR, with the adapters their
+/// bindings use, or prints every error and returns `None`. `whole` says whether they are the
+/// whole package (N0908, ADR-0038).
 fn lowered(
     modules: &[(String, PathBuf)],
     config: &Path,
     whole: bool,
     currencies: &CurrencyTable,
-) -> Result<Option<nolos_ir::Module>, Failure> {
+) -> Result<Option<(nolos_ir::Module, nolos_rails::Rails)>, Failure> {
     let mut sources = SourceMap::new();
     let mut inputs = Vec::new();
     for (name, source) in modules {
@@ -454,12 +456,13 @@ fn lowered(
         Ok(text) => eprint!("{text}"),
         Err(e) => eprintln!("error: {e}"),
     };
+    let config_path = config;
     let text = fs::read_to_string(config)
         .map_err(|e| format!("cannot read `{}`: {e}", config.display()))?;
     let id = sources
         .add(config.display().to_string(), text.clone())
         .map_err(|e| format!("cannot read `{}`: {e}", config.display()))?;
-    let config = match Config::parse(id, &text) {
+    let mut config = match Config::parse(id, &text) {
         Ok(config) => config,
         // N0909: a broken configuration stops the build.
         Err(d) => {
@@ -467,12 +470,13 @@ fn lowered(
             return Ok(None);
         }
     };
+    let root = config_path.parent().unwrap_or(Path::new("."));
+    nolos_driver::read_adapters(&mut config, root, &mut sources, &|p| fs::read_to_string(p));
     let checked = nolos_driver::check_modules(&sources, &inputs, Some(&config), whole, currencies)
         .map_err(Failure::Ice)?;
     if !checked.diagnostics.iter().any(|d| d.is_error()) {
-        return nolos_driver::lower_ir(&checked, currencies)
-            .map(Some)
-            .map_err(Failure::Ice);
+        let module = nolos_driver::lower_ir(&checked, currencies).map_err(Failure::Ice)?;
+        return Ok(Some((module, checked.package.rails.clone())));
     }
     for d in checked.diagnostics.iter().filter(|d| d.is_error()) {
         print(d, &sources);
@@ -488,6 +492,7 @@ fn ir_of(
     modules: &[(String, PathBuf)],
     path: &str,
     file: &Path,
+    config: Option<&Path>,
     currencies: &CurrencyTable,
 ) -> Result<Option<String>, Failure> {
     let mut sources = SourceMap::new();
@@ -507,7 +512,18 @@ fn ir_of(
             file: id,
         });
     }
-    let checked = nolos_driver::check(&sources, &inputs, None, currencies).map_err(Failure::Ice)?;
+    // Only the package's own adapter files are read from its `nolos.toml` (ADR-0062); a
+    // broken one is reported by `nolos check`, and its adapters are then missing here.
+    let config = config.and_then(|c| {
+        let text = fs::read_to_string(c).ok()?;
+        let id = sources.add(c.display().to_string(), text.clone()).ok()?;
+        let mut config = Config::parse(id, &text).ok()?;
+        let root = c.parent().unwrap_or(Path::new("."));
+        nolos_driver::read_adapters(&mut config, root, &mut sources, &|p| fs::read_to_string(p));
+        Some(config)
+    });
+    let checked = nolos_driver::check_with_adapters(&sources, &inputs, config.as_ref(), currencies)
+        .map_err(Failure::Ice)?;
     if checked.diagnostics.iter().any(|d| d.is_error()) {
         for d in &checked.diagnostics {
             if shown.contains(&d.primary.span.file) && d.is_error() {

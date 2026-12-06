@@ -255,7 +255,7 @@ impl Server<'_> {
                 {
                     for change in p.changes {
                         if let Ok(path) = change.uri.to_file_path() {
-                            if !is_rail(&path) && !self.open.contains_key(&path) {
+                            if !self.open.contains_key(&path) {
                                 self.touched(path);
                             }
                         }
@@ -269,10 +269,28 @@ impl Server<'_> {
     /// Runs the pending checks now.
     fn flush(&mut self) -> Result<(), String> {
         self.due = None;
+        let mut roots: Vec<PathBuf> = Vec::new();
         for path in std::mem::take(&mut self.dirty_rails) {
+            // A package's own adapter file (`nolos.toml` `[rails] adapters`, ADR-0062) is part
+            // of its package: checking the package publishes its diagnostics. Any other adapter
+            // file is loaded on its own (ADR-0055 L4).
+            if let Ok(package) = discover(&path) {
+                if package.config.is_some() {
+                    if !roots.contains(&package.root) {
+                        roots.push(package.root.clone());
+                        self.check(&package)?;
+                    }
+                    if self
+                        .packages
+                        .iter()
+                        .any(|c| c.root == package.root && c.check.file_id(&path).is_some())
+                    {
+                        continue;
+                    }
+                }
+            }
             self.publish_rail(&path)?;
         }
-        let mut roots: Vec<PathBuf> = Vec::new();
         for path in std::mem::take(&mut self.dirty) {
             let Ok(package) = discover(&path) else {
                 continue;

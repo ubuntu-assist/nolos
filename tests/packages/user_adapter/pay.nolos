@@ -1,0 +1,32 @@
+import rails::gsma_cm
+rail Momo : GsmaMM_v1_2_CM {}
+account revenue: Account<XAF> // ledger id in nolos.toml (ADR-0026)
+
+/// Wallet to a mobile money number, through the package's own GSMA adapter (ADR-0062).
+flow send(from: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = from.reserve(amt, expires = 120s)?
+  match Momo::credit(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+  Ok(())
+}
+
+/// A payer's mobile money number pays us, into the collection account.
+flow collect(payer: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) {
+  let hold = Momo::expect(amt, expires = 90s)
+  match Momo::debit(hold, payer, key) {
+    Committed(r) => revenue.credit(hold.post(r))
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 20s, until = hold.expiry) {
+      Committed(r) => revenue.credit(hold.post(r))
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+}

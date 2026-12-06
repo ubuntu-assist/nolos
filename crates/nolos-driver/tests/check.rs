@@ -75,9 +75,15 @@ fn run(case: &Path, base: &Path, skip: &[&str]) -> Run {
     let config = config.and_then(|path| {
         let text = fs::read_to_string(&path).unwrap();
         let id = sources.add(display(&path), text.clone()).unwrap();
-        Config::parse(id, &text)
+        let mut config = Config::parse(id, &text)
             .map_err(|d| config_error = Some(*d))
-            .ok()
+            .ok()?;
+        // The package's own adapter files (ADR-0062), named relative to `base` too.
+        let relative = PathBuf::from(display(case));
+        nolos_driver::read_adapters(&mut config, &relative, &mut sources, &|p| {
+            fs::read_to_string(base.join(p))
+        });
+        Some(config)
     });
     let mut signature_errors = Vec::new();
     for path in &signature_files {

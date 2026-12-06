@@ -7,6 +7,8 @@
 
 use std::collections::BTreeMap;
 
+use std::sync::Arc;
+
 use nolos_rails::{parse_major, Adapter, Custody, OpDef, Variant};
 
 #[path = "rails_serve.rs"]
@@ -147,10 +149,23 @@ pub struct Marks {
     pub amount_mismatch: bool,
 }
 
+/// An operation of a binding's adapter, kept alive with it.
+pub(crate) struct OpRef {
+    adapter: Arc<Adapter>,
+    i: usize,
+}
+
+impl std::ops::Deref for OpRef {
+    type Target = OpDef;
+    fn deref(&self) -> &OpDef {
+        &self.adapter.ops[self.i]
+    }
+}
+
 /// The scripted rails of one simulation.
 #[derive(Clone, Debug, Default)]
 pub struct Rails {
-    adapters: BTreeMap<String, &'static Adapter>,
+    adapters: BTreeMap<String, Arc<Adapter>>,
     /// The fate of the n-th request (1-based), for the simulator's own tests.
     pub script: BTreeMap<usize, Fate>,
     /// The faults of each binding (ADR-0047).
@@ -182,14 +197,19 @@ pub struct Rails {
 }
 
 impl Rails {
-    /// Rails for `bindings` (binding, adapter name).
-    pub fn new(bindings: &[(String, String)]) -> Result<Self, SimError> {
+    /// Rails for `bindings` (binding, adapter name), whose adapters are in `table`: the
+    /// built-ins and the package's own (ADR-0062).
+    pub fn new(
+        bindings: &[(String, String)],
+        table: &nolos_rails::Rails,
+    ) -> Result<Self, SimError> {
         let mut adapters = BTreeMap::new();
         for (binding, adapter) in bindings {
             let name = adapter.rsplit("::").next().unwrap_or(adapter);
-            let b = nolos_rails::find(name)
-                .ok_or_else(|| SimError::Ir(format!("no built-in adapter `{name}`")))?;
-            adapters.insert(binding.clone(), &b.adapter);
+            let b = table
+                .find(name)
+                .ok_or_else(|| SimError::Ir(format!("no adapter `{name}`")))?;
+            adapters.insert(binding.clone(), Arc::clone(&b.adapter));
         }
         Ok(Rails {
             adapters,
@@ -197,13 +217,20 @@ impl Rails {
         })
     }
 
-    fn op(&self, binding: &str, op: &str) -> Result<&'static OpDef, SimError> {
-        let a = *self
+    pub(crate) fn op(&self, binding: &str, op: &str) -> Result<OpRef, SimError> {
+        let a = self
             .adapters
             .get(binding)
             .ok_or_else(|| SimError::Ir(format!("no rail binding `{binding}`")))?;
-        a.op(op)
-            .ok_or_else(|| SimError::Ir(format!("`{binding}` has no operation `{op}`")))
+        let i = a
+            .ops
+            .iter()
+            .position(|o| o.name == op)
+            .ok_or_else(|| SimError::Ir(format!("`{binding}` has no operation `{op}`")))?;
+        Ok(OpRef {
+            adapter: Arc::clone(a),
+            i,
+        })
     }
 
     /// The adapter's `not_found_final_after`, in milliseconds.
@@ -623,8 +650,8 @@ impl Rails {
                     .get(&k)
                     .cloned()
                     .ok_or_else(|| SimError::Runtime("a request vanished".into()))?;
-                let answer = Self::render(o, key, &r, hold.amount.minor * unit);
-                Ok(self.read(o, hold, binding, key, &answer, scale))
+                let answer = Self::render(&o, key, &r, hold.amount.minor * unit);
+                Ok(self.read(&o, hold, binding, key, &answer, scale))
             }
         }
     }
@@ -662,8 +689,8 @@ impl Rails {
             };
             return Ok((Value::Enum("Unknown".into(), vec![probe]), marks));
         };
-        let answer = Self::render(o, key, &r, hold.amount.minor * unit);
-        Ok(self.read(o, hold, binding, key, &answer, scale))
+        let answer = Self::render(&o, key, &r, hold.amount.minor * unit);
+        Ok(self.read(&o, hold, binding, key, &answer, scale))
     }
 
     /// Until when a request lost before the rail is still reported "pending", if it was lost.

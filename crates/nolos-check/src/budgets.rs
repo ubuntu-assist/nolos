@@ -99,7 +99,7 @@ pub fn binding_timeouts(package: &Package) -> HashMap<DefId, u64> {
         {
             let adapter_ms = match adapter {
                 Res::Adapter { name, .. } => {
-                    nolos_rails::find(name).and_then(|b| b.adapter.timeout_ms)
+                    package.rails.find(name).and_then(|f| f.adapter.timeout_ms)
                 }
                 _ => None,
             };

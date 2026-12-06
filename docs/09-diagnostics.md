@@ -119,7 +119,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0906 | adapter `{a}` must declare `{field}` (`not_found_final_after` and `idempotency_retention`) | rails loader |
 | N0907 | house account `{a}` is not mapped in nolos.toml (ADR-0026) | driver (config) |
 | N0908 | nolos.toml maps account `{a}`, which no module declares (ADR-0026) | driver (config) |
-| N0909 | nolos.toml is not valid TOML, `[accounts]` has the wrong shape (ADR-0026), `[build] locale` names an unknown locale (ADR-0034), `[package] keywords` is not `"en"` or `"fr"` (ADR-0056), `[ledger] latency` or `[fx] quote_latency` is not a duration in `ms`, `s` or `m` (ADR-0051), or `[escalation]` has the wrong shape, a `second_approver_above` that is not an amount of its currency, or a currency it names with no `[escalation.destinations]` account for one of `suspense`, `unattributed` and `collection_received` (ADR-0058) | driver (config) |
+| N0909 | nolos.toml is not valid TOML, `[accounts]` has the wrong shape (ADR-0026), `[build] locale` names an unknown locale (ADR-0034), `[package] keywords` is not `"en"` or `"fr"` (ADR-0056), `[ledger] latency` or `[fx] quote_latency` is not a duration in `ms`, `s` or `m` (ADR-0051), or `[escalation]` has the wrong shape, a `second_approver_above` that is not an amount of its currency, or a currency it names with no `[escalation.destinations]` account for one of `suspense`, `unattributed` and `collection_received` (ADR-0058), or `[rails] adapters` is not a list of path strings (ADR-0062) | driver (config) |
 | N0910 | signature files are reserved for the compiler's prelude (ADR-0028) | driver |
 | N0911 | the wildcard `_` maps to `{v}`; it may only map to `Unknown` (ADR-0037) | rails loader |
 | N0912 | the response of adapter operation `{op}` does not map `{field}` (`status` and `reference` are required, ADR-0037) | rails loader |
@@ -130,6 +130,9 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0917 | adapter `{a}` has `aborts_final = false`, which the runtime does not enforce yet (ADR-0045) | rails loader |
 | N0918 | rail binding timeout {t} is above the timeout of `{a}`, {limit} (ADR-0051) | resolve |
 | N0919 | warning: rail binding option `{o}` has no effect yet; `{a}`'s value is used (ADR-0051) | resolve |
+| N0920 | adapter `{a}` is already built into the compiler, or declared by another of the package's adapter files (ADR-0062) | driver (rails) |
+| N0921 | `{path}` is not a usable adapter file name (`<name>.rail.nolos`, `<name>` matching `[a-z][a-z0-9_]*`), or its import path `rails::<name>` already exists (ADR-0062) | driver (rails) |
+| N0922 | cannot read adapter file `{path}` named in `nolos.toml` `[rails] adapters` (ADR-0062) | driver (rails) |
 
 ## 4. Rules for adding a code
 

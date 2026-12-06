@@ -1,0 +1,3 @@
+# An adapter file named in nolos.toml must exist (ADR-0062).
+[rails]
+adapters = ["rails/nowhere.rail.nolos"]

@@ -53,7 +53,7 @@ impl Rails {
                         .requests
                         .get(&k)
                         .ok_or_else(|| SimError::Runtime("a request vanished".into()))?;
-                    Served::Body(json(&Self::render(o, key, r, r.hold_minor)))
+                    Served::Body(json(&Self::render(&o, key, r, r.hold_minor)))
                 }
             },
         )
@@ -73,7 +73,7 @@ impl Rails {
         let k = (binding.to_owned(), key.to_owned());
         self.decide(ledger, &k, now, true)?;
         if let Some(r) = self.requests.get(&k) {
-            return Ok(Served::Body(json(&Self::render(o, key, r, r.hold_minor))));
+            return Ok(Served::Body(json(&Self::render(&o, key, r, r.hold_minor))));
         }
         // Lost before the rail: "pending" while it may still be in flight, then "not found".
         if self.lost.get(&k).is_some_and(|until| now < *until) {
@@ -91,7 +91,7 @@ impl Rails {
                 deposit: None,
                 hold_minor: 0,
             };
-            return Ok(Served::Body(json(&Self::render(o, key, &pending, 0))));
+            return Ok(Served::Body(json(&Self::render(&o, key, &pending, 0))));
         }
         Ok(Served::Status(404))
     }

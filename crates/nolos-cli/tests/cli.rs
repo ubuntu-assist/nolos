@@ -305,6 +305,33 @@ fn build_writes_typescript() {
     std::fs::remove_dir_all(&out).unwrap();
 }
 
+/// A package with its own adapter file (ADR-0062): `build` writes that adapter's client,
+/// `test` runs its flows on the simulator against it, and `ir` names it by its import path.
+#[test]
+fn a_package_adapter_builds_tests_and_lowers() {
+    let out = out_dir("user-adapter");
+    let dir = out.to_string_lossy().into_owned();
+    let file = "tests/packages/user_adapter/pay.nolos";
+    let run = nolos(&["build", file, "--target", "ts", "--out", &dir]);
+    assert_eq!(run.status.code(), Some(0), "{}", stderr(&run));
+    let client = std::fs::read_to_string(out.join("rails/gsma_cm.ts")).unwrap();
+    assert!(client.contains("adapter: \"GsmaMM_v1_2_CM\""), "{client}");
+    std::fs::remove_dir_all(&out).unwrap();
+
+    let run = nolos(&["test", file, "--simulate", "timeout,late_success"]);
+    let text = String::from_utf8_lossy(&run.stdout).into_owned();
+    assert_eq!(run.status.code(), Some(0), "{text}{}", stderr(&run));
+    assert!(text.contains("PASS pay::collect [late_success]"), "{text}");
+
+    let run = nolos(&["ir", file]);
+    let text = String::from_utf8_lossy(&run.stdout).into_owned();
+    assert_eq!(run.status.code(), Some(0), "{}", stderr(&run));
+    assert!(
+        text.contains("rail pay::Momo : rails::gsma_cm::GsmaMM_v1_2_CM"),
+        "{text}"
+    );
+}
+
 /// A temporary output directory for one test.
 fn out_dir(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("nolos-{name}-{}", std::process::id()))

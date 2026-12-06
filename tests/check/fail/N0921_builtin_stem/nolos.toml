@@ -1,0 +1,3 @@
+# A package adapter file may not take a built-in rail package's import path (ADR-0062 decision 1).
+[rails]
+adapters = ["rails/gsma.rail.nolos"]

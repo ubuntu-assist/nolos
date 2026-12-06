@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0920]: adapter `Momo_v1` is already declared by `rails/mtn.rail.nolos`
+  --> fail/N0920_two_files/rails/orange.rail.nolos:2:9
+  |
+2 | adapter Momo_v1 {
+  |         ^^^^^^^ a second adapter with this name
+  |
+  = help: give this adapter its own name, e.g. with the operator's suffix (`GsmaMM_v1_2_CM`), so a binding says which one it runs (ADR-0062)

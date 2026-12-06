@@ -63,6 +63,8 @@ pub struct Package {
     pub types: Arena<Ty>,
     /// Text of every [`Symbol`] in the HIR.
     pub symbols: Interner,
+    /// The adapters its rail bindings can use: the built-ins and the package's own (ADR-0062).
+    pub rails: nolos_rails::Rails,
 }
 
 impl Package {

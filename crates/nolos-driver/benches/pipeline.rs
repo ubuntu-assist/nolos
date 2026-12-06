@@ -74,7 +74,7 @@ fn run(pkg: &Package, build: bool, currencies: &CurrencyTable) -> usize {
         .iter()
         .map(|(p, _)| (p.clone(), format!("{p}.nolos")))
         .collect();
-    nolos_codegen_ts::package(&ir, &modules, "bench")
+    nolos_codegen_ts::package(&ir, &modules, "bench", &checked.package.rails)
         .unwrap()
         .len()
 }

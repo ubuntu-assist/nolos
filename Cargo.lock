@@ -872,6 +872,7 @@ name = "nolos-hir"
 version = "0.0.0"
 dependencies = [
  "la-arena",
+ "nolos-rails",
  "nolos-span",
  "nolos-syntax",
 ]

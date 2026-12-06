@@ -14,8 +14,9 @@ mod check;
 mod lex;
 mod model;
 mod parse;
+mod registry;
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use nolos_diagnostics::Diagnostic;
 use nolos_span::{FileId, SourceMap};
@@ -26,6 +27,7 @@ pub use model::{
     Adapter, AsyncMode, Custody, Endpoint, Field, Idempotency, Json, Method, OpDef, Param, ParamTy,
     Response, Variant,
 };
+pub use registry::{declaration, intern, RailFile, Rails};
 
 /// Loads the adapter in `text`, the contents of `file`.
 pub fn load(file: FileId, text: &str) -> Result<Adapter, Vec<Diagnostic>> {
@@ -40,7 +42,7 @@ pub struct Builtin {
     /// The file name in `rails/`, e.g. `gsma_mm_v1_2.rail.nolos`.
     pub file: &'static str,
     /// The loaded adapter.
-    pub adapter: Adapter,
+    pub adapter: Arc<Adapter>,
 }
 
 impl Builtin {
@@ -81,7 +83,7 @@ pub fn builtins() -> Result<&'static [Builtin], String> {
                 match load(file, text) {
                     Ok(adapter) => out.push(Builtin {
                         file: name,
-                        adapter,
+                        adapter: Arc::new(adapter),
                     }),
                     Err(diags) => {
                         let mut text = format!("the built-in adapter `rails/{name}` is broken:\n");

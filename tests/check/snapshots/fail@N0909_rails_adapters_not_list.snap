@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0909]: `rails.adapters` in nolos.toml must be a list of paths
+  --> fail/N0909_rails_adapters_not_list/nolos.toml:3:12
+  |
+3 | adapters = "rails/mtn.rail.nolos"
+  |            ^^^^^^^^^^^^^^^^^^^^^^ here
+  |
+  = help: list the package's adapter files, relative to nolos.toml: `[rails]` then `adapters = ["rails/mtn_cm.rail.nolos"]` (ADR-0062)

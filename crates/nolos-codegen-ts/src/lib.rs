@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use nolos_ir::{Item, Module, Op, TypeBody};
+use nolos_rails::Rails;
 use sha2::{Digest, Sha256};
 
 use crate::emit::{fn_ident, json, module_alias, FnGen};
@@ -167,7 +168,7 @@ fn rails_section(
 }
 
 /// `bindings`: this module's rail bindings and their effective timeouts (ADR-0051).
-fn bindings_section(m: &Module, path: &str) -> String {
+fn bindings_section(m: &Module, path: &str, table: &Rails) -> String {
     let prefix = format!("{path}::");
     let own: Vec<&nolos_ir::RailDecl> = m
         .rails
@@ -183,7 +184,7 @@ fn bindings_section(m: &Module, path: &str) -> String {
             out,
             "  {}: {{ timeoutMs: {} }},",
             json(&r.name),
-            rails::effective_timeout(r)
+            rails::effective_timeout(r, table)
         );
     }
     out.push_str("};\n\n");
@@ -336,8 +337,15 @@ fn entry(gen: &mut FnGen<'_>) -> Result<String, String> {
     ))
 }
 
-/// Module `path` of `package` as TypeScript. `source` names the file it came from.
-pub fn module(package: &Module, path: &str, source: &str, version: &str) -> Result<File, String> {
+/// Module `path` of `package` as TypeScript. `source` names the file it came from; `rails`
+/// `table` holds the adapters its bindings use (ADR-0062).
+pub fn module(
+    package: &Module,
+    path: &str,
+    source: &str,
+    version: &str,
+    table: &Rails,
+) -> Result<File, String> {
     let m = package.only(path);
     let hash = sha256(&nolos_ir::print(&m));
     let mut im = Imports::default();
@@ -387,7 +395,7 @@ pub fn module(package: &Module, path: &str, source: &str, version: &str) -> Resu
     }
     let types = types_section(&m, &mut im)?;
     let mut rails = rails_section(&m, &mut im, &modules)?;
-    rails.push_str(&bindings_section(&m, path));
+    rails.push_str(&bindings_section(&m, path, table));
     let sessions = sessions_section(&m, path, &mut im)?;
     let segments = segments_section(&durable, &hash, &modules, &mut im);
     let mut out = format!(
@@ -442,11 +450,12 @@ pub fn package(
     package: &Module,
     modules: &[(String, String)],
     version: &str,
+    table: &Rails,
 ) -> Result<Vec<File>, String> {
     let mut files = Vec::new();
     let mut manifest = Vec::new();
     for (path, source) in modules {
-        let file = module(package, path, source, version)?;
+        let file = module(package, path, source, version, table)?;
         let hash = file
             .text
             .split("nolos-ir-hash: ")
@@ -483,25 +492,26 @@ pub fn package(
     adapters.dedup();
     let mut clients = Vec::new();
     for name in adapters {
-        let b = nolos_rails::find(name)
-            .ok_or_else(|| format!("no built-in adapter `{name}` to generate a client for"))?;
+        let b = table
+            .find(name)
+            .ok_or_else(|| format!("no adapter `{name}` to generate a client for"))?;
         let file = rails::client(b, version);
         let _ = writeln!(
             index,
             "export * as rails_{} from \"./rails/{}.js\";",
-            emit::ident(b.stem()),
-            b.stem()
+            emit::ident(&b.stem),
+            b.stem
         );
         clients.push(format!(
             "    {{ \"adapter\": {}, \"file\": {}, \"source\": {} }}",
             json(name),
             json(&file.path),
-            json(&format!("rails/{}", b.file))
+            json(&b.source)
         ));
         files.push(file);
     }
     if !package.rails.is_empty() {
-        files.push(rails::bindings(&package.rails, version));
+        files.push(rails::bindings(&package.rails, version, table));
     }
     files.push(File {
         path: "index.ts".to_owned(),

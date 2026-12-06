@@ -163,11 +163,11 @@ pub(crate) fn hover(check: &PackageCheck, target: &Target, offset: u32) -> Optio
         Target::Item(d) => (item_text(checked, *d), None),
         Target::Name(res) => (res_text(checked, *res)?, None),
         Target::Op(rail, op) => {
-            let file = rail_file(p, *rail)?;
-            let sig = builtin::rail_text(file).and_then(|t| builtin::op_signature(t, op))?;
-            (sig, Some(format!("Defined by `rails/{file}`.")))
+            let src = adapter_source(check, rail_adapter(p, *rail)?)?;
+            let sig = builtin::op_signature(src.text(check)?, op)?;
+            (sig, Some(format!("Defined by `{}`.", src.shown())))
         }
-        Target::Adapter(package, name) => return adapter_hover(package, name),
+        Target::Adapter(package, name) => return adapter_hover(check, package, name),
     };
     let mut out = format!("```nolos\n{code}\n```");
     if let Some(s) = state {
@@ -261,36 +261,102 @@ fn res_text(checked: &Checked, res: Res) -> Option<String> {
     })
 }
 
-/// The hover of an adapter name: what it is, where it comes from, and that edits to its file
-/// are checked live in that file but do not change the package check (ADR-0055 L4).
-fn adapter_hover(package: &str, name: &str) -> Option<String> {
-    let builtin = nolos_rails::find(name)?;
-    let ops: Vec<&str> = builtin
+/// Where an adapter comes from: a built-in file, or one of the package's own (ADR-0062).
+enum AdapterSource {
+    /// A built-in adapter file, e.g. `gsma_mm_v1_2.rail.nolos`.
+    Builtin(&'static str),
+    /// A file of the package, as `nolos.toml` names it, and its id in the check.
+    Package { source: String, file: FileId },
+}
+
+impl AdapterSource {
+    /// The file's text: the compiled-in one, or the package's (unsaved text included).
+    fn text<'c>(&self, check: &'c PackageCheck) -> Option<&'c str> {
+        match self {
+            AdapterSource::Builtin(file) => builtin::rail_text(file),
+            AdapterSource::Package { file, .. } => check.sources.get(*file).map(|f| f.text()),
+        }
+    }
+
+    /// How hover names the file.
+    fn shown(&self) -> String {
+        match self {
+            AdapterSource::Builtin(file) => format!("rails/{file}"),
+            AdapterSource::Package { source, .. } => source.clone(),
+        }
+    }
+
+    /// Where `keyword name` is declared in it.
+    fn place(&self, check: &PackageCheck, keyword: &'static str, name: &str) -> Option<Place> {
+        match self {
+            AdapterSource::Builtin(file) => Some(Place::Rail {
+                file,
+                keyword,
+                name: name.to_owned(),
+            }),
+            AdapterSource::Package { file, .. } => {
+                let (s, e) = builtin::declaration(self.text(check)?, keyword, name)?;
+                Some(Place::Span(Span::new(*file, s, e)))
+            }
+        }
+    }
+}
+
+/// The file adapter `name` comes from.
+fn adapter_source(check: &PackageCheck, name: &str) -> Option<AdapterSource> {
+    let rails = &check.checked.as_ref()?.package.rails;
+    let f = rails.find(name)?;
+    if f.builtin {
+        return Some(AdapterSource::Builtin(nolos_rails::find(name)?.file));
+    }
+    // The package's files are kept by the path `nolos.toml`'s entry joins to its directory.
+    let file = check
+        .files
+        .iter()
+        .find(|(path, _)| path.ends_with(&f.source))
+        .map(|(_, id)| *id)?;
+    Some(AdapterSource::Package {
+        source: f.source.clone(),
+        file,
+    })
+}
+
+/// The hover of an adapter name: what it is and where it comes from. A built-in's edits are
+/// checked live in its file but do not change the package check (ADR-0055 L4); a package's own
+/// adapter file is part of the package, and editing it re-checks the package (ADR-0062).
+fn adapter_hover(check: &PackageCheck, package: &str, name: &str) -> Option<String> {
+    let rails = &check.checked.as_ref()?.package.rails;
+    let found = rails.find(name)?;
+    let ops = found
         .adapter
         .ops
         .iter()
-        .map(|o| o.name.as_str())
-        .collect();
+        .map(|o| format!("`{}`", o.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let origin = match adapter_source(check, name)? {
+        AdapterSource::Builtin(file) => format!(
+            "Built into this `nolos`, from `rails/{file}`. Edits to that file are checked live \
+             in its editor, but this package is checked against the built-in adapter: they \
+             take effect only in a `nolos` built from the edited file."
+        ),
+        AdapterSource::Package { source, .. } => format!(
+            "This package's own adapter, from `{source}` (`nolos.toml` `[rails] adapters`, \
+             ADR-0062). Edits to it re-check the package."
+        ),
+    };
     Some(format!(
-        "```nolos\nadapter {name} // {package}\n```\n\nOperations: {}.\n\nBuilt into this \
-         `nolos`, from `rails/{file}`. Edits to that file are checked live in its editor, but \
-         this package is checked against the built-in adapter: they take effect only in a \
-         `nolos` built from the edited file.",
-        ops.iter()
-            .map(|o| format!("`{o}`"))
-            .collect::<Vec<_>>()
-            .join(", "),
-        file = builtin.file,
+        "```nolos\nadapter {name} // {package}\n```\n\nOperations: {ops}.\n\n{origin}"
     ))
 }
 
-/// The adapter file of rail binding `rail`.
-fn rail_file(p: &Package, rail: DefId) -> Option<&'static str> {
+/// The adapter of rail binding `rail`.
+fn rail_adapter(p: &Package, rail: DefId) -> Option<&'static str> {
     match p.defs[rail].kind {
         DefKind::Rail {
             adapter: Res::Adapter { name, .. },
             ..
-        } => nolos_rails::find(name).map(|b| b.file),
+        } => Some(name),
         _ => None,
     }
 }
@@ -303,33 +369,24 @@ pub(crate) fn definition(check: &PackageCheck, target: &Target) -> Option<Place>
         Target::Binding(bid, l) => Some(Place::Span(p.bodies[*bid].locals[*l].name.span)),
         Target::Item(d) => Some(Place::Span(p.defs[*d].name.span)),
         Target::Expr(bid, e) => match &p.bodies[*bid].exprs[*e].kind {
-            ExprKind::Path { res, .. } => res_place(p, *res, Some(*bid)),
+            ExprKind::Path { res, .. } => res_place(check, *res, Some(*bid)),
             _ => None,
         },
-        Target::Name(res) => res_place(p, *res, None),
-        Target::Op(rail, op) => Some(Place::Rail {
-            file: rail_file(p, *rail)?,
-            keyword: "op",
-            name: op.clone(),
-        }),
-        Target::Adapter(_, name) => Some(Place::Rail {
-            file: nolos_rails::find(name)?.file,
-            keyword: "adapter",
-            name: (*name).to_owned(),
-        }),
+        Target::Name(res) => res_place(check, *res, None),
+        Target::Op(rail, op) => {
+            adapter_source(check, rail_adapter(p, *rail)?)?.place(check, "op", op)
+        }
+        Target::Adapter(_, name) => adapter_source(check, name)?.place(check, "adapter", name),
     }
 }
 
-fn res_place(p: &Package, res: Res, body: Option<BodyId>) -> Option<Place> {
+fn res_place(check: &PackageCheck, res: Res, body: Option<BodyId>) -> Option<Place> {
+    let p = &check.checked.as_ref()?.package;
     match res {
         Res::Local(l) => Some(Place::Span(p.bodies[body?].locals[l].name.span)),
         Res::Def(d) => Some(Place::Span(p.defs[d].name.span)),
         Res::PreludeType(t) => Some(Place::Prelude(t.as_str())),
-        Res::Adapter { name, .. } => Some(Place::Rail {
-            file: nolos_rails::find(name)?.file,
-            keyword: "adapter",
-            name: name.to_owned(),
-        }),
+        Res::Adapter { name, .. } => adapter_source(check, name)?.place(check, "adapter", name),
         Res::Module(ModRef::Package(m)) => {
             let file = p.modules.get(m.index())?.file;
             Some(Place::Span(Span::new(file, 0, 0)))

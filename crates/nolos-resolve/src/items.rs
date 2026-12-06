@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use nolos_diagnostics::{codes, Diagnostic, Label};
 use nolos_hir::{
-    builtin_package, Audit, Def, DefId, DefKind, Field, ModRef, ModuleId, Name, Namespace, Origin,
-    PreludeType, Res, Rounding, ScalarLit, SessionInput, Step, StepPart, TariffRow, TariffValue,
-    Ty, TyArg, TyId, TyKind, Visibility,
+    Audit, Def, DefId, DefKind, Field, ModRef, ModuleId, Name, Namespace, Origin, PreludeType, Res,
+    Rounding, ScalarLit, SessionInput, Step, StepPart, TariffRow, TariffValue, Ty, TyArg, TyId,
+    TyKind, Visibility,
 };
 use nolos_syntax::ast::{self, ItemKind, TariffVal, TypeBody, TypeExprKind};
 use nolos_syntax::Symbol;
@@ -418,7 +418,9 @@ impl Resolver<'_> {
             Res::Adapter { name, .. } => Some(name),
             _ => None,
         };
-        let found = adapter_name.and_then(nolos_rails::find).map(|b| &b.adapter);
+        let found = adapter_name
+            .and_then(|n| self.package.rails.find(n))
+            .map(|f| std::sync::Arc::clone(&f.adapter));
         let mut timeout = None;
         for opt in options {
             let name = self.ast(m).text(opt.name.symbol).to_owned();
@@ -429,7 +431,7 @@ impl Resolver<'_> {
                         continue;
                     };
                     // An adapter without a timeout gets `HttpRail`'s default, 30 s.
-                    let limit = found.and_then(|a| a.timeout_ms).unwrap_or(30_000);
+                    let limit = found.as_ref().and_then(|a| a.timeout_ms).unwrap_or(30_000);
                     if ms > limit {
                         let adapter_text = adapter_name.unwrap_or("its adapter");
                         self.error(
@@ -455,7 +457,10 @@ impl Resolver<'_> {
                             .collect(),
                         ast::RailVal::Lit(lit) => vec![self.ast(m).text(lit.text).to_owned()],
                     };
-                    if found.map_or(true, |a| adapter_value(a, &name) == words) {
+                    if found
+                        .as_ref()
+                        .map_or(true, |a| adapter_value(a, &name) == words)
+                    {
                         continue;
                     }
                     let adapter_text = adapter_name.unwrap_or("the adapter");
@@ -489,16 +494,7 @@ impl Resolver<'_> {
                     _ => self.scopes[m.index()]
                         .rail_packages
                         .iter()
-                        .filter_map(|p| builtin_package(p))
-                        .find_map(|p| {
-                            p.adapters
-                                .iter()
-                                .find(|a| *a == name)
-                                .map(|a| Res::Adapter {
-                                    package: p.path,
-                                    name: a,
-                                })
-                        }),
+                        .find_map(|p| self.package_adapter(p, name)),
                 }
             }
             [prefix @ .., name] => {

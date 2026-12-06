@@ -12,7 +12,7 @@
 // `NOLOS_REQUIRE_DIFF=1` so the suite cannot be skipped there).
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
@@ -418,12 +418,15 @@ async function scenario(
     return { status: res.status, text: () => res.text() };
   };
   const rails: Record<string, unknown> = {};
+  // The client file of each adapter, from the manifest: a package's own adapter file is named
+  // by its file, not its adapter (ADR-0062).
+  const manifest = JSON.parse(readFileSync(`${ROOT}${program.out}/nolos.manifest.json`, "utf8")) as {
+    rails: { adapter: string; file: string }[];
+  };
   for (const [binding, adapter] of sc.bindings as [string, string][]) {
-    // The client file of the adapter: `GsmaMM_v1_2` is `gsma_mm_v1_2`.
-    const file = readdirSync(`${ROOT}${program.out}/rails`).find(
-      (f) => f.endsWith(".ts") && f.replace(/[_.]|ts$/g, "") === adapter.replace(/_/g, "").toLowerCase(),
-    );
-    const mod = (await import(`${ROOT}${program.out}/rails/${(file ?? adapter).replace(/\.ts$/, "")}.js`)) as {
+    const file = manifest.rails.find((r) => r.adapter === adapter)?.file;
+    if (file === undefined) throw new Error(`no client for adapter ${adapter} in ${program.out}`);
+    const mod = (await import(`${ROOT}${program.out}/${file.replace(/\.ts$/, "")}.js`)) as {
       connect: (b: string, o: unknown) => unknown;
     };
     rails[binding] = mod.connect(binding, { baseUrl: `${server.base}/rail/${encodeURIComponent(binding)}`, fetch: via, timeoutMs: 25 });

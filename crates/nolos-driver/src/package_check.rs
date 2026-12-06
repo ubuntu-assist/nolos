@@ -14,9 +14,11 @@ use crate::{SourceModule, CONFIG_FILE};
 /// The result of [`check_package`].
 #[derive(Debug)]
 pub struct PackageCheck {
-    /// Every file read: the modules, then `nolos.toml`, then the signature files.
+    /// Every file read: the modules, then `nolos.toml`, then the package's own adapter files,
+    /// then the signature files.
     pub sources: SourceMap,
-    /// Each module, `nolos.toml` and each signature file, by path, with its id in `sources`.
+    /// Each module, `nolos.toml`, each adapter file of its own and each signature file, by
+    /// path, with its id in `sources`.
     pub files: Vec<(PathBuf, FileId)>,
     /// The checked package; `None` when `nolos.toml` is broken (N0909), which stops the check.
     pub checked: Option<Checked>,
@@ -97,7 +99,12 @@ pub fn check_package(
             let id = add(&mut sources, path, text.clone())?;
             files.push((path.clone(), id));
             match Config::parse(id, &text) {
-                Ok(config) => Some(config),
+                Ok(mut config) => {
+                    // The package's own adapter files, relative to nolos.toml (ADR-0062).
+                    let root = path.parent().unwrap_or(Path::new("."));
+                    files.extend(crate::read_adapters(&mut config, root, &mut sources, read));
+                    Some(config)
+                }
                 // N0909: the package cannot be checked meaningfully without its configuration.
                 Err(d) => {
                     return Ok(PackageCheck {

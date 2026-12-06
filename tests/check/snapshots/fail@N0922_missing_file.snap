@@ -1,0 +1,10 @@
+---
+source: crates/nolos-driver/tests/check.rs
+---
+error[N0922]: cannot read adapter file `rails/nowhere.rail.nolos`: entity not found
+  --> fail/N0922_missing_file/nolos.toml:3:13
+  |
+3 | adapters = ["rails/nowhere.rail.nolos"]
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^ named here
+  |
+  = help: the path is relative to nolos.toml; fix it, or remove the entry from `[rails] adapters` (ADR-0062)

@@ -1,0 +1,3 @@
+# A package adapter may not reuse a built-in adapter's name (ADR-0062 decision 2).
+[rails]
+adapters = ["rails/gsma_twin.rail.nolos"]

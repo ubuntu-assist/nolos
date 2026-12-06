@@ -1,0 +1,3 @@
+# Two of the package's adapter files may not declare the same adapter (ADR-0062).
+[rails]
+adapters = ["rails/mtn.rail.nolos", "rails/orange.rail.nolos"]

@@ -38,13 +38,23 @@ fn generate(modules: &[(String, PathBuf)]) -> Vec<nolos_codegen_ts::File> {
         });
     }
     let currencies = CurrencyTable::iso();
-    // The package's keyword tables (ADR-0056): `examples/` allows French.
-    let keywords = modules
-        .first()
-        .map(|(_, f)| nolos_driver::package_keywords(f).unwrap())
-        .unwrap_or_default();
+    // The package's keyword tables (ADR-0056: `examples/` allows French) and its own adapter
+    // files (ADR-0062), from its `nolos.toml`.
+    let config = modules.first().and_then(|(_, f)| {
+        let package = discover(f).unwrap();
+        let path = package.config?;
+        let text = fs::read_to_string(&path).unwrap();
+        let id = sources
+            .add(path.display().to_string(), text.clone())
+            .unwrap();
+        let mut config = nolos_driver::Config::parse(id, &text).unwrap();
+        nolos_driver::read_adapters(&mut config, &package.root, &mut sources, &|p| {
+            fs::read_to_string(p)
+        });
+        Some(config)
+    });
     let checked =
-        nolos_driver::check_with_keywords(&sources, &inputs, keywords, &currencies).unwrap();
+        nolos_driver::check_with_adapters(&sources, &inputs, config.as_ref(), &currencies).unwrap();
     let errors: Vec<_> = checked
         .diagnostics
         .iter()
@@ -60,9 +70,10 @@ fn generate(modules: &[(String, PathBuf)]) -> Vec<nolos_codegen_ts::File> {
             (path.clone(), rel.display().to_string())
         })
         .collect();
-    let files = nolos_codegen_ts::package(&ir, &named, "0.0.0").unwrap_or_else(|e| panic!("{e}"));
+    let files = nolos_codegen_ts::package(&ir, &named, "0.0.0", &checked.package.rails)
+        .unwrap_or_else(|e| panic!("{e}"));
     // Deterministic: generating again gives the same bytes.
-    let again = nolos_codegen_ts::package(&ir, &named, "0.0.0").unwrap();
+    let again = nolos_codegen_ts::package(&ir, &named, "0.0.0", &checked.package.rails).unwrap();
     assert_eq!(files, again, "TypeScript generation is not deterministic");
     for (path, _) in modules {
         let file = files
@@ -143,6 +154,25 @@ fn the_examples_generate_their_golden_files() {
         .collect();
     let files = generate(&modules);
     golden(&out_dir().join("examples"), &files);
+}
+
+/// A package with its own adapter file (ADR-0062): its client is generated from that file, and
+/// `npm test` type-checks it with the rest of `tests/codegen/ts/out/`.
+#[test]
+fn a_package_adapter_generates_its_client() {
+    let package = discover(&root().join("tests/packages/user_adapter")).unwrap();
+    let files = generate(&package.modules);
+    let client = files
+        .iter()
+        .find(|f| f.path == "rails/gsma_cm.ts")
+        .expect("the package adapter's client");
+    assert!(client.text.contains("adapter: \"GsmaMM_v1_2_CM\""));
+    assert!(client.text.contains("notFoundFinalAfterMs: 90000"));
+    assert!(
+        !files.iter().any(|f| f.path == "rails/gsma_mm_v1_2.ts"),
+        "only the adapters the bindings use get a client"
+    );
+    golden(&out_dir().join("user_adapter"), &files);
 }
 
 #[test]

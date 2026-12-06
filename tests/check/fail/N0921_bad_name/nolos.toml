@@ -1,0 +1,3 @@
+# A package adapter file is named `<name>.rail.nolos`, `<name>` a lowercase import path segment (ADR-0062).
+[rails]
+adapters = ["rails/MTN-cm.rail.nolos"]

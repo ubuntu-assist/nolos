@@ -626,10 +626,10 @@ plain `Outcome` there (N0902). `custody = outbound` operations take a `Hold`, an
 `R::expect(amount, expires = D)` (§5, N0903, N0308).
 
 **Collection accounts.** Each rail binding `R` has its own collection account (ADR-0023); two
-bindings of the same adapter never share one. `nolos.toml` will configure it under `[rails]`, in
-ADR-0037's shape, with `collection_account` as an optional key:
-`[rails] mtn = { path = "rails/mtn_momo.rail.nolos", collection_account = "…" }`. Until user
-adapters land, the runtime derives the account from the binding, `K:${binding}`. The runtime keeps one sub-account per currency (`K_{R,c}`), and
+bindings of the same adapter never share one. `nolos.toml` will configure it per binding,
+`[rails.MTN_MoMo] collection_account = "…"`; until then the runtime derives the account from the
+binding, `K:${binding}`. A package's own adapter files are listed beside it, as
+`[rails] adapters = ["rails/mtn_cm.rail.nolos"]`, and imported as `rails::mtn_cm` (ADR-0062). The runtime keeps one sub-account per currency (`K_{R,c}`), and
 `owed`, `U` and settlement are per currency (ADR-0025). `R::collection` has type `CollectionAccount`, a handle distinct
 from `Wallet` and `Account`. Programs can name it (for example in journal entries) but cannot
 move money in or out of it:

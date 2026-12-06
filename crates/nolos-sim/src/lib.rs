@@ -164,6 +164,8 @@ pub struct Program {
     pub ledger_ms: i128,
     /// What one `fx::quote` costs it (`[fx] quote_latency`).
     pub fx_quote_ms: i128,
+    /// The adapters its rail bindings use: the built-ins and the package's own (ADR-0062).
+    pub rails: nolos_rails::Rails,
 }
 
 impl Program {
@@ -179,6 +181,7 @@ impl Program {
             step_limit: None,
             ledger_ms: 50,
             fx_quote_ms: 1_000,
+            rails: nolos_rails::Rails::builtin().unwrap_or_default(),
         }
     }
 
@@ -189,7 +192,7 @@ impl Program {
         let own = decl.and_then(|r| r.timeout_ms);
         let adapter = decl.and_then(|r| {
             let name = r.adapter.rsplit("::").next().unwrap_or(&r.adapter);
-            nolos_rails::find(name).and_then(|b| b.adapter.timeout_ms)
+            self.rails.find(name).and_then(|b| b.adapter.timeout_ms)
         });
         i128::from(own.or(adapter).unwrap_or(30_000))
     }

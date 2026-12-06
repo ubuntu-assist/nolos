@@ -53,9 +53,10 @@ impl P {
     }
 }
 
-/// The operation `op` of adapter `adapter`, as loaded from its `*.rail.nolos` file (ADR-0037).
-fn adapter_op(adapter: &str, op: &str) -> Option<&'static OpDef> {
-    nolos_rails::find(adapter)?.adapter.op(op)
+/// The operation `op` of adapter `adapter`, as loaded from its `*.rail.nolos` file (ADR-0037):
+/// a built-in, or one of the package's own (ADR-0062).
+fn adapter_op<'p>(package: &'p nolos_hir::Package, adapter: &str, op: &str) -> Option<&'p OpDef> {
+    package.rails.find(adapter)?.adapter.op(op)
 }
 
 impl<'p> Checker<'p> {
@@ -553,7 +554,7 @@ impl<'p> Checker<'p> {
             let h = self.inf.rigid();
             return self.intern(Ty::Collection(rail, c, h));
         }
-        let Some(def) = adapter_op(adapter, &op_text) else {
+        let Some(def) = adapter_op(self.p, adapter, &op_text) else {
             self.no_member(
                 op.span,
                 &op_text,

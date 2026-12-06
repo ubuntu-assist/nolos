@@ -3512,6 +3512,129 @@ includes hold states (ADR-0055).
 This supersedes the last sentence of ADR-0055's hover decision ("While an earlier phase has
 errors, hover says the state is not computed").
 
+## ADR-0062 — Pilot precondition P1: the adapter decisions (D1–D20), and a package's own adapter files (P1.1)
+**Status:** Accepted (prompt 50: the user's answers to `docs/p1-plan.md`, which approve D1–D20
+as recommended, with changes to D6, D11, D13 and D19/D20)
+**Context:** `docs/p1-plan.md` (prompt 49) breaks pilot precondition P1 into sub-items and
+lists twenty decisions that no ADR settled. This ADR records the answers. It also records how
+P1.1 (a package's own adapter files) is built, because that work made design choices of its
+own.
+
+**Decision, part A: the answers.**
+- **D1.** `nolos.toml` lists the package's adapter files as `[rails] adapters = ["rails/mtn_cm.rail.nolos"]`,
+  with paths relative to `nolos.toml`. A program imports one as `import rails::<stem>`, where
+  the stem is the file name without `.rail.nolos`, as for the built-ins. This supersedes
+  ADR-0037's planned shape, `[rails] mtn = { path = …, collection_account = … }`. The
+  collection account stays planned under `[rails.<Binding>] collection_account`.
+- **D2.** A package adapter may not reuse a built-in adapter's name, or the name of another of
+  the package's adapters (N0920).
+- **D3.** A binding's base URL, secrets and callback URL are given to `connect(binding, options)`
+  at deployment, never in source or `nolos.toml`.
+- **D4.** Adapter files get diagnostics in the editor. The recommendation said formatting
+  would come later, but `nolos fmt` already formats any adapter file (ADR-0054), so nothing is
+  deferred.
+- **D5.** The time of the first failure report is durable per key (`first_abort_at`) and
+  journaled as `abort_reported`.
+- **D6 (changed).** A failure becomes final by time only. The delay, `abort_final_after`, is
+  declared per adapter and is required whenever `aborts_final = false`. There is no
+  runtime-wide default.
+- **D7.** No new check for an `until` that comes before a failure is final. The runtime
+  journals `until_before_abort_final` once per row.
+- **D8.** Callbacks reach the framework-free handler `rt.callbacks.handle(binding, req)`.
+  `@nolos/runtime` ships a `node:http` adapter at `POST|PUT /nolos/callbacks/<binding>`, one
+  path per binding. The host owns the server.
+- **D9.** The optional adapter setting `callback_header` (for example `X-Callback-URL`) sends
+  the callback URL, which comes from `connect()`. Without it, the URL is registered with the
+  rail out of band.
+- **D10.** Each operation has a `callback { key = …, status = …, … }` block, read like
+  `response`. `key` is required and may be read from a header. A callback without a key is
+  refused (400).
+- **D11 (changed).** `callback_auth` is one of `hmac_sha256(header, over = body)`,
+  `jws(header)`, `mtls` or `none`.
+  - Secrets come from `connect()`, and signatures are compared in constant time.
+  - A failed check answers 401, is journaled as `callback_rejected`, and changes nothing.
+  - `none` is accepted only under `@test` and the simulator. A production `connect()` of a
+    binding whose adapter declares `none` throws at construction, naming the binding. Both
+    paths are tested.
+- **D12.** A callback is a hint, never evidence.
+  - For a `Pending` hold, it makes the reconciliation due now.
+  - A deposit is recorded only when the callback is authenticated (not `none`) and a lookup
+    confirms the key with that amount.
+- **D13 (changed).** The durable `callback_events` dedupe applies to every auth method. The
+  5-minute timestamp window applies only to methods that sign a timestamp (`hmac_sha256`,
+  `jws`), not to `mtls`.
+- **D14.** The answer to the rail:
+  - 200 once the callback is recorded;
+  - 401 for a bad signature;
+  - 400 for an unreadable body or a missing key;
+  - 200, journaled `callback_unknown_key`, for a key we do not know.
+- **D15.** A callback that arrives before the request's own answer is recorded and acted on
+  later. A later `defer` row then runs at once.
+- **D16.** A report that contradicts a final answer opens a reconciliation exception
+  (`cause = "rail_contradiction"`), is journaled and pages the pilot owner. No money moves
+  automatically.
+- **D17.** One contradiction per `(binding, key, reported fate)`.
+- **D18.** Corpus entry 2 keeps its failing program. The corrected program becomes a passing
+  simulator test beside it.
+- **D19/D20 (changed).** FX `rate_source` moves to the Post-M5 backlog, and P1 is done without
+  it (P1 is P1.1–P1.5). When it is built, it is `[fx] rate_source` in `nolos.toml`.
+- **Open with the operator** (pilot plan §1):
+  - how its GSMA endpoint authenticates callbacks;
+  - whether it sends `X-Callback-URL` callbacks or needs a URL registered in advance.
+
+**Decision, part B: a package's own adapter files (P1.1).**
+1. **Loading.** Each file in `[rails] adapters` is read into the package's sources and loaded
+   with the built-ins' loader and checks. Its errors (N0902–N0914, N0917) are the package's
+   diagnostics, with spans in that file; a broken built-in is still an internal error.
+   - Another shape of `[rails] adapters` is N0909.
+   - A file that cannot be read is N0922, at its entry in `nolos.toml`.
+   - A file name that is not `<name>.rail.nolos` with `<name>` matching `[a-z][a-z0-9_]*`, or
+     whose import path another file already has (a built-in's included), is N0921.
+   - A repeated adapter name is N0920 (D2).
+2. **One table per package.** `nolos_rails::Rails` holds the built-ins, then the package's own
+   files.
+   - Resolution builds the HIR `Package::rails` from it. Imports, the type checker, the budget
+     analysis and the language server read adapters there.
+   - The IR still names an adapter by its import path, `rails::<stem>::<Name>`. The TypeScript
+     backend (`package`, `module`) and the simulator (`Program::rails`) take the table beside
+     the IR, as they read the built-ins before. An adapter is an external schema, not the AST,
+     so ground rule 7 holds.
+   - A `.kir` file alone knows only the built-ins.
+3. **Names.** Resolution names adapters as `&'static str`. A package adapter's name and import
+   path are interned once per distinct text for the life of the process.
+4. **Generated code.**
+   - A package adapter's client is `rails/<stem>.ts`.
+   - Its manifest `source` is the path as `nolos.toml` writes it.
+   - The differential harness finds each binding's client through the manifest, not by
+     guessing a file name from the adapter name.
+5. **Commands.** `nolos check`, `build`, `test`, `sim serve` and `ir` read the files. `nolos ir`
+   also uses the package's keyword tables now; it used English before.
+6. **Language server.** A package adapter file is part of its package:
+   - the package check publishes its diagnostics, unsaved text included, and editing it
+     re-checks the package;
+   - hover on the adapter says which file it comes from;
+   - go-to-definition of the adapter or of an operation opens that file.
+
+   Built-in files keep ADR-0055 L4: they are loaded on their own, and editing them does not
+   change the package check.
+
+**Guarantees affected:** none weakened. A package adapter passes every loader check a built-in
+does. A broken one stops the package from compiling, like any error.
+
+**Consequences:**
+- Code: `nolos-rails` (`registry.rs`), `nolos-hir` (`Package::rails`), `nolos-resolve`
+  (`resolve_with`), the type checker, budgets, `nolos-driver` (`adapters.rs`, `Config::adapters`,
+  `check_with_adapters`), `nolos-codegen-ts`, `nolos-sim`, the CLI, `nolos-lsp` and `diff.test.ts`.
+- Codes N0920, N0921 and N0922.
+- Docs: `01` §11 (collection accounts), `04` §6, `08` §1, `09`, `docs/p1-plan.md`, the pilot
+  plan and the roadmap.
+- Tests:
+  - `tests/packages/user_adapter` is checked, built, type-checked under `tsc --strict`, run by
+    `nolos test` and served to the differential suite;
+  - `tests/check/fail/N092*` and `N0913_package_adapter`;
+  - `crates/nolos-driver/tests/adapters.rs`, which runs every loader case as a package adapter;
+  - an LSP protocol test.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

@@ -1,0 +1,10 @@
+{
+  "nolos": "0.0.0",
+  "crashSafe": true,
+  "modules": [
+    { "module": "pay", "file": "pay.ts", "source": "tests/packages/user_adapter/pay.nolos", "irHash": "4c8eb8101c24916ebc5db878c208bba5e08289bf563e4ad6aa0795cf1077dade" }
+  ],
+  "rails": [
+    { "adapter": "GsmaMM_v1_2_CM", "file": "rails/gsma_cm.ts", "source": "rails/gsma_cm.rail.nolos" }
+  ]
+}

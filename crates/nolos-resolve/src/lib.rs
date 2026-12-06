@@ -29,6 +29,7 @@ use std::collections::HashMap;
 use nolos_currency::CurrencyTable;
 use nolos_diagnostics::{Code, Diagnostic, Label};
 use nolos_hir::{DefId, ModuleId, Package, Res};
+use nolos_rails::Rails;
 use nolos_span::{FileId, Span};
 use nolos_syntax::{ast, Symbol};
 
@@ -56,10 +57,22 @@ pub struct Resolved {
 
 /// Resolves every name in `modules`, which form one package.
 pub fn resolve(modules: &[ModuleInput<'_>], currencies: &CurrencyTable) -> Resolved {
+    resolve_with(modules, currencies, Rails::builtin().unwrap_or_default())
+}
+
+/// [`resolve`] with the adapters `rails`: the built-ins and the package's own (ADR-0062).
+pub fn resolve_with(
+    modules: &[ModuleInput<'_>],
+    currencies: &CurrencyTable,
+    rails: Rails,
+) -> Resolved {
     let mut r = Resolver {
         inputs: modules,
         currencies,
-        package: Package::default(),
+        package: Package {
+            rails,
+            ..Package::default()
+        },
         diagnostics: Vec::new(),
         scopes: Vec::new(),
         accounts: Vec::new(),

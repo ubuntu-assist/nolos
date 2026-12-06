@@ -1,5 +1,6 @@
 //! `nolos.toml`: the `[accounts]` table and its check against `account` declarations
-//! (ADR-0026, N0907, N0908). Other tables are read by later milestones.
+//! (ADR-0026, N0907, N0908), and the package's own adapter files (`[rails] adapters`,
+//! ADR-0062). Other tables are read by later milestones.
 
 use nolos_diagnostics::{codes, Diagnostic, Label};
 use nolos_hir::{DefId, Package};
@@ -27,6 +28,20 @@ pub struct Config {
     /// `[escalation]`: maker-checker thresholds and policy destinations (ADR-0058), validated
     /// by [`crate::escalation::check`].
     pub escalation: Option<crate::escalation::EscalationConfig>,
+    /// `[rails] adapters`: the package's own adapter files, in order (ADR-0062). Each one's
+    /// text is read into the package's sources by [`crate::read_adapters`] before the check.
+    pub adapters: Vec<AdapterEntry>,
+}
+
+/// One `[rails] adapters` entry: `"rails/mtn_cm.rail.nolos"`, relative to `nolos.toml`.
+#[derive(Clone, Debug)]
+pub struct AdapterEntry {
+    /// The path as written.
+    pub path: String,
+    /// The string in `nolos.toml`.
+    pub span: Span,
+    /// The file once read: its id in the sources, or why it could not be read (N0922).
+    pub file: Option<Result<FileId, String>>,
 }
 
 /// The locales the runtime renders amounts in (ADR-0034 decision 4).
@@ -120,6 +135,7 @@ impl Config {
         let amount_max = amount_max(file, &table)?;
         let keywords = keywords(file, &table)?;
         let escalation = crate::escalation::parse(file, &table)?;
+        let adapters = adapters(file, &table)?;
         Ok(Config {
             file,
             accounts,
@@ -128,8 +144,65 @@ impl Config {
             amount_max,
             keywords,
             escalation,
+            adapters,
         })
     }
+}
+
+/// `[rails] adapters = ["rails/mtn_cm.rail.nolos", …]` (ADR-0062). Another shape is N0909. The
+/// `[rails.<Binding>]` tables beside it are left alone.
+fn adapters(
+    file: FileId,
+    table: &toml::Spanned<DeTable<'_>>,
+) -> Result<Vec<AdapterEntry>, Box<Diagnostic>> {
+    let help = "list the package's adapter files, relative to nolos.toml: \
+                `[rails]` then `adapters = [\"rails/mtn_cm.rail.nolos\"]` (ADR-0062)";
+    let Some((key, rails)) = table
+        .get_ref()
+        .iter()
+        .find(|(k, _)| k.get_ref().as_ref() == "rails")
+    else {
+        return Ok(Vec::new());
+    };
+    let DeValue::Table(rails) = rails.get_ref() else {
+        return Err(malformed(
+            file,
+            Some(key.span()),
+            "`rails` in nolos.toml must be a table".to_owned(),
+            help,
+        ));
+    };
+    let Some((_, list)) = rails
+        .iter()
+        .find(|(k, _)| k.get_ref().as_ref() == "adapters")
+    else {
+        return Ok(Vec::new());
+    };
+    let DeValue::Array(items) = list.get_ref() else {
+        return Err(malformed(
+            file,
+            Some(list.span()),
+            "`rails.adapters` in nolos.toml must be a list of paths".to_owned(),
+            help,
+        ));
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let DeValue::String(path) = item.get_ref() else {
+            return Err(malformed(
+                file,
+                Some(item.span()),
+                "each `rails.adapters` entry in nolos.toml must be a path string".to_owned(),
+                help,
+            ));
+        };
+        out.push(AdapterEntry {
+            path: path.to_string(),
+            span: span(file, item.span()),
+            file: None,
+        });
+    }
+    Ok(out)
 }
 
 /// `[package] keywords = "en" | "fr"` (ADR-0056); any other value is N0909.

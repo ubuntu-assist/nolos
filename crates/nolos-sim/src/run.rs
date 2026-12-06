@@ -74,7 +74,7 @@ impl<'p> Sim<'p> {
             .collect();
         let w = World {
             now: 1_000,
-            rails: crate::rails::Rails::new(&bindings)?,
+            rails: crate::rails::Rails::new(&bindings, &p.rails)?,
             ..World::default()
         };
         Ok(Sim {

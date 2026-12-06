@@ -493,6 +493,77 @@ fn adapter_files_get_live_loader_diagnostics_only() {
     c.shutdown();
 }
 
+/// A package's own adapter file (`nolos.toml` `[rails] adapters`, ADR-0062) is part of the
+/// package: its loader errors are published to it by the package check, editing it re-checks
+/// the package, and hover and definition lead into it.
+#[test]
+fn a_package_adapter_file_is_checked_with_its_package() {
+    let fixture = repo().join("tests/packages/user_adapter");
+    let dir = temp_package("package-adapter");
+    fs::create_dir_all(dir.join("rails")).unwrap();
+    for f in ["nolos.toml", "pay.nolos", "rails/gsma_cm.rail.nolos"] {
+        fs::copy(fixture.join(f), dir.join(f)).unwrap();
+    }
+    let pay = dir.join("pay.nolos");
+    let adapter = dir.join("rails/gsma_cm.rail.nolos");
+    let pay_text = fs::read_to_string(&pay).unwrap();
+    let good = fs::read_to_string(&adapter).unwrap();
+    let mut c = Client::start(&[&dir], false);
+    c.open(&pay, &pay_text);
+    assert_eq!(c.diagnostics(&uri(&pay)), Vec::<Value>::new());
+    assert_eq!(c.diagnostics(&uri(&adapter)), Vec::<Value>::new());
+
+    // Hover and definition of the adapter and of an operation lead into the package's file.
+    let value = |h: &Value| h["contents"]["value"].as_str().unwrap_or("").to_owned();
+    let (l, ch) = at(&pay_text, "GsmaMM_v1_2_CM", 0, 2);
+    let h = value(&c.hover(&pay, l, ch));
+    assert!(
+        h.contains("adapter GsmaMM_v1_2_CM // rails::gsma_cm"),
+        "{h}"
+    );
+    assert!(
+        h.contains("This package's own adapter, from `rails/gsma_cm.rail.nolos`"),
+        "{h}"
+    );
+    let d = c.definition(&pay, l, ch);
+    assert_eq!(d["uri"], uri(&adapter).as_str());
+    assert_eq!(text_of(&good, &d["range"]), "GsmaMM_v1_2_CM");
+    let (l, ch) = at(&pay_text, "::credit", 0, 3);
+    let h = value(&c.hover(&pay, l, ch));
+    assert!(h.contains("op credit(hold: Hold<C, h>"), "{h}");
+    assert!(h.contains("Defined by `rails/gsma_cm.rail.nolos`"), "{h}");
+    let d = c.definition(&pay, l, ch);
+    assert_eq!(d["uri"], uri(&adapter).as_str());
+    assert_eq!(text_of(&good, &d["range"]), "credit");
+
+    // A broken edit: the loader's error is published to the adapter file, and the program
+    // that binds the adapter loses it.
+    c.open(&adapter, &good);
+    let broken = good.replace(
+        "  max_status_polls = 20",
+        "  max_status_polls = 20\n  max_status_polls = 30",
+    );
+    c.change(&adapter, 2, &broken);
+    let ds = loop {
+        let ds = c.diagnostics(&uri(&adapter));
+        if !ds.is_empty() {
+            break ds;
+        }
+    };
+    assert_eq!(summary(&ds)[0].0, "N0913", "{ds:?}");
+    assert_eq!(summary(&ds)[0].1, 7, "{ds:?}");
+    // Fixed again: both files are clean.
+    c.change(&adapter, 3, &good);
+    loop {
+        if c.diagnostics(&uri(&adapter)).is_empty() {
+            break;
+        }
+    }
+    let (l, ch) = at(&pay_text, "GsmaMM_v1_2_CM", 0, 2);
+    assert!(value(&c.hover(&pay, l, ch)).contains("rails::gsma_cm"));
+    c.shutdown();
+}
+
 #[test]
 fn unknown_requests_are_method_not_found() {
     let dir = temp_package("unknown");

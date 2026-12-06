@@ -249,7 +249,12 @@ pub(crate) fn load(paths: &[PathBuf]) -> Result<Loaded, u8> {
         .as_deref()
         .map(|c| read_config(c, &mut sources))
     {
-        Some(Ok(c)) => Some(c),
+        Some(Ok(mut c)) => {
+            // The package's own adapter files (ADR-0062).
+            let read = |p: &Path| fs::read_to_string(p);
+            nolos_driver::read_adapters(&mut c, &package.root, &mut sources, &read);
+            Some(c)
+        }
         Some(Err(())) => return Err(EXIT_ERRORS),
         None => None,
     };
@@ -278,6 +283,7 @@ pub(crate) fn load(paths: &[PathBuf]) -> Result<Loaded, u8> {
         }
     };
     let mut program = Program::new(ir);
+    program.rails = checked.package.rails.clone();
     // The latency meter charges what the budget analysis costs (ADR-0051 decision D6).
     if let Some(c) = &config {
         program.ledger_ms = i128::from(c.latencies.ledger_ms);

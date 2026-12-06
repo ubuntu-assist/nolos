@@ -118,8 +118,11 @@ latency = "50ms"
 [currencies]             # `max`: the largest amount in minor units, for N0602 (ADR-0052);
 XAF = { scale = 0, max = "10000000" }   # `scale` overrides are planned (`01` §3.1)
 
-[rails]                  # planned: user adapters (ADR-0037); `collection_account` is optional
-mtn = { path = "rails/mtn_momo.rail.nolos", collection_account = "acct:mtn-collection" }
+[rails]                  # the package's own adapter files, imported as `rails::<stem>` (ADR-0062)
+adapters = ["rails/mtn_cm.rail.nolos"]
+
+[rails.MTN_MoMo]         # planned: a binding's collection account (`01` §11)
+collection_account = "acct:mtn-collection"
 
 [accounts]               # house accounts declared in source, mapped to ledger ids (ADR-0026)
 revenue = "acct:revenue"
