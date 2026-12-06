@@ -3,6 +3,15 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- P3 (independent owned-list check) is done: CI green on `a0cad3a`. All four pilot
+  preconditions but P1 are done.
+- `nolos-sim`'s `run.rs` is split below 800 lines. The network steps between segments (a
+  request, a status lookup, an FX quote) and their deposit checks moved to `network.rs`. No
+  behaviour changed: the soundness results
+  at three seeds of 10k cases each are identical to before the split.
+- P1 plan (`docs/p1-plan.md`): the adapters precondition in six ordered sub-items with sizes,
+  tests and twenty design decisions with recommendations, callback security among them.
+  Waiting for answers. No P1 code yet.
 - **Independent owned-list check (pilot precondition P3, ADR-0060).** `nolos-sim` now has a
   witness (`ownership.rs`). It works out what each run owns from the instructions it executes:
   what each operation creates, moves to a defer row or the escalation queue, and consumes. It

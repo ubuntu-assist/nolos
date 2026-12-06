@@ -205,10 +205,10 @@ done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 
 - [x] Differential testing on PGlite and Postgres, not only the in-memory ledger (before the
       pilot gate; M4 review R5). P2, prompt 47: every program on memory, PGlite and Postgres in
       the `differential` job; green in CI on `ec0dc4d`, 2026-12-05
-- [ ] Independent owned-list check: at every stop and checkpoint, `nolos-sim` compares the IR's
+- [x] Independent owned-list check: at every stop and checkpoint, `nolos-sim` compares the IR's
       `live` and `owned` lists with its own live-token tracking; any difference is a P0, and it
       runs in the soundness suite (before the pilot gate; M4 review R5). P3, prompt 48,
-      ADR-0060: implemented; tick when CI is green on the commit
+      ADR-0060: green in CI on `a0cad3a`, 2026-12-06
 - [x] Escalation resolution (P4, prompt 43; ADR-0058, accepted in prompt 44; green in CI and
       Nightly on `0e627a3`, 2026-12-05): the
       `EscalationQueue` resolve API for holds, collections (shrinks `owed(K)`, ADR-0023),

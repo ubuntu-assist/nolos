@@ -19,6 +19,7 @@ mod insts;
 mod interp;
 pub mod json;
 pub mod ledger;
+mod network;
 pub mod ownership;
 pub mod rails;
 pub mod resolve;
