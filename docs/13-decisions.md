@@ -3472,6 +3472,46 @@ run time.
 stop, fallback, scheduler and resolution; `check::after`), `10-testing.md` §3, the pilot plan
 (P3), `11-roadmap.md`, the CHANGELOG.
 
+## ADR-0061 — Hover hold states per flow while the package has errors elsewhere
+**Status:** Accepted (prompt 50; the user's decision)
+**Context:** ADR-0055 builds hold states for hover from MIR, which exists only when the whole
+package has no errors (ADR-0029). `examples/` keeps `offline.nolos`'s errors until M8
+(ADR-0026), so hovering `hold` anywhere in `examples/p2p.nolos` said "not computed while the
+package has errors (N0916)" on every line, from the repository root as from `examples/`. That
+blocks M5's Accept line ("LSP shows diagnostics live in VS Code on all examples"), whose hover
+includes hold states (ADR-0055).
+
+**Decision:**
+1. **Clean definitions.** When the package has errors, the driver works out which definitions
+   are clean. A definition is clean when:
+   - no error diagnostic's primary span lies inside it;
+   - no local or pattern of its body is typed as an error;
+   - every definition it names is clean too, transitively: types, calls, rails, accounts and
+     variants.
+
+   Expressions are left out of the second rule, because a callee path such as
+   `Switch::transfer` or `Ok` is typed as an error on purpose.
+2. **Per-flow MIR, for the editor only.** `Checked::flow_mir` is the MIR of each clean flow and
+   fn (`nolos_mir::build_some`). It is built only when `Checked::mir` is not. Hover reads
+   `mir`, else `flow_mir`. No check runs on `flow_mir` and no backend sees it. Linearity,
+   exhaustiveness and the other MIR checks still need the whole package to compile, and N0916
+   still says they did not run (ADR-0038).
+3. **What hover says.** A flow that is not clean shows "Hold state: not computed while this
+   flow, or something it names, has errors (N0916)". Hover in a clean flow shows its states as
+   it does in a package with no errors.
+
+**Guarantees affected:** none. Hover is advice, and no check or backend reads `flow_mir`.
+
+**Consequences:** `nolos-mir` (`build_some`), `nolos-driver` (`clean.rs`,
+`Checked::flow_mir`), `nolos-lsp` (hover). Protocol tests:
+- from the repository root, `hold` in `examples/p2p.nolos` on lines 6, 8 and 11 is
+  `Reserved`, `Pending` and `Pending`;
+- a flow with its own error shows N0916;
+- a flow calling a fn with an error shows N0916, and the clean flow beside it keeps its states.
+
+This supersedes the last sentence of ADR-0055's hover decision ("While an earlier phase has
+errors, hover says the state is not computed").
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

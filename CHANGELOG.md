@@ -3,6 +3,12 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **Hover hold states while the package has errors elsewhere (ADR-0061).** Hovering `hold` in
+  `examples/p2p.nolos` used to say "not computed while the package has errors (N0916)" on every
+  line, because `offline.nolos` keeps its M8 errors. The driver now lowers each flow and fn that
+  has no error and names nothing with one (`Checked::flow_mir`, for the editor only). A flow
+  with an error, or calling something with one, still shows N0916. Linearity and the other MIR
+  checks still need the whole package to compile.
 - P3 (independent owned-list check) is done: CI green on `a0cad3a`. All four pilot
   preconditions but P1 are done.
 - `nolos-sim`'s `run.rs` is split below 800 lines. The network steps between segments (a

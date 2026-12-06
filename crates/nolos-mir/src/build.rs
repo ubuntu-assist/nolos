@@ -13,11 +13,26 @@ use crate::*;
 
 /// Lowers every flow and fn of a package with no errors.
 pub fn build(package: &Package, types: &Typeck, tcx: &mut TyCtxt) -> Mir {
+    build_some(package, types, tcx, &|_| true)
+}
+
+/// Lowers the flows and fns that `keep` selects. A package with errors elsewhere may be lowered
+/// this way only for flows that, with everything they name, have none: the editor's hold states
+/// (ADR-0061). The checks and the backends use [`build`] of a package with no errors.
+pub fn build_some(
+    package: &Package,
+    types: &Typeck,
+    tcx: &mut TyCtxt,
+    keep: &dyn Fn(hir::DefId) -> bool,
+) -> Mir {
     let mut mir = Mir::default();
     for (def, data) in package.defs.iter() {
         let (DefKind::Flow(sig) | DefKind::Fn(sig)) = &data.kind else {
             continue;
         };
+        if !keep(def) {
+            continue;
+        }
         let Some(body_types) = types.bodies.get(sig.body) else {
             continue;
         };

@@ -6,6 +6,7 @@
 
 #![deny(unsafe_code)]
 
+mod clean;
 mod config;
 pub mod escalation;
 mod package;
@@ -80,6 +81,10 @@ pub struct Checked {
     pub types: Typeck,
     /// The MIR, if the package has no errors (ADR-0029).
     pub mir: Option<Mir>,
+    /// When the package has errors: the MIR of each flow and fn that has none and names
+    /// nothing that has one (ADR-0061), for the editor's hold states only. No check runs on it
+    /// and no backend sees it. `None` when [`Checked::mir`] was built.
+    pub flow_mir: Option<Mir>,
     /// Every diagnostic of every phase, in phase order, then source order.
     pub diagnostics: Vec<Diagnostic>,
     /// The checker's worst case of each flow with a `within` deadline, in milliseconds
@@ -184,6 +189,10 @@ fn run(
     }
     let mir = (!diagnostics.iter().any(Diagnostic::is_error))
         .then(|| nolos_mir::build(&resolved.package, &types, &mut tcx));
+    let flow_mir = mir.is_none().then(|| {
+        let clean = clean::clean_defs(&resolved.package, &types, &tcx, &diagnostics);
+        nolos_mir::build_some(&resolved.package, &types, &mut tcx, &|d| clean.contains(&d))
+    });
     let mut wcet = BTreeMap::new();
     if let Some(mir) = &mir {
         diagnostics.extend(nolos_check::recursion::check(&resolved.package, mir));
@@ -233,6 +242,7 @@ fn run(
         tcx,
         types,
         mir,
+        flow_mir,
         diagnostics,
         wcet,
     })

@@ -291,15 +291,83 @@ fn hover_shows_types_and_hold_states() {
     let h = value(&c.hover(&p2p, l, ch));
     assert!(h.contains("op transfer(hold: Hold<C, h>"), "{h}");
 
-    // Hold states need the later checks: while an earlier phase fails, hover says so.
+    // A flow with an error of its own has no hold states (ADR-0061); the other module's flow
+    // keeps them.
     let broken = p2p_text.replace("amt: Amount<XAF, 0>", "amt: Amount<XAF, 0>, oops: Nope");
     c.change(&p2p, 2, &broken);
     let (l, ch) = at(&broken, "hold.post", 0, 0);
     let h = value(&c.hover(&p2p, l, ch));
     assert!(
-        h.contains("not computed while the package has errors"),
+        h.contains("not computed while this flow, or something it names, has errors (N0916)"),
         "{h}"
     );
+    let (l, ch) = at(MAYBE, "escalate(hold)", 0, 9);
+    let h = value(&c.hover(&maybe, l, ch));
+    assert!(h.contains("Hold state here: `Reserved or Pending`"), "{h}");
+    c.shutdown();
+}
+
+/// The hover of `hold` at `(line, character)` of `path`, as Markdown.
+fn hover_text(c: &mut Client, path: &Path, line: u32, character: u32) -> String {
+    let h = c.hover(path, line, character);
+    h["contents"]["value"].as_str().unwrap_or("").to_owned()
+}
+
+/// From the repository root, `examples/` has errors only in `offline.nolos` (until M8); each
+/// flow of `p2p.nolos` is free of them, so its hold states show on every line (ADR-0061).
+#[test]
+fn hold_states_show_in_flows_free_of_the_package_errors() {
+    let examples = repo().join("examples");
+    let package = nolos_driver::discover(&examples).unwrap();
+    let check =
+        nolos_driver::check_package(&package, &|p| fs::read_to_string(p), &CurrencyTable::iso())
+            .unwrap();
+    assert!(
+        check.skipped.is_some(),
+        "offline.nolos still stops the package's checks"
+    );
+    let p2p = examples.join("p2p.nolos");
+    let text = fs::read_to_string(&p2p).unwrap();
+    let mut c = Client::start(&[&repo()], false);
+    c.open(&p2p, &text);
+    // Lines 6, 8 and 11 of the file (from 1): the binding, then `hold.post` in the switch's
+    // `Committed` arm and in the deferred reconciliation's.
+    let line = |n: usize| text.lines().nth(n - 1).unwrap();
+    assert!(line(6).contains("let hold"), "{}", line(6));
+    let col = |n: usize| line(n).find("hold").unwrap() as u32;
+    let h = hover_text(&mut c, &p2p, 5, col(6));
+    assert!(h.contains("Hold state once bound: `Reserved`"), "{h}");
+    for n in [8, 11] {
+        assert!(line(n).contains("hold.post"), "{}", line(n));
+        let h = hover_text(&mut c, &p2p, n as u32 - 1, col(n));
+        assert!(h.contains("Hold state here: `Pending`"), "line {n}: {h}");
+    }
+    c.shutdown();
+}
+
+/// A flow that calls a fn with an error has no hold states, like a flow with its own error;
+/// a flow beside them that names neither keeps its states (ADR-0061).
+#[test]
+fn a_flow_naming_something_with_errors_has_no_hold_states() {
+    let dir = temp_package("hold-errors");
+    let bad = MAYBE.replace(
+        "fn helper(a: Amount<XAF, 0>) -> Amount<XAF, 0> {\n  a\n}",
+        "fn helper(a: Amount<XAF, 0>) -> Amount<XAF, 0> {\n  nope\n}",
+    );
+    assert_ne!(bad, MAYBE);
+    let maybe = dir.join("maybe.nolos");
+    let p2p = dir.join("p2p.nolos");
+    let p2p_text = fs::read_to_string(repo().join("examples/p2p.nolos")).unwrap();
+    fs::write(&maybe, &bad).unwrap();
+    fs::write(&p2p, &p2p_text).unwrap();
+    let mut c = Client::start(&[&dir], false);
+    c.open(&maybe, &bad);
+    let (l, ch) = at(&bad, "escalate(hold)", 0, 9);
+    let h = hover_text(&mut c, &maybe, l, ch);
+    assert!(h.contains("has errors (N0916)"), "{h}");
+    let (l, ch) = at(&p2p_text, "hold.post", 0, 0);
+    let h = hover_text(&mut c, &p2p, l, ch);
+    assert!(h.contains("Hold state here: `Pending`"), "{h}");
     c.shutdown();
 }
 

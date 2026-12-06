@@ -20,7 +20,7 @@ use nolos_span::Span;
 use nolos_syntax::ast::{BinOp, UnOp};
 use nolos_types::TyId;
 
-pub use build::build;
+pub use build::{build, build_some};
 pub use print::print_module;
 
 /// Identifies a [`LocalData`] in its [`Body`].

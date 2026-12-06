@@ -189,10 +189,20 @@ fn hold_state(
     if !matches!(checked.tcx.get(ty), Ty::Hold(..) | Ty::Collection(..)) {
         return None;
     }
-    let Some(mir) = &checked.mir else {
-        return Some("Hold state: not computed while the package has errors (N0916).".to_owned());
+    // With errors elsewhere in the package, each flow free of them is still lowered
+    // (ADR-0061); only a flow with an error of its own, or naming one that has, has no state.
+    let Some(body) = checked
+        .mir
+        .as_ref()
+        .or(checked.flow_mir.as_ref())
+        .and_then(|mir| mir.bodies.get(bid))
+    else {
+        return Some(
+            "Hold state: not computed while this flow, or something it names, has errors \
+             (N0916)."
+                .to_owned(),
+        );
     };
-    let body = mir.bodies.get(bid)?;
     let span = checked.package.bodies[bid].locals[l].name.span;
     let (local, _) = body
         .locals
