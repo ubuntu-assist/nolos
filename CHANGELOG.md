@@ -3,6 +3,20 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **M5 done (2026-12-06).**
+  - Built in M5:
+    - effects and budgets (G4, N0603–N0606, ADR-0051);
+    - USSD sessions, with screen-length, PIN and budget checks (ADR-0052), and tariffs
+      (N0501, N0502);
+    - `nolos fmt` (ADR-0054);
+    - the language server and VS Code extension (ADR-0055, ADR-0061, ADR-0063);
+    - the French keyword table (ADR-0056).
+  - `salsa` is deferred by ADR-0053.
+  - The Accept line is met: corpus items 7 and 8 are rejected. The user confirmed by hand in
+    VS Code: no false diagnostics on the examples, hover types and hold states, live
+    diagnostics, and go-to-definition into the adapter.
+  - Moved out of M5 (prompt 42): adapters, differential testing on PGlite and Postgres, and the
+    owned-list check, to the pilot gate's preconditions; the rest to the Post-M5 backlog.
 - **`aborts_final = false` is enforced; N0917 is retired (pilot precondition P1.2, ADR-0064).**
   - A failure reported by such a rail is `Unknown` until `abort_final_after` after its first
     report. `HttpRail`, `p.status()`, the scheduler, resolution and the simulator all apply it.

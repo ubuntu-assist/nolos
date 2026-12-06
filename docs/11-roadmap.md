@@ -156,7 +156,7 @@ sensible diagnostics and a full module.
 
 **Accept:** all examples pass all fault scenarios; soundness suite green; differential testing green (ADR-0050); corpus items 2, 4, 10 rejected.
 
-## M5 — Sessions, budgets, tariffs, incrementality, LSP (≈6 weeks)
+## M5 — Sessions, budgets, tariffs, incrementality, LSP (≈6 weeks) — done 2026-12-06
 
 - [x] Effects + budgets (G4): N0603–N0606 (ADR-0051): inferred effect rows, verifier rule 9's
       reconciliation part, worst cases on the costs of decisions D2–D3, a binding's `timeout`
@@ -183,6 +183,15 @@ deferral in ADR-0053, not failed. The other open items of M5 moved: three to the
 preconditions below, the rest to the Post-M5 backlog. M5 is not ticked done until the
 diagnostics have been confirmed by hand in VS Code; the protocol test
 (`diagnostics_on_every_example_are_those_of_nolos_check`) is not that confirmation.
+
+**Done (2026-12-06, prompt 52).** The user confirmed by hand in VS Code:
+- no false diagnostics on the examples (only `offline.nolos`'s expected one, until M8);
+- hover shows types and hold states (`Reserved` on line 6, `Pending` on lines 8 and 11 of
+  `p2p.nolos`);
+- live diagnostics appear and clear as the file is edited;
+- go-to-definition opens the adapter.
+
+Corpus items 7 and 8 are rejected (ADR-0052).
 
 ## ★ Pilot gate (after M5)
 
