@@ -3,7 +3,7 @@ import rails::gsma
 rail Momo : GsmaMM_v1_2 { idempotency = reject }
 
 fn members(c: Customer, a: Amount<XAF, 0>, key: IdemKey) {
-  let x = c.wallet
+  let x = c.float
   a.round()
   Momo::refund(a, c.msisdn, key)
 }

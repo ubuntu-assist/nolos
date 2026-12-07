@@ -33,18 +33,29 @@ manual LSP check in VS Code), and the full CI green on the commit that is deploy
 
 | Flow | Source | Rail binding | Channel |
 |---|---|---|---|
-| Merchant payment | `examples/merchant_pay.nolos`: the `PayMerchant` USSD session and the `pay` flow (1% fee to the `fees` house account) | GSMA Mobile Money API v1.2 (`GsmaMM_v1_2`) | USSD, 182 characters, 180 s session |
-| P2P transfer | `examples/p2p.nolos`, the `p2p` flow | GSMA (`GsmaMM_v1_2::credit`) instead of the Mojaloop switch | USSD |
+| Merchant payment | `examples/pilot/merchant_pay.nolos`: the `PayMerchant` USSD session and the `pay` flow (1% fee to the `fees` house account) | GSMA Mobile Money API v1.2, the operator's own adapter file (`GsmaMM_v1_2_Pilot`) | USSD, 182 characters, 180 s session |
+| P2P transfer | `examples/pilot/p2p.nolos`: the `SendMoney` USSD session and the `p2p` flow, from the subscriber's wallet | GSMA (`GsmaMM_v1_2_Pilot::credit`) instead of the Mojaloop switch | USSD, 182 characters, 180 s session |
 
-**Pilot work, not yet built** (it is not a precondition, but no traffic moves without it):
-- `p2p.nolos` binds the Mojaloop switch. The pilot copy binds GSMA. GSMA's `credit(hold, to,
-  key)` has the same shape as Mojaloop's `transfer`, so only the `rail` line and the call
-  change.
-- There is no USSD session for P2P. The pilot adds one, on the model of `PayMerchant`: ask the
-  recipient, the amount and the PIN, then call `p2p` in an `execute` step. Its budgets must pass
-  N0601 and N0602 like `PayMerchant`'s.
-- The house account `fees` and each binding's collection account are mapped in the pilot
-  package's `nolos.toml`.
+**Pilot work, built in prompt 53 (ADR-0067)** (it is not a precondition, but no traffic moves
+without it). The pilot program is `examples/pilot/`, its own package:
+- `rails/gsma_pilot.rail.nolos` is the operator's adapter, `GsmaMM_v1_2_Pilot`, named in the
+  package's `nolos.toml` `[rails]`. It is a copy of `GsmaMM_v1_2`, with the built-in's timeouts
+  and finality windows until the operator gives the real ones.
+- `merchant_pay.nolos` is `examples/merchant_pay.nolos` (the `PayMerchant` session and the `pay`
+  flow) on that adapter.
+- `p2p.nolos` is the `p2p` flow on GSMA `credit` instead of the Mojaloop switch, with a USSD
+  session for it, `SendMoney`, on the model of `PayMerchant`. It asks for the recipient, the
+  amount and the PIN, then its `execute` step calls `p2p(customer.wallet, …)`. A `Customer`
+  now has a wallet in our ledger (ADR-0067). Both sessions' budgets pass N0601 and N0602.
+- The house account `fees` is mapped in the package's `nolos.toml`.
+- Checks:
+  - it is built under `tsc --strict` (`scripts/tsc-examples.sh`);
+  - it is simulated with every fault and a crash at every effect (`nolos-sim` `tests/pilot.rs`);
+  - it is in the differential suite (`tests/diff/scenarios.json`) and the codegen goldens
+    (`tests/codegen/ts/out/pilot`).
+- `host/sandbox.ts` reads the sandbox endpoint and credentials only from environment variables
+  (`NOLOS_GSMA_SANDBOX_URL`, `NOLOS_GSMA_SANDBOX_API_KEY`, optional `NOLOS_GSMA_SANDBOX_TOKEN`).
+  None is committed.
 
 Currency: XAF only, scale 0. Market: Cameroon, one operator.
 

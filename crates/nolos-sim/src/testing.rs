@@ -119,11 +119,14 @@ impl<'p> Sim<'p> {
         let shop = w.ledger.open_wallet("test_merchant_wallet", &[])?;
         let s = |t: &str| Value::Str(t.to_owned());
         let fixtures = [
-            ("test_wallet", wallet),
+            ("test_wallet", wallet.clone()),
             ("test_sender_wallet", usd),
             (
                 "test_customer",
-                Value::Record("Customer".into(), vec![("msisdn".into(), s(CUSTOMER))]),
+                Value::Record(
+                    "Customer".into(),
+                    vec![("msisdn".into(), s(CUSTOMER)), ("wallet".into(), wallet)],
+                ),
             ),
             (
                 "test_agent",

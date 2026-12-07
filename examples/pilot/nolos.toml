@@ -1,0 +1,24 @@
+# The pilot package (docs/pilot-plan.md §2, ADR-0067): merchant payment and P2P over USSD on the
+# operator's GSMA endpoint, XAF only. House accounts are declared in source; this file maps them
+# to ledger ids. No credential lives here: the sandbox host reads them from the environment
+# (examples/pilot/host/sandbox.ts).
+[package]
+name = "nolos-pilot"
+version = "0.1.0"
+
+[accounts]
+fees = "acct:fees"
+
+# The operator's endpoint, with its own timeouts and finality windows (ADR-0062).
+[rails]
+adapters = ["rails/gsma_pilot.rail.nolos"]
+
+# Resolving escalations (ADR-0058): a second approver above 1,000,000 XAF, and where released
+# money goes.
+[escalation]
+second_approver_above = { XAF = "1000000 XAF" }
+
+[escalation.destinations]
+suspense = { XAF = "acct:suspense-release" }
+unattributed = { XAF = "acct:unattributed-release" }
+collection_received = { XAF = "acct:collections" }

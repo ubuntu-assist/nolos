@@ -247,7 +247,8 @@ currency's default scale, so `reserve`, `hold_funds` and `R::expect` take an
 | `R` | `R::op(hold, counterparty: Msisdn, key: IdemKey)` from the adapter | `Outcome<ι>` |
 
 - **Handle fields** (`@copy`):
-  - `Customer { msisdn }`;
+  - `Customer { msisdn, wallet: Wallet }`: `wallet` is the subscriber's wallet in our ledger
+    (ADR-0067);
   - `Merchant { msisdn, wallet: Wallet, name: String }`;
   - `Agent { msisdn, float: Wallet }`;
   - `Sender { msisdn, wallet: Wallet }`.

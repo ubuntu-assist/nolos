@@ -1,0 +1,11 @@
+{
+  "nolos": "0.0.0",
+  "crashSafe": true,
+  "modules": [
+    { "module": "merchant_pay", "file": "merchant_pay.ts", "source": "examples/pilot/merchant_pay.nolos", "irHash": "0d486e23a9fb7adcb0958ba4ca0a30e5c931be329927b8b37e13ce1bfe5c787f" },
+    { "module": "p2p", "file": "p2p.ts", "source": "examples/pilot/p2p.nolos", "irHash": "4d257b839c9f00459b19ded9266bb609c58456c00126976498f8bea7ca9c5096" }
+  ],
+  "rails": [
+    { "adapter": "GsmaMM_v1_2_Pilot", "file": "rails/gsma_pilot.ts", "source": "rails/gsma_pilot.rail.nolos" }
+  ]
+}

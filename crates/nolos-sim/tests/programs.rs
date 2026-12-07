@@ -43,6 +43,12 @@ impl ScriptFate {
     }
 }
 
+/// A `Customer` with an empty wallet in our ledger (ADR-0067).
+fn customer(w: &mut World, msisdn: &str) -> Value {
+    let wallet = w.ledger.open_wallet("customer", &[]).unwrap();
+    rec("Customer", &[("msisdn", s(msisdn)), ("wallet", wallet)])
+}
+
 fn p2p_setup(w: &mut World) -> Vec<Value> {
     let alice = w
         .ledger
@@ -54,7 +60,7 @@ fn p2p_setup(w: &mut World) -> Vec<Value> {
 fn cash_out_setup(w: &mut World) -> Vec<Value> {
     let float = w.ledger.open_wallet("agent", &[]).unwrap();
     vec![
-        rec("Customer", &[("msisdn", s("+237670000002"))]),
+        customer(w, "+237670000002"),
         rec("Agent", &[("msisdn", s("+237670000003")), ("float", float)]),
         xaf(5_000),
         s("k-cash"),
@@ -76,7 +82,7 @@ fn execute_setup(w: &mut World) -> Vec<Value> {
         ),
     );
     vec![
-        rec("Customer", &[("msisdn", s("+237670000004"))]),
+        customer(w, "+237670000004"),
         s("k-ussd"),
         s("M1"),
         xaf(10_000),
@@ -85,12 +91,8 @@ fn execute_setup(w: &mut World) -> Vec<Value> {
 }
 
 /// `ShopHours`'s `tell` step body: the session's names only.
-fn tell_setup(_: &mut World) -> Vec<Value> {
-    vec![
-        rec("Customer", &[("msisdn", s("+237670000004"))]),
-        s("k-hours"),
-        s("M1"),
-    ]
+fn tell_setup(w: &mut World) -> Vec<Value> {
+    vec![customer(w, "+237670000004"), s("k-hours"), s("M1")]
 }
 
 fn sessions() -> Module {
@@ -100,7 +102,7 @@ fn sessions() -> Module {
 fn merchant_setup(w: &mut World) -> Vec<Value> {
     let shop = w.ledger.open_wallet("shop", &[]).unwrap();
     vec![
-        rec("Customer", &[("msisdn", s("+237670000004"))]),
+        customer(w, "+237670000004"),
         rec(
             "Merchant",
             &[

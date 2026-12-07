@@ -231,6 +231,18 @@ done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 
       the conformance suite on in-memory, PGlite and Postgres; resolution in `nolos-sim` and
       the soundness suite (Q-R4); `nolos escalations list|show|resolve|approve` (Q-R5)
 
+Pilot work (not a precondition, but no traffic moves without it):
+
+- [x] The pilot program (prompt 53, ADR-0067): `examples/pilot/`, its own package with its own
+      adapter file (`GsmaMM_v1_2_Pilot`). `merchant_pay` with `PayMerchant`, and `p2p` on GSMA
+      `credit` with its USSD session `SendMoney`, paying from `customer.wallet`. Built under
+      `tsc --strict` (`scripts/tsc-examples.sh`), simulated with every fault and a crash at every
+      effect (`nolos-sim` `tests/pilot.rs`), and in the differential suite and the codegen goldens.
+      The sandbox host reads its endpoint and credentials only from environment variables
+      (`examples/pilot/host/sandbox.ts`)
+- [ ] The operator's real timeouts, finality windows and callback settings in
+      `examples/pilot/rails/gsma_pilot.rail.nolos` (open items for P1 in `docs/pilot-plan.md`)
+
 Post-pilot candidates (decided only on pilot data, no ADR until then):
 
 - [ ] Opt-in `not_found_aborts`, only if pilot data shows never-sent escalations are frequent.

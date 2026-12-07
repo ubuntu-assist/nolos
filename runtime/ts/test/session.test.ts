@@ -25,7 +25,7 @@ import type { Collection, Hold, HoldProbe, SegmentTable, SessionSpec, UssdGatewa
 import { issueReceipt } from "../src/internal.js";
 
 const xaf = (n: bigint) => Amount.of(n, "XAF");
-const CUSTOMER = { msisdn: msisdn("+237670000004") };
+const CUSTOMER = { msisdn: msisdn("+237670000004"), wallet: { kind: "wallet" as const, id: "customer" } };
 const FINALITY = { notFoundFinalAfterMs: 30_000, idempotencyRetentionMs: 86_400_000 };
 
 /** A gateway that answers from a script and records what it showed. */

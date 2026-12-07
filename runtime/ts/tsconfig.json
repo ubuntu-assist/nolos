@@ -33,6 +33,7 @@
     "src",
     "test",
     "vitest.config.ts",
-    "../../tests/codegen/ts/out/examples/*.ts"
+    "../../tests/codegen/ts/out/examples/*.ts",
+    "../../examples/pilot/host/*.ts"
   ]
 }

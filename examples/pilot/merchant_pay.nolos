@@ -1,0 +1,44 @@
+// The pilot's merchant payment (docs/pilot-plan.md §2): `examples/merchant_pay.nolos` on the
+// operator's own adapter file (ADR-0067).
+import rails::gsma_pilot
+rail MoMo : GsmaMM_v1_2_Pilot { idempotency = reject, timeout = 1500ms }
+account fees: Account<XAF>
+
+session ussd PayMerchant(180s, 182 chars) {
+  step ask_code within 20s screen "Merchant code:" -> MerchantCode
+  step ask_amount within 20s screen "Amount to pay merchant {ask_code}:" -> Amount<XAF, 0>
+  step confirm within 30s screen "Pay {ask_amount} + 1% fee to {ask_code}? PIN:" -> Pin
+  step execute within 4s screen "Request received. You will get an SMS." {
+    match customer.verify_pin(confirm) {
+      Ok(_) => match Merchant::find(ask_code) {
+        Some(m) => pay(customer, m, ask_amount, key)
+        None => sms(customer.msisdn, "Unknown merchant {ask_code}")
+      }
+      Err(_) => sms(customer.msisdn, "Wrong PIN, nothing was paid")
+    }
+  }
+}
+
+flow pay(c: Customer, m: Merchant, amt: Amount<XAF, 0>, key: IdemKey) within 4s {
+  let fee = amt.percent(1%, round = up)
+  let hold = MoMo::expect(amt + fee, expires = 120s)
+
+  match MoMo::debit(hold, c.msisdn, key) {
+    Committed(r) => {
+      pay_out(hold.post(r), m, amt)
+      sms(c.msisdn, "Paid {amt} to {m.name}")
+    }
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => pay_out(hold.post(r), m, amt)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+}
+
+fn pay_out(funds: Money<XAF, 0>, m: Merchant, amt: Amount<XAF, 0>) {
+  let (to_m, fee) = split(funds, [amt])
+  m.wallet.credit(to_m)
+  fees.credit(fee)
+}

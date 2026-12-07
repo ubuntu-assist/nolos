@@ -227,7 +227,7 @@ const examples: readonly Example[] = [
     async setup(l) {
       const float = await l.openWallet("agent", [xaf(0n)]);
       const revenue = l.openAccount("revenue", "XAF");
-      const customer = { msisdn: msisdn("+237670000002") };
+      const customer = { msisdn: msisdn("+237670000002"), wallet: { kind: "wallet" as const, id: "customer" } };
       const agent = { msisdn: msisdn("+237670000003"), float };
       return {
         args: [customer, agent, xaf(5_000n), idemKey("k-cash")],
@@ -245,7 +245,7 @@ const examples: readonly Example[] = [
     async setup(l) {
       const shop = await l.openWallet("shop", [xaf(0n)]);
       const fees = l.openAccount("fees", "XAF");
-      const customer = { msisdn: msisdn("+237670000004") };
+      const customer = { msisdn: msisdn("+237670000004"), wallet: { kind: "wallet" as const, id: "customer" } };
       const merchant = { msisdn: msisdn("+237670000005"), wallet: shop, name: "Shop" };
       return {
         args: [customer, merchant, xaf(10_000n), idemKey("k-pay")],
@@ -285,7 +285,7 @@ const examples: readonly Example[] = [
     async setup(l) {
       const shop = await l.openWallet("shop", [xaf(0n)]);
       const fees = l.openAccount("fees", "XAF");
-      const customer = { msisdn: msisdn("+237670000004") };
+      const customer = { msisdn: msisdn("+237670000004"), wallet: { kind: "wallet" as const, id: "customer" } };
       const directory = new InMemoryDirectory(
         { M1: { msisdn: msisdn("+237670000005"), wallet: shop, name: "Shop" } },
         { [customer.msisdn]: "1234" },

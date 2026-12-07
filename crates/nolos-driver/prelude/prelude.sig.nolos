@@ -34,6 +34,7 @@ sig Account<C> {
 
 sig Customer {
   @copy msisdn: Msisdn
+  @copy wallet: Wallet // the subscriber's wallet in our ledger (ADR-0067)
   // Checks the customer's PIN against the host's `Directory`, consuming it (ADR-0052 S4).
   @borrow fn verify_pin(pin: Pin) -> Result<(), Reason>
 }

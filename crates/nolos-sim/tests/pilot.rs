@@ -1,0 +1,255 @@
+//! The pilot package on the simulator (`docs/pilot-plan.md` §2, ADR-0067): `examples/pilot`, on
+//! the operator's own GSMA adapter file. Each flow with a rail call, and both USSD sessions
+//! (`PayMerchant`, `SendMoney`), runs with no fault, with each fault of `08` §3 on every binding,
+//! and with a crash at every effect, and holds every invariant of ADR-0046.
+//! `late_success_after_abort` must be reported as the rail breaking A1, and nothing else.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use nolos_sim::faults::FaultSet;
+use nolos_sim::testing::{run_flow, run_session, Store, TestRun};
+use nolos_sim::{Program, Sabotage, SimError, Value};
+
+fn program() -> Program {
+    let (module, rails) = common::package("examples/pilot");
+    let mut p = Program::new(module);
+    p.rails = rails;
+    p.accounts
+        .insert("merchant_pay::fees".into(), ("fees".into(), "XAF".into()));
+    p.sabotage = Sabotage::default();
+    p
+}
+
+fn ms(n: i128) -> Value {
+    Value::Int(n * 1_000)
+}
+
+/// Every fault of `08` §3 but `crash_after`, which the sweeps run.
+fn faults() -> Vec<(&'static str, Vec<Value>)> {
+    let faults = vec![
+        ("ok", vec![]),
+        ("fail", vec![Value::Str("declined".into())]),
+        ("timeout", vec![]),
+        ("late_success", vec![ms(30)]),
+        ("late_success", vec![ms(400)]),
+        ("late_failure", vec![ms(30)]),
+        ("duplicate_callback", vec![]),
+        ("lost_callback", vec![]),
+        ("stuck_pending", vec![]),
+        ("http_5xx_but_done", vec![]),
+        ("excess_deposit", vec![common::xaf(50)]),
+        ("reuse_key", vec![]),
+        ("host_retry", vec![Value::Int(2)]),
+        ("not_found", vec![ms(45)]),
+        ("duplicate_rejected", vec![]),
+        ("deposit_mismatch", vec![common::xaf(10)]),
+        ("late_success_after_abort", vec![ms(60)]),
+        ("commit_amount", vec![common::xaf(1)]),
+    ];
+    for name in nolos_sim::faults::ALL {
+        assert!(
+            *name == "crash_after" || faults.iter().any(|(f, _)| f == name),
+            "`{name}` is not run"
+        );
+    }
+    faults
+}
+
+fn set(fault: &str, args: &[Value]) -> FaultSet {
+    let mut set = FaultSet::default();
+    set.add(fault, args).unwrap();
+    set
+}
+
+/// A run's failure, if any: an error, a violation other than A1, or an A1 report that is missing
+/// (`late_success_after_abort` once a request was sent) or invented (any other fault).
+fn failure(r: &TestRun, fault: &str) -> Option<String> {
+    let a1 = r
+        .violations
+        .iter()
+        .filter(|v| v.invariant == "rail honesty (A1)")
+        .count();
+    let others: Vec<_> = r
+        .violations
+        .iter()
+        .filter(|v| v.invariant != "rail honesty (A1)")
+        .collect();
+    let sent = r
+        .world
+        .as_deref()
+        .is_some_and(|w| !w.rails.posts.is_empty());
+    let a1_ok = if fault == "late_success_after_abort" && sent {
+        a1 > 0
+    } else {
+        a1 == 0
+    };
+    (r.result.is_err() || !others.is_empty() || !a1_ok)
+        .then(|| format!("{:?} {:?}", r.result, r.violations))
+}
+
+fn did_not_apply(r: &TestRun) -> bool {
+    matches!(&r.result, Err(SimError::Fault(m)) if m.contains("did not apply"))
+}
+
+#[test]
+fn every_pilot_flow_passes_every_fault_and_every_crash_point() {
+    let p = program();
+    let flows = nolos_sim::diff::rail_flows(&p.module);
+    // The flows and the sessions' `execute` step bodies.
+    assert_eq!(
+        flows,
+        [
+            "merchant_pay::PayMerchant$execute",
+            "merchant_pay::pay",
+            "p2p::SendMoney$execute",
+            "p2p::p2p"
+        ]
+    );
+    // A deposit fault on a payout (no collection) must fail loudly, not pass silently.
+    let deposit = ["excess_deposit", "deposit_mismatch", "duplicate_callback"];
+    let payouts = ["p2p::p2p", "p2p::SendMoney$execute"];
+    let mut failed = Vec::new();
+    let mut rows = Vec::new();
+    for flow in &flows {
+        for (fault, args) in faults() {
+            let r = run_flow(&p, flow, &set(fault, &args), Some(fault));
+            if payouts.contains(&flow.as_str()) && deposit.contains(&fault) {
+                if !did_not_apply(&r) {
+                    failed.push(format!("{flow} with {fault}: should fail loudly"));
+                }
+            } else if let Some(why) = failure(&r, fault) {
+                failed.push(format!("{flow} with {fault}{args:?}: {why}"));
+            }
+        }
+        // The crash sweep: every effect of the run with no fault, then one past the end.
+        let n = run_flow(&p, flow, &FaultSet::default(), None).effects;
+        let before = failed.len();
+        for k in 1..=n {
+            let k = i128::try_from(k).unwrap();
+            let r = run_flow(
+                &p,
+                flow,
+                &set("crash_after", &[Value::Int(k)]),
+                Some("crash"),
+            );
+            if r.result.is_err() || !r.violations.is_empty() {
+                failed.push(format!(
+                    "{flow} with crash_after({k}): {:?} {:?}",
+                    r.result, r.violations
+                ));
+            }
+        }
+        let past = i128::try_from(n + 1).unwrap();
+        let r = run_flow(&p, flow, &set("crash_after", &[Value::Int(past)]), None);
+        if !did_not_apply(&r) {
+            failed.push(format!(
+                "{flow} with crash_after({past}): should fail loudly"
+            ));
+        }
+        rows.push(common::SweepRow {
+            flow: flow.clone(),
+            effects: n,
+            run: n + 1,
+            passed: failed.len() == before,
+        });
+    }
+    common::record_sweep("pilot", &rows);
+    assert!(
+        failed.is_empty(),
+        "{} failed:\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+}
+
+/// `session` played with `inputs` under `fault`, on the durable store.
+fn play(p: &Program, session: &str, inputs: &[&str], fault: Option<(&str, &[Value])>) -> TestRun {
+    let extra = fault.map_or_else(FaultSet::default, |(f, a)| set(f, a));
+    let label = fault.map(|(f, _)| f);
+    let r = run_session(p, session, inputs, &extra, None, Store::Durable, label);
+    assert!(
+        r.end.is_some() || r.run.result.is_err(),
+        "{session} did not end"
+    );
+    r.run
+}
+
+const SESSIONS: [(&str, &[&str]); 2] = [
+    ("merchant_pay::PayMerchant", &["M1", "5000", "1234"]),
+    ("p2p::SendMoney", &["+237670000099", "5000", "1234"]),
+];
+
+#[test]
+fn both_pilot_sessions_pay_once_and_hold_every_invariant_under_every_fault() {
+    let p = program();
+    let mut failed = Vec::new();
+    for (session, inputs) in SESSIONS {
+        // With no fault, the session sends exactly one rail request.
+        let r = play(&p, session, inputs, None);
+        let posts = r.world.as_deref().map_or(0, |w| w.rails.posts.len());
+        if r.result.is_err() || !r.violations.is_empty() || posts != 1 {
+            failed.push(format!(
+                "{session}: {:?} {:?}, {posts} requests",
+                r.result, r.violations
+            ));
+        }
+        let mut all = faults();
+        for n in 1..=6 {
+            all.push(("crash_after", vec![Value::Int(n)]));
+        }
+        for (fault, args) in all {
+            let r = play(&p, session, inputs, Some((fault, &args)));
+            let deposit_on_payout = session == "p2p::SendMoney"
+                && ["excess_deposit", "deposit_mismatch", "duplicate_callback"].contains(&fault);
+            if deposit_on_payout {
+                if !did_not_apply(&r) {
+                    failed.push(format!("{session} with {fault}: should fail loudly"));
+                }
+            } else if let Some(why) = failure(&r, fault) {
+                failed.push(format!("{session} with {fault}{args:?}: {why}"));
+            }
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} failed:\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+}
+
+/// A wrong PIN moves nothing in either session, and the P2P session's sender pays from their own
+/// wallet in our ledger (ADR-0067): a transfer larger than it is refused with nothing sent.
+#[test]
+fn a_wrong_pin_or_too_little_in_the_wallet_moves_nothing() {
+    let p = program();
+    for (session, inputs) in SESSIONS {
+        // The simulated directory refuses `0000` (ADR-0052).
+        let wrong = [inputs[0], inputs[1], "0000"];
+        let r = play(&p, session, &wrong, None);
+        assert!(r.passed(), "{session}: {:?} {:?}", r.result, r.violations);
+        let w = r.world.as_deref().unwrap();
+        assert!(
+            w.rails.posts.is_empty(),
+            "{session}: a wrong PIN sent a request"
+        );
+    }
+    let r = play(
+        &p,
+        "p2p::SendMoney",
+        &["+237670000099", "999999999", "1234"],
+        None,
+    );
+    assert!(r.passed(), "{:?} {:?}", r.result, r.violations);
+    let w = r.world.as_deref().unwrap();
+    assert!(
+        w.rails.posts.is_empty(),
+        "an unfunded transfer sent a request"
+    );
+    assert!(
+        w.ledger.order.is_empty(),
+        "an unfunded transfer made a hold"
+    );
+}

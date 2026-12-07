@@ -1,11 +1,11 @@
 ---
 source: crates/nolos-driver/tests/check.rs
 ---
-error[N0313]: no method, field or operation `wallet` on `Customer`
+error[N0313]: no method, field or operation `float` on `Customer`
   --> fail/N0313_unknown_member.nolos:6:13
   |
-6 |   let x = c.wallet
-  |             ^^^^^^ unknown here
+6 |   let x = c.float
+  |             ^^^^^ unknown here
   |
   = help: see the standard signatures in `01` §3.6
 

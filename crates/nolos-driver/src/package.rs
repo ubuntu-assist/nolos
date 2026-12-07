@@ -27,8 +27,9 @@ pub struct PackageFiles {
 
 /// The package containing `path` (a `.nolos` file or a directory): the nearest ancestor with a
 /// `nolos.toml`, else the directory itself. Every `.nolos` file below the root is a module,
-/// except rail adapters (`*.rail.nolos`), signature files (`*.sig.nolos`) and hidden or
-/// `target` directories.
+/// except rail adapters (`*.rail.nolos`), signature files (`*.sig.nolos`), hidden or `target`
+/// directories, and nested packages: a directory below the root with its own `nolos.toml`
+/// (ADR-0067).
 pub fn discover(path: &Path) -> io::Result<PackageFiles> {
     let start = if path.is_dir() {
         path.to_path_buf()
@@ -101,7 +102,8 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     for child in children {
         let name = child.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if child.is_dir() {
-            if !name.starts_with('.') && name != "target" {
+            let nested = child.join(CONFIG_FILE).is_file();
+            if !name.starts_with('.') && name != "target" && !nested {
                 walk(&child, out)?;
             }
         } else if name.ends_with(".nolos") && !name.ends_with(".rail.nolos") {
@@ -134,5 +136,20 @@ mod tests {
             module_path(root, Path::new("/pkg/payments/p2p.nolos")),
             "payments::p2p"
         );
+    }
+
+    /// `examples/pilot` has its own `nolos.toml`: it is its own package, not modules of
+    /// `examples` (ADR-0067).
+    #[test]
+    fn a_nested_package_is_not_part_of_its_parent() {
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let outer = discover(&examples).unwrap();
+        assert!(outer.modules.iter().any(|(m, _)| m == "p2p"));
+        assert!(!outer.modules.iter().any(|(m, _)| m.starts_with("pilot")));
+        let pilot = discover(&examples.join("pilot/p2p.nolos")).unwrap();
+        let mut names: Vec<_> = pilot.modules.iter().map(|(m, _)| m.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["merchant_pay", "p2p"]);
+        assert!(pilot.root.ends_with("pilot"));
     }
 }

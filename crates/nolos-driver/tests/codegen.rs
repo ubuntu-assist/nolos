@@ -156,6 +156,20 @@ fn the_examples_generate_their_golden_files() {
     golden(&out_dir().join("examples"), &files);
 }
 
+/// The pilot package (`docs/pilot-plan.md` §2, ADR-0067): merchant payment and P2P with their
+/// USSD sessions, on the operator's own GSMA adapter file.
+#[test]
+fn the_pilot_generates_its_golden_files() {
+    let package = discover(&root().join("examples/pilot")).unwrap();
+    let files = generate(&package.modules);
+    let client = files
+        .iter()
+        .find(|f| f.path == "rails/gsma_pilot.ts")
+        .expect("the pilot adapter's client");
+    assert!(client.text.contains("adapter: \"GsmaMM_v1_2_Pilot\""));
+    golden(&out_dir().join("pilot"), &files);
+}
+
 /// A package with its own adapter file (ADR-0062): its client is generated from that file, and
 /// `npm test` type-checks it with the rest of `tests/codegen/ts/out/`.
 #[test]

@@ -17,3 +17,7 @@ node_modules/
 **/*.rs.bk
 *.pending-snap
 *.snap.new
+
+# Sandbox credentials come from the environment only (ADR-0067): never commit an env file
+.env
+.env.*

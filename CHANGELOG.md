@@ -3,6 +3,18 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **The pilot program (ADR-0067).** `examples/pilot/` is its own package, on the operator's own
+  GSMA adapter file (`GsmaMM_v1_2_Pilot`):
+  - `merchant_pay`, with its `PayMerchant` session;
+  - `p2p` on GSMA `credit`, with a new USSD session, `SendMoney`.
+  - It is built under `tsc --strict`, simulated with every fault and a crash at every effect,
+    and is in the differential suite and the codegen goldens.
+  - The sandbox host (`host/sandbox.ts`) reads its endpoint and credentials only from
+    environment variables.
+  - **Breaking:** `Customer` has a `wallet: Wallet`, the subscriber's wallet in our ledger. A
+    TS host builds `Customer` with `wallet: WalletRef`.
+  - A directory with its own `nolos.toml` inside a package is a separate package, and is no
+    longer part of the outer one.
 - **Contradiction pages are delivered exactly once through the outbox (ADR-0065, amended).**
   - The page is written to the outbox in the same transaction as the `rail_contradiction`
     exception and entry: an `outbox` row owned by the exception, migration `0012`.

@@ -52,6 +52,8 @@ function digest(value: unknown): string {
 /** A customer of a session. */
 export interface Customer {
   readonly msisdn: Msisdn;
+  /** The subscriber's wallet in our ledger (ADR-0067). */
+  readonly wallet: WalletRef;
 }
 
 /** A merchant. */

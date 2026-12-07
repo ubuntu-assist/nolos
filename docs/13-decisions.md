@@ -3884,6 +3884,45 @@ accepts something it refused before. The compiler's own IR has key terms of a fe
   corpus, and `crates/nolos-ir/tests/fuzz_regressions.rs` requires it to finish in under a
   second.
 
+## ADR-0067 — A `Customer` has a wallet in our ledger; the pilot's P2P session pays from it
+**Status:** Accepted (prompt 53)
+**Context:** The pilot (`docs/pilot-plan.md` §2) adds a USSD session for P2P on the model of
+`PayMerchant`. It calls `p2p(from: Wallet, to, amt, key)` in its `execute` step. But a session
+binds only `customer: Customer`, and a `Customer` had only an `msisdn`, so the session had no
+wallet to pay from. Merchant payment pulls from the customer's rail wallet by `debit`. P2P instead
+reserves on our ledger and pushes with `credit`, so it needs the subscriber's wallet in our
+ledger. The user chose between giving `Customer` a wallet and other ways of funding the session,
+and chose the wallet.
+
+**Decision:**
+1. `Customer { msisdn, wallet: Wallet }`. Both fields are `@copy`. `wallet` is the subscriber's
+   wallet in our ledger, resolved by the host's directory as `Merchant.wallet` is. The TS runtime's
+   `Customer` gets `readonly wallet: WalletRef`. The host builds it when the gateway opens a
+   session.
+2. The simulator's `test_customer` fixture names `test_wallet` as its wallet. `sim.balance` of a
+   `Customer` still reads its rail balance (ADR-0047 decision 9).
+3. The pilot's `P2P` session calls the unchanged `p2p(customer.wallet, to, amt, key)` flow on the
+   GSMA binding's `credit`.
+4. The pilot binds its own adapter file, `examples/pilot/rails/gsma_pilot.rail.nolos`. It is a
+   copy of `GsmaMM_v1_2` under the name `GsmaMM_v1_2_Pilot`, named in the package's
+   `nolos.toml` `[rails] adapters` (ADR-0062). It keeps the built-in's timeouts and finality
+   windows until the operator gives the real ones.
+5. The sandbox host reads its endpoint and credentials only from environment variables. None is
+   committed.
+
+**Guarantees affected:** none. A wallet is a Copy handle like `Merchant.wallet`. Reserving from it
+goes through the same linear `Hold` and the same rail rules.
+
+6. A directory below a package's root that has its own `nolos.toml` is a separate package, and
+   is not part of the outer one. Without this, `examples/` would take in `examples/pilot/`'s
+   modules, and their `pay`, `p2p` and `PayMerchant` would clash with its own.
+
+**Consequences:**
+- `01` §5 (handle fields), the prelude signature, `values.ts`, the simulator's fixtures.
+- `nolos-driver`'s package discovery skips nested packages.
+- `examples/pilot/`: built under `tsc --strict`, simulated with every fault, in the differential
+  suite and the codegen goldens.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The M3 gate (docs/11-roadmap.md): `nolos build --target ts` on every example, through the real
-# CLI, then `tsc --strict --noEmit` on what it wrote. `offline.nolos` is left out until M8
+# The M3 gate (docs/11-roadmap.md): `nolos build --target ts` on every example and on the pilot
+# package (examples/pilot), through the real CLI, then `tsc --strict --noEmit` on what it wrote. `offline.nolos` is left out until M8
 # (ADR-0026). Needs `npm ci` in runtime/ts first. Run from the repository root.
 set -euo pipefail
 
@@ -38,6 +38,25 @@ for src in "${examples[@]}"; do
   test -f "$OUT/examples/$name.ts" || { echo "no $name.ts was written" >&2; exit 1; }
 done
 built=${#examples[@]}
+
+# The pilot (docs/pilot-plan.md §2, ADR-0067) is its own package, with its own nolos.toml and
+# adapter file: every module in examples/pilot/ is built.
+pilot=(examples/pilot/merchant_pay.nolos examples/pilot/p2p.nolos)
+test -f examples/pilot/nolos.toml || { echo "examples/pilot/nolos.toml is missing" >&2; exit 1; }
+for src in examples/pilot/*.nolos; do
+  case " ${pilot[*]} " in
+    *" $src "*) ;;
+    *) echo "$src is not in the pilot list" >&2; exit 1 ;;
+  esac
+done
+echo "nolos build ${pilot[*]} --target ts --out $OUT/pilot"
+target/debug/nolos build "${pilot[@]}" --target ts --out "$OUT/pilot"
+for src in "${pilot[@]}"; do
+  name=$(basename "$src" .nolos)
+  test -f "$OUT/pilot/$name.ts" || { echo "no pilot $name.ts was written" >&2; exit 1; }
+done
+test -f "$OUT/pilot/rails/gsma_pilot.ts" || { echo "no pilot adapter client was written" >&2; exit 1; }
+built=$((built + ${#pilot[@]}))
 
 echo "tsc --strict --noEmit on $built examples"
 (cd runtime/ts && npx tsc -p tsconfig.examples.json --strict --noEmit)
