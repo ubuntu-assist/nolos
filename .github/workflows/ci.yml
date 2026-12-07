@@ -152,6 +152,12 @@ jobs:
           workspaces: fuzz
       - name: install cargo-fuzz
         run: cargo install cargo-fuzz --locked
+      - name: the fuzz targets build from the committed lock
+        working-directory: fuzz
+        run: |
+          cargo +nightly metadata --locked --format-version 1 > /dev/null
+          cargo +nightly fuzz build
+          git diff --exit-code Cargo.lock
       - name: lexer
         working-directory: fuzz
         run: |
