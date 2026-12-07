@@ -107,8 +107,10 @@ export function callbackHandler(o: CallbackOptions): CallbackHandler {
     async handle(binding, req) {
       const reader = client(binding)?.callbacks;
       if (reader === undefined) return { status: 404, acted: done };
-      const reject = (status: 400 | 401, reason: string): CallbackAnswer => {
-        o.journal.emit(CALLBACK_REJECTED, { binding, reason });
+      // The entry is written before the rail is answered: on a journal that writes in its own
+      // transaction (`PostgresJournal`), the answer waits for it.
+      const reject = async (status: 400 | 401, reason: string): Promise<CallbackAnswer> => {
+        await o.journal.emit(CALLBACK_REJECTED, { binding, reason });
         return { status, acted: done };
       };
       const now = o.clock.now();
@@ -125,7 +127,7 @@ export function callbackHandler(o: CallbackOptions): CallbackHandler {
       const k = await o.ledger.keyHold(binding, key);
       if (k === undefined) {
         // D14: a scanner learns nothing from the answer.
-        o.journal.emit(CALLBACK_UNKNOWN_KEY, { binding, key });
+        await o.journal.emit(CALLBACK_UNKNOWN_KEY, { binding, key });
         return { status: 200, acted: done };
       }
       const read = reader.read(k.kind, body);

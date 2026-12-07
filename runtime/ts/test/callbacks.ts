@@ -256,10 +256,13 @@ export function callbackSuite(name: string, make: MakeStorage): void {
         // Tampered: the body changed after signing.
         const good = cb(t, "k1");
         const tampered = { ...good, body: good.body.replace("3000", "3001") };
-        expect((await handler.handle(BINDING, tampered)).status).toBe(scheme.name === "mtls" ? 200 : 401);
+        const first = await handler.handle(BINDING, tampered);
+        expect(first.status).toBe(scheme.name === "mtls" ? 200 : 401);
+        await first.acted;
         if (scheme.name === "mtls") {
-          // mTLS authenticates the client, not the body: the event is recorded. Undo for the rest.
-          expect(await events(t)).toBe(1);
+          // mTLS authenticates the client, not the body: the event is recorded and the row woken.
+          // (Not counted among the unacted: the acting pass may already have run.)
+          expect((await t.a.defers.get(id)).nextRunAt).toBe(START + 1_000);
         } else {
           expect(await events(t)).toBe(0);
           expect((await t.a.defers.get(id)).nextRunAt).toBe(START + 30_000);
