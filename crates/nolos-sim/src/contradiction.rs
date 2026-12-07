@@ -48,7 +48,8 @@ impl Sim<'_> {
             self.effect("commit:contradiction".into())?;
         }
         send_pages(&mut self.w, before..usize::MAX);
-        Ok(())
+        // The callbacks the rails made (ADR-0068), after their reports, as a host receives them.
+        self.receive_callbacks()
     }
 }
 

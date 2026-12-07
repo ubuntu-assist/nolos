@@ -619,13 +619,20 @@ impl Interp<'_> {
             run.holds.retain(|h| !held.contains(&h.id));
         }
         let id = format!("d{}", w.defers.len() + 1);
+        // D15: a row whose key the rail already called back about is due at once.
+        let next_run_at = match &probe {
+            Value::HoldProbe { binding, key, .. } if crate::callbacks::heard(w, binding, key) => {
+                w.now
+            }
+            _ => w.now + every,
+        };
         w.defers.push(DeferRow {
             id,
             defer_id,
             probe,
             captured,
             every,
-            next_run_at: w.now + every,
+            next_run_at,
             until,
             state: RowState::Scheduled,
             arm: None,

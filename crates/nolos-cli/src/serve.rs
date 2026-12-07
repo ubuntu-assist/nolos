@@ -16,7 +16,9 @@
 //! A rail answer that never comes is status 599 with `x-sim-no-answer`; the deposits a request
 //! made come in `x-sim-deposits`, so the host records them before it reads the answer. The
 //! reports the rails made by themselves (ADR-0065) come the same way, in `reports` and
-//! `x-sim-reports`.
+//! `x-sim-reports`, and the callbacks they made (ADR-0068) in `callbacks` and `x-sim-callbacks`:
+//! `[{ binding, key, body, headers }]`, for the host to sign with its test credentials and hand
+//! to `rt.callbacks.handle`.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -391,6 +393,27 @@ fn reports(sc: &mut Scenario) -> Json {
     )
 }
 
+/// The callbacks the rails made since the last answer (P1.3, ADR-0068): the body as the text the
+/// host signs, and the headers the rail sets besides the signature.
+fn callbacks(sc: &mut Scenario) -> Json {
+    Json::Arr(
+        std::mem::take(&mut sc.rails.callbacks)
+            .iter()
+            .map(|c| {
+                Json::Obj(vec![
+                    ("binding".into(), s(&c.binding)),
+                    ("key".into(), s(&c.key)),
+                    ("body".into(), s(&c.body.canonical())),
+                    (
+                        "headers".into(),
+                        Json::Obj(c.headers.iter().map(|(k, v)| (k.clone(), s(v))).collect()),
+                    ),
+                ])
+            })
+            .collect(),
+    )
+}
+
 fn clock(state: &mut State, body: &str) -> Result<Reply, String> {
     let req = parse(body)?;
     let now: i128 = req
@@ -408,6 +431,7 @@ fn clock(state: &mut State, body: &str) -> Result<Reply, String> {
     Ok(json_reply(&Json::Obj(vec![
         ("deposits".into(), deposits(sc)),
         ("reports".into(), reports(sc)),
+        ("callbacks".into(), callbacks(sc)),
     ])))
 }
 
@@ -604,6 +628,7 @@ fn answer(sc: &mut Scenario, served: Served) -> Reply {
     let deposits = vec![
         ("x-sim-deposits".to_owned(), deposits(sc).canonical()),
         ("x-sim-reports".to_owned(), reports(sc).canonical()),
+        ("x-sim-callbacks".to_owned(), callbacks(sc).canonical()),
     ];
     match served {
         Served::NoAnswer => {

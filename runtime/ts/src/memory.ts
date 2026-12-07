@@ -3,7 +3,7 @@ import { Clock, systemClock } from "./clock.js";
 import { invariant, NolosInternalError, SplitFailed } from "./errors.js";
 import { Abort, HoldProbe, Insufficient, Probe, Receipt, Reason, unuseEvidence, useEvidence } from "./evidence.js";
 import { AccountRef, Collection, Hold, HoldState, WalletRef } from "./hold.js";
-import { DepositResult, Destination, Escalation, Ledger, Page } from "./ledger.js";
+import { DepositResult, Destination, Escalation, KeyHold, Ledger, Page } from "./ledger.js";
 import { ISSUE, Money, Remainder, spend, unspend } from "./money.js";
 import { err, ok, Result } from "./outcome.js";
 import { Quote } from "./quote.js";
@@ -571,11 +571,17 @@ export class InMemoryLedger implements Ledger, ResolutionStore {
     });
   }
 
-  async keyHold(binding: string, key: string): Promise<{ holdId: string; state: HoldState } | undefined> {
+  async keyHold(binding: string, key: string): Promise<KeyHold | undefined> {
     await this.gate();
     const k = this.st.s.keys.get(`${binding}|${key}`);
     const h = k === undefined ? undefined : this.st.s.holds.get(k.hold);
-    return k === undefined || h === undefined ? undefined : { holdId: k.hold, state: h.state };
+    if (k === undefined || h === undefined) return undefined;
+    return { holdId: k.hold, state: h.state, kind: h.kind, amount: Amount.of(h.minor, h.currency, h.scale) };
+  }
+
+  async depositRecorded(binding: string, railRef: string): Promise<boolean> {
+    await this.gate();
+    return this.st.s.deposits.has(`${binding}|${railRef}`);
   }
 
   async firstAbortAt(binding: string, key: string): Promise<number | undefined> {

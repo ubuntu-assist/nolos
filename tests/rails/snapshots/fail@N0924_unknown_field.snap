@@ -1,0 +1,19 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0924]: the callback of `pay` maps `fee`
+   --> tests/rails/fail/N0924_unknown_field.rail.nolos:14:47
+   |
+14 |     callback { key = $.id, status = $.status, fee = $.fee }
+   |                                               ^^^ not a callback field
+   |
+   = help: a callback maps `key`, `status`, `reference`, `amount` and `reason` (ADR-0068)
+
+
+error[N0923]: adapter `Cb_field` sets `callback_auth` but no operation has a `callback`
+  --> tests/rails/fail/N0924_unknown_field.rail.nolos:6:3
+  |
+6 |   callback_auth = none
+  |   ^^^^^^^^^^^^^ this setting has no callback to apply to
+  |
+  = help: add a `callback { key = …, status = … }` clause to the operations the rail calls back about, or remove the setting (ADR-0068)

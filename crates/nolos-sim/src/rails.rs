@@ -17,6 +17,10 @@ pub mod serve;
 #[path = "rails_finality.rs"]
 mod finality;
 
+#[path = "rails_callback.rs"]
+mod callback;
+pub use callback::CallbackEvent;
+
 use crate::faults::{Answer, Deposit, FateFault, FaultSet};
 use crate::ledger::Ledger;
 use crate::value::{Amount, HoldRef, Value};
@@ -81,6 +85,8 @@ pub struct Request {
     deposit: Option<Deposit>,
     /// The hold's amount, in minor units of `scale`.
     hold_minor: i128,
+    /// How many times the rail calls back when it decides it (ADR-0068 decision 6).
+    callbacks: u8,
 }
 
 /// A deposit a rail made into a collection account, for a host that keeps its own ledger
@@ -220,6 +226,8 @@ pub struct Rails {
     /// Each fault the rails applied, by binding: one given that changed nothing is not here, so a
     /// runner can reject it (a fate on a binding never asked, a deposit fault on a payout).
     pub used: std::collections::BTreeSet<(String, &'static str)>,
+    /// The callbacks the rails made and the runtime has not received yet (ADR-0068).
+    pub callbacks: Vec<CallbackEvent>,
 }
 
 impl Rails {
@@ -513,6 +521,7 @@ impl Rails {
             return Ok(());
         };
         let mut executed = false;
+        let mut decided = false;
         if let Final::Pending(then) = &r.fate {
             let due = match r.due {
                 Due::NextLookup => asked,
@@ -522,6 +531,7 @@ impl Rails {
             if due {
                 r.fate = (**then).clone();
                 executed = matches!(r.fate, Final::Committed(_));
+                decided = true;
             }
         }
         let abort_final_after = self
@@ -563,6 +573,9 @@ impl Rails {
                 }
                 executed = true;
             }
+        }
+        if decided {
+            self.call_back(k);
         }
         if executed {
             self.execute(ledger, &k.0, &k.1)?;
@@ -639,6 +652,7 @@ impl Rails {
             }
         };
         let aborted_at = matches!(fate, Final::Aborted(_)).then_some(now);
+        let callbacks = self.callbacks_for(binding, op, &plan);
         self.requests.insert(
             k.clone(),
             Request {
@@ -655,8 +669,10 @@ impl Rails {
                 scale,
                 deposit: plan.deposit.clone(),
                 hold_minor: hold.amount.minor * unit,
+                callbacks,
             },
         );
+        self.call_back(&k);
         self.execute(ledger, binding, key)?;
         Ok(Accepted::Took(plan.answer))
     }

@@ -37,6 +37,15 @@ pub(crate) enum SettingV {
     Int(u64),
     Str(String),
     Bool(bool),
+    /// `scheme(name = "value", …)` (ADR-0068).
+    Call(String, Vec<(Spanned<String>, String)>),
+}
+
+/// Where a `callback` mapping reads from.
+#[derive(Debug)]
+pub(crate) enum CbSource {
+    Path(Vec<String>),
+    Header(String),
 }
 
 /// `op name(params) -> Outcome<h> clauses`.
@@ -83,6 +92,7 @@ pub(crate) enum RawClause {
     Request(RawJson),
     Response(Vec<(Spanned<String>, Spanned<Vec<String>>)>),
     MapState(Vec<(Spanned<Option<String>>, Variant)>),
+    Callback(Vec<(Spanned<String>, Spanned<CbSource>)>),
 }
 
 impl RawClause {
@@ -94,6 +104,7 @@ impl RawClause {
             RawClause::Request(_) => "request",
             RawClause::Response(_) => "response",
             RawClause::MapState(_) => "map_state",
+            RawClause::Callback(_) => "callback",
         }
     }
 }
@@ -236,6 +247,17 @@ impl Parser<'_> {
         let v = match t.tok {
             Tok::Ident(s) if s == "true" => SettingV::Bool(true),
             Tok::Ident(s) if s == "false" => SettingV::Bool(false),
+            Tok::Ident(s) if self.at_punct('(') => {
+                self.pos += 1;
+                SettingV::Call(
+                    s,
+                    self.list(')', |p| {
+                        let name = p.ident("an argument name")?;
+                        p.punct('=')?;
+                        Ok((name, p.string("a string")?.v))
+                    })?,
+                )
+            }
             Tok::Ident(s) => {
                 let mut names = vec![s];
                 while self.at_punct('|') {
@@ -322,6 +344,11 @@ impl Parser<'_> {
                     self.pos += 1;
                     self.punct('{')?;
                     RawClause::MapState(self.list('}', Self::state)?)
+                }
+                Tok::Ident(k) if k == "callback" => {
+                    self.pos += 1;
+                    self.punct('{')?;
+                    RawClause::Callback(self.list('}', Self::cb_mapping)?)
                 }
                 _ => break,
             };
@@ -417,6 +444,56 @@ impl Parser<'_> {
         })?;
         Ok((
             name,
+            Spanned {
+                v: path,
+                span: t.span,
+            },
+        ))
+    }
+
+    /// `name = $.path` or `name = header("X-Name")`, in a `callback` clause (ADR-0068).
+    fn cb_mapping(&mut self) -> R<(Spanned<String>, Spanned<CbSource>)> {
+        let name = self.ident("a callback field")?;
+        self.punct('=')?;
+        if matches!(&self.peek().tok, Tok::Ident(h) if h == "header") {
+            let start = self.next().span;
+            self.punct('(')?;
+            let h = self.string("a header name")?;
+            let end = self.punct(')')?;
+            return Ok((
+                name,
+                Spanned {
+                    v: CbSource::Header(h.v),
+                    span: Span::new(start.file, start.start, end.end),
+                },
+            ));
+        }
+        let (_, path) = self.path_value()?;
+        Ok((
+            name,
+            Spanned {
+                v: CbSource::Path(path.v),
+                span: path.span,
+            },
+        ))
+    }
+
+    /// A response path such as `$.status`, checked to be dotted.
+    fn path_value(&mut self) -> R<((), Spanned<Vec<String>>)> {
+        let t = self.next();
+        let Tok::Path(raw) = &t.tok else {
+            self.pos -= 1;
+            return Err(self.unexpected("a path such as `$.status`"));
+        };
+        let path = dotted(raw).ok_or_else(|| {
+            malformed(
+                t.span,
+                format!("`{raw}` is not a dotted path"),
+                "paths are `$.a.b`: no filters, indexes, wildcards or expressions",
+            )
+        })?;
+        Ok((
+            (),
             Spanned {
                 v: path,
                 span: t.span,

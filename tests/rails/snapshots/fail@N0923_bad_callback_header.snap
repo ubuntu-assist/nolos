@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0923]: `callback_header` takes an HTTP header name or `undecided`
+  --> tests/rails/fail/N0923_bad_callback_header.rail.nolos:7:21
+  |
+7 |   callback_header = registered
+  |                     ^^^^^^^^^^ not a header name
+  |
+  = help: e.g. `callback_header = "X-Callback-URL"`; leave it out when the callback URL is registered with the rail (ADR-0062 D9)

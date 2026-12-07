@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0924]: the callback of `send` disagrees with the callback of `pay`
+   --> tests/rails/fail/N0924_same_custody_differs.rail.nolos:17:6
+   |
+17 |   op send(hold: Hold<C, h>, to: Msisdn, key: IdemKey) -> Outcome<h>
+   |      ^^^^ a different block for the same custody
+   |
+   = help: every callback of an adapter reads the key the same way, and operations of the same custody read callbacks the same way (ADR-0068)

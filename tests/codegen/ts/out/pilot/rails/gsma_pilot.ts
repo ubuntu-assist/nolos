@@ -12,6 +12,8 @@ export const spec: RailSpec = {
   notFoundFinalAfterMs: 60000,
   idempotencyRetentionMs: 604800000,
   keyHeader: "X-CorrelationID",
+  callbackAuth: { scheme: "undecided" },
+  callbackUrl: { mode: "undecided" },
   ops: {
     debit: {
       custody: "internal",
@@ -39,6 +41,7 @@ export const spec: RailSpec = {
         captures: { "serverCorrelationId": ["serverCorrelationId"] },
       },
       mapState: { "completed": "Committed", "failed": "Aborted", "pending": "Unknown" },
+      callback: { key: { header: "X-CorrelationID" }, status: ["status"], reference: ["objectReference"], amount: ["amount"], reason: ["errorReason"] },
     },
     credit: {
       custody: "outbound",
@@ -66,6 +69,7 @@ export const spec: RailSpec = {
         captures: { "serverCorrelationId": ["serverCorrelationId"] },
       },
       mapState: { "completed": "Committed", "failed": "Aborted", "pending": "Unknown" },
+      callback: { key: { header: "X-CorrelationID" }, status: ["status"], reference: ["objectReference"], amount: ["amount"], reason: ["errorReason"] },
     },
   },
 };
@@ -86,5 +90,6 @@ export function connect(binding: string, options: HttpRailOptions): GsmaMM_v1_2_
     status: (probe) => rail.status(probe),
     debit: (c, payer, key) => rail.call("debit", [c, payer, key]),
     credit: (hold, to, key) => rail.call("credit", [hold, to, key]),
+    callbacks: rail.callbackReader(),
   };
 }

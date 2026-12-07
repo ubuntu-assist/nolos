@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0923]: `rsa` is not a callback scheme
+  --> tests/rails/fail/N0923_unknown_scheme.rail.nolos:6:19
+  |
+6 |   callback_auth = rsa(header = "X-Sig")
+  |                   ^^^^^^^^^^^^^^^^^^^^^ not a callback scheme
+  |
+  = help: write `hmac_sha256(header = "…", timestamp = "…")`, `jws(header = "…")`, `mtls(header = "…")`, `none` or `undecided` (ADR-0068)

@@ -1,0 +1,24 @@
+adapter Cb_ok {
+  idempotency = reject
+  async = callback | poll
+  not_found_final_after = 60s
+  idempotency_retention = 7d
+  callback_auth = hmac_sha256(header = "X-Signature", timestamp = "X-Timestamp")
+  callback_header = "X-Callback-URL"
+  op pay(hold: Hold<C, h>, to: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = outbound
+    http POST "/pay/{key}"
+    lookup GET "/pay/{key}"
+    request { to: to }
+    response { status = $.status, reference = $.ref }
+    map_state { "done" => Committed, "failed" => Aborted, _ => Unknown }
+    callback { key = $.id, status = $.status, reference = $.ref, amount = $.amount }
+  op take(c: Collection<R, C, h>, from: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = internal
+    http POST "/take/{key}"
+    lookup GET "/take/{key}"
+    request { from: from }
+    response { status = $.status, reference = $.ref }
+    map_state { "done" => Committed, "failed" => Aborted, _ => Unknown }
+    callback { key = $.id, status = $.state }
+}

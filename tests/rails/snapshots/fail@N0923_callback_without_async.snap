@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0923]: operation `pay` has a `callback`, but adapter `Cb_poll` does not call back
+  --> tests/rails/fail/N0923_callback_without_async.rail.nolos:7:6
+  |
+7 |   op pay(hold: Hold<C, h>, to: Msisdn, key: IdemKey) -> Outcome<h>
+  |      ^^^ this operation has a `callback` clause
+  |
+  = help: declare `async = callback | poll` (ADR-0068)

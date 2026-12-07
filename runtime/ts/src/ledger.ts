@@ -10,6 +10,14 @@ import { Rounding } from "./rounding.js";
 /** Where funds can be credited. */
 
 /** A page to the pilot owner in the outbox (ADR-0065). */
+/** The hold a write-ahead bound a key to (ADR-0065, ADR-0068). */
+export interface KeyHold {
+  readonly holdId: string;
+  readonly state: HoldState;
+  readonly kind: "hold" | "collection";
+  readonly amount: Amount;
+}
+
 export interface Page {
   /** `page:<escalation id>`: the id the pager dedupes on. */
   readonly id: string;
@@ -94,7 +102,9 @@ export interface Ledger {
    * The hold a write-ahead bound `key` on `binding` to, and its state, for checking a rail's
    * report against the final answer (P1.4, ADR-0065). In a transaction, the key's row is locked.
    */
-  keyHold(binding: string, key: string): Promise<{ readonly holdId: string; readonly state: HoldState } | undefined>;
+  keyHold(binding: string, key: string): Promise<KeyHold | undefined>;
+  /** Whether a deposit under `(binding, railRef)` is recorded (ADR-0025, ADR-0068 D12). */
+  depositRecorded(binding: string, railRef: string): Promise<boolean>;
   /** When `key` was bound on `binding` by a write-ahead, if it was (ADR-0044 decision 7). */
   writeAheadAt(binding: string, key: string): Promise<number | undefined>;
   /** `Pending` → `Posted`. A hold's funds leave to the rail; a collection yields its recorded deposit. */

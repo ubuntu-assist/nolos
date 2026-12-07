@@ -13,7 +13,8 @@ import type { JsonValue } from "../jcs.js";
 import { Ledger } from "../ledger.js";
 import type { JournalSink, StoredProbe } from "../runtime.js";
 import { byScheduling } from "../scheduler.js";
-import type { ArmName, DeferRow, DeferStore, DeferView, NewDefer } from "../scheduler.js";
+import type { ArmName, CallbackEvent, DeferRow, DeferStore, DeferView, NewDefer, StoredCallback } from "../scheduler.js";
+import * as callbacks from "./callbacks.js";
 import { Db, Sql } from "./db.js";
 import { PostgresJournal } from "./journal.js";
 import { PostgresLedger } from "./ledger.js";
@@ -113,6 +114,18 @@ export class PostgresDeferStore implements DeferStore {
     private readonly journal: PostgresJournal,
   ) {}
 
+  async recordCallback(e: CallbackEvent, now: number): Promise<"new" | "repeat"> {
+    return callbacks.recordCallback(this.db, e, now);
+  }
+
+  async unactedCallbacks(): Promise<StoredCallback[]> {
+    return callbacks.unactedCallbacks(this.db);
+  }
+
+  async markCallbackActed(id: string): Promise<void> {
+    await callbacks.markCallbackActed(this.db, id);
+  }
+
   async insert(ledger: Ledger, row: NewDefer): Promise<string> {
     invariant(ledger instanceof PostgresLedger, "a Postgres scheduler needs a PostgresLedger transaction");
     return ledger.withTransaction(async (_, sql) => {
@@ -120,9 +133,13 @@ export class PostgresDeferStore implements DeferStore {
       invariant(n !== undefined, "no id");
       const id = `d${n.n}`;
       await sql.query(
+        // D15: a callback that came before the row exists makes it due at once.
         `INSERT INTO defers (id, defer_id, state, probe_json, captured_json, every_ms, next_run_at, until_at, created_at)
-         VALUES ($1, $2, 'scheduled', $3, $4, $5, $6, $7, $8)`,
-        [id, row.deferId, JSON.stringify(row.probe), encode(row.captured), row.everyMs, row.nextRunAt, row.untilAt, row.now],
+         VALUES ($1, $2, 'scheduled', $3, $4, $5,
+                 CASE WHEN EXISTS (SELECT 1 FROM callback_events WHERE binding = $9 AND key = $10)
+                      THEN least($8::bigint, $6::bigint) ELSE $6::bigint END,
+                 $7, $8)`,
+        [id, row.deferId, JSON.stringify(row.probe), encode(row.captured), row.everyMs, row.nextRunAt, row.untilAt, row.now, row.probe.binding, row.probe.key],
       );
       return id;
     });

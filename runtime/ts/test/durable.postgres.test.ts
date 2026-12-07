@@ -4,6 +4,7 @@ import { PostgresDeferStore, PostgresDurable, PostgresJournal, PostgresLedger } 
 import type { Db } from "../src/postgres/index.js";
 import type { ManualClock } from "../src/index.js";
 import { aggregatorSuite } from "./aggregator.js";
+import { callbackSuite } from "./callbacks.js";
 import { contradictionSuite } from "./contradiction.js";
 import { nonFinalSuite } from "./non-final.js";
 import { armSuite } from "./arms.js";
@@ -32,6 +33,7 @@ if (URL !== undefined) {
   aggregatorSuite("Aggregator_Generic on Postgres", postgres);
   nonFinalSuite("Non-final failures (A1′) on Postgres", postgres);
   contradictionSuite("Rail contradictions (P1.4) on Postgres", postgres);
+  callbackSuite("Callbacks (P1.3) on Postgres", postgres);
 } else {
   describe("Atomic segments on Postgres", () => {
     it.skipIf(!REQUIRED)("needs NOLOS_PG_URL", () => {

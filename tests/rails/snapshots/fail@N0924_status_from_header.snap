@@ -1,0 +1,28 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0924]: the callback of `pay` reads `status` from a header
+   --> tests/rails/fail/N0924_status_from_header.rail.nolos:14:37
+   |
+14 |     callback { key = $.id, status = header("X-Status") }
+   |                                     ^^^^^^^^^^^^^^^^^^ only `key` may be read from a header
+   |
+   = help: read it from the body, e.g. `status = $.status` (ADR-0068)
+
+
+error[N0924]: the callback of `pay` does not map `status`
+   --> tests/rails/fail/N0924_status_from_header.rail.nolos:14:5
+   |
+14 |     callback { key = $.id, status = header("X-Status") }
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `status = …`
+   |
+   = help: a callback names our key (a path, or `header("…")`) and the rail's `status` (ADR-0062 D10)
+
+
+error[N0923]: adapter `Cb_hdrstatus` sets `callback_auth` but no operation has a `callback`
+  --> tests/rails/fail/N0924_status_from_header.rail.nolos:6:3
+  |
+6 |   callback_auth = none
+  |   ^^^^^^^^^^^^^ this setting has no callback to apply to
+  |
+  = help: add a `callback { key = …, status = … }` clause to the operations the rail calls back about, or remove the setting (ADR-0068)

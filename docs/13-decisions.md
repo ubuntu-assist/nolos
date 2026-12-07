@@ -3923,6 +3923,138 @@ goes through the same linear `Hold` and the same rail rules.
 - `examples/pilot/`: built under `tsc --strict`, simulated with every fault, in the differential
   suite and the codegen goldens.
 
+## ADR-0068 — Callbacks in the generated clients (P1.3): the adapter syntax, the auth schemes, placeholders, and where a callback is recorded
+**Status:** Accepted (prompt 54)
+**Context:** ADR-0062 D8–D15 decide what a callback may do. Building P1.3 needs answers that
+D8–D15 do not give:
+- how the adapter file writes `callback_auth`, `callback_header` and `callback { … }`;
+- exactly what HMAC and JWS sign, given that D13 needs a signed timestamp;
+- how the pilot adapter marks the settings the operator has not answered yet;
+- how a callback, which names only a binding and a key, finds its operation;
+- where callbacks are recorded so that the wake-up is atomic with the record.
+
+**Decision:**
+1. **Adapter syntax** (`02` §7.2, `08` §1). A setting's value may be a call,
+   `IDENT "(" [ IDENT "=" STRING { "," … } ] ")"`, and an operation may have a
+   `callback { … }` clause.
+   - `callback_auth` is one of:
+     - `hmac_sha256(header = "…", timestamp = "…")`;
+     - `jws(header = "…")`;
+     - `mtls(header = "…")`;
+     - `none`;
+     - `undecided`.
+
+     D11's `over = body` is replaced by the `timestamp` header. Per D13, the HMAC is over the
+     timestamp as well as the body.
+   - `callback_header` is a string, the request header that carries our callback URL, or
+     `undecided`. Without it, the URL is registered with the rail out of band (D9).
+   - `callback { key = …, status = …, reference = …, amount = …, reason = … }` reads a callback
+     with `response`'s rules and the operation's `map_state`. `key` and `status` are required.
+     `key` may be `header("X-CorrelationID")`; every other field is a dotted path.
+2. **Loader checks.**
+   - **N0923** (callback settings):
+     - a `callback` clause in an adapter without `async = callback`, or without
+       `callback_auth`;
+     - `callback_auth` or `callback_header` in an adapter with no `callback` clause;
+     - an unknown scheme, or a scheme with missing or extra arguments.
+   - **N0924** (callback blocks):
+     - a block without `key` or `status`, or with any other field name;
+     - blocks whose `key` differs;
+     - two blocks of the same custody that are not the same.
+
+   With these rules, the key and the hold's kind (a `Hold` is the outbound operation, a
+   `Collection` the internal one) always name one block. So the handler always knows how to
+   read a callback, without storing the operation per key.
+3. **The schemes.** Each secret or key comes from `connect()` (D3), and every comparison is
+   constant-time.
+   - **`hmac_sha256`:** the header holds the lowercase hex HMAC-SHA256 of
+     `<timestamp>.<body>`, with `callbackSecret`. The timestamp header holds epoch seconds.
+   - **`jws`:** the header holds a compact JWS with a detached payload,
+     `<protected>..<signature>` (RFC 7515 appendix F), over `<protected>.<base64url(body)>`.
+     - The protected header names `alg` (`RS256`, `PS256` or `ES256`), `kid` (a key in
+       `callbackKeys`) and `iat` (epoch seconds).
+     - Any other `alg`, `HS256` included, is refused.
+   - **`mtls`:** the host's TLS terminator checks the client certificate and puts the client's
+     identity in the declared header. The runtime accepts the identities in `callbackClients`.
+     The host must strip that header from every request it did not authenticate. `mtls` has no
+     timestamp window (D13).
+   - **Timestamps:** a signed timestamp more than `callbackSkewMs` (default 5 minutes) from the
+     runtime's clock, in either direction, is refused.
+   - **Failures:** a failed check answers 401 and is journaled
+     `callback_rejected { binding, reason }`, with no secret or signature in it. Missing auth is
+     `missing_signature`. A wrong signature, a wrong client identity, or a tampered body is
+     `bad_signature`. A JWS key we do not have is `unknown_signing_key`. An `alg` we do not take
+     is `bad_algorithm`. A timestamp outside the window is `expired_timestamp`.
+4. **Placeholders and production.** `undecided` marks a setting the operator has not answered.
+   - The pilot adapter has `callback_auth = undecided` and `callback_header = undecided`.
+   - `connect()` refuses to build a binding in production when its adapter has an `undecided`
+     setting. The error names the binding and the setting.
+   - `connect()` also refuses, in production:
+     - `none`, naming the binding (D11);
+     - a scheme without its secret, keys or client list;
+     - `callback_header` without `callbackUrl`.
+   - Production is the default. Tests and the simulator's hosts pass `testing: true`, which
+     treats `undecided` as `none`.
+5. **The handler.** `rt.callbacks.handle(binding, { method, path, headers, body })` answers a
+   status. The `node:http` adapter (`callbackListener`) mounts it at
+   `POST|PUT /nolos/callbacks/<binding>`.
+   1. It checks auth (401), reads the body as JSON (400) and reads the key (400). Both 400s are
+      journaled `callback_rejected` with reason `unreadable` or `no_key`.
+   2. A key with no write-ahead answers 200 and is journaled `callback_unknown_key` (D14).
+   3. Otherwise the event is recorded and the answer is 200.
+   4. After the answer, the runtime acts on the event and marks it acted.
+5a. **Recording** is one transaction on the `DeferStore`. It does two things:
+   - inserts into `callback_events`, keyed by binding, key, status, reference and the body's
+     sha256 (D13 a). A repeat changes nothing;
+   - makes every scheduled `defer` row of that binding and key due now (D12).
+
+   A row scheduled later under a key with a recorded event is due at once (D15). Migration
+   `0013`.
+5b. **Acting** (D12) does nothing but lookups. A callback is a hint, never evidence.
+   - **A contradiction:** a callback that contradicts the final answer of its hold causes one
+     lookup. The lookup's answer goes to the `ReportLog` (P1.4).
+   - **A deposit:** an authenticated `Committed` callback of an internal operation, whose
+     deposit is not recorded yet, causes one lookup. If the lookup confirms the key committed
+     that amount, the deposit is recorded.
+   - **After a crash:** an event not marked acted is acted on again by the scheduler's next
+     pass. Every step of acting is idempotent.
+6. **The simulator.** A binding whose adapter has `callback` clauses delivers a callback when
+   the rail decides a request, whether at once or late.
+   - `lost_callback` delivers none.
+   - `duplicate_callback` delivers each callback twice, on payouts too.
+   - The simulator's runtime receives the callbacks each time the rails move, after their
+     reports, and records each one as the TS runtime does: the dedupe, the wake-up and D15. The
+     record is a crash point (`commit:callback`); an event recorded and not acted on is acted
+     on when the rails next move.
+   - Acting in the simulator makes the contradiction lookup. It never makes the deposit
+     lookup: the simulated rail's deposit event arrives with its decision, so the deposit is
+     already recorded when the callback comes. The harness records `x-sim-deposits` before it
+     hands over callbacks, so the TS runtime makes no deposit lookup either.
+   - A rail breaking A1 (`late_success_after_abort`) is still reported as before (ADR-0065),
+     not as a callback.
+   - In the differential suite, `nolos sim serve` hands its callbacks to the harness, which
+     signs them for the adapter's scheme with test credentials and gives them to the
+     generated runtime's handler.
+7. **Built-in adapters are unchanged:** they declare no `callback` clause. How each operator
+   signs is not knowable in advance, so callbacks are configured in a package's own adapter
+   file.
+
+**Guarantees affected:** none weakened. A callback changes no hold and moves no money by
+itself. Its effects are a wake-up and lookups, whose answers go through the rules that already
+hold (ADR-0038, ADR-0039, ADR-0065).
+
+**Consequences:**
+- `nolos-rails`: model, parser and checks; codes N0923 and N0924.
+- `nolos-codegen-ts`: the spec's callback fields.
+- Runtime:
+  - `HttpRail`: the callback header, production checks, and verifying and reading a callback;
+  - `callbacks.ts`, the handler, and the `node:http` adapter;
+  - `callback_events` on the three stores;
+  - `Ledger.depositRecorded`.
+- `nolos-sim` and `nolos sim serve`: callbacks as events; the differential harness signs and
+  delivers them.
+- The pilot adapter: `callback` clauses, with the auth scheme and URL mode left `undecided`.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

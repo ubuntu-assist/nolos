@@ -3,6 +3,26 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **Callbacks in the generated clients (P1.3, ADR-0068).**
+  - Adapter files declare `callback_auth` (`hmac_sha256(header, timestamp)`, `jws(header)`,
+    `mtls(header)`, `none` or `undecided`), an optional `callback_header`, and a
+    `callback { key, status, reference, amount, reason }` block per operation. New loader
+    errors N0923 (callback settings) and N0924 (callback blocks).
+  - `rt.callbacks.handle(binding, req)` checks, reads and records a callback, answers the rail,
+    then acts with lookups only. `callbackListener` mounts it on `node:http` at
+    `/nolos/callbacks/<binding>`.
+  - Recording dedupes on `callback_events` (migration `0013`) and makes the key's scheduled
+    reconciliation due now, in the same transaction; a row scheduled after a callback is due at
+    once. New on all three stores: `DeferStore.recordCallback`, `unactedCallbacks`,
+    `markCallbackActed`, and `Ledger.depositRecorded`; `Ledger.keyHold` also returns the
+    hold's kind and amount.
+  - `connect()` takes the callback credentials, `callbackUrl` and `testing`. **Breaking for
+    the pilot:** in production it refuses a binding whose adapter has an `undecided` setting
+    or `none`, naming the binding and the setting. The pilot adapter's two settings are
+    `undecided` until the operator answers.
+  - The simulator's rails call back when they decide; `lost_callback` delivers none and
+    `duplicate_callback` delivers each twice, payouts included. `nolos sim serve` hands them
+    to the differential harness, which signs them and calls the real handler.
 - **The pilot program (ADR-0067).** `examples/pilot/` is its own package, on the operator's own
   GSMA adapter file (`GsmaMM_v1_2_Pilot`):
   - `merchant_pay`, with its `PayMerchant` session;

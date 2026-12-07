@@ -83,7 +83,8 @@ fn loader_errors_in_a_package_adapter_point_into_its_file() {
         seen.extend(found.into_iter().map(|(c, _, _)| c));
     }
     for code in [
-        "N0902", "N0903", "N0904", "N0905", "N0906", "N0911", "N0912", "N0913", "N0914",
+        "N0902", "N0903", "N0904", "N0905", "N0906", "N0911", "N0912", "N0913", "N0914", "N0923",
+        "N0924",
     ] {
         assert!(seen.contains(code), "no case reports {code}: {seen:?}");
     }

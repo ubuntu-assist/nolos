@@ -91,6 +91,7 @@ impl Rails {
                 scale: 0,
                 deposit: None,
                 hold_minor: 0,
+                callbacks: 0,
             };
             return Ok(Served::Body(json(&Self::render(&o, key, &pending, 0))));
         }

@@ -48,6 +48,7 @@ import type { Db } from "../src/postgres/index.js";
 import type { TestLedger } from "./conformance.js";
 import { freshDb, REQUIRED as PG_REQUIRED, URL as PG_URL } from "./postgres.js";
 import { revealPin } from "../src/pin.js";
+import { SCHEMES } from "./callbacks.js";
 import { issueQuote } from "../src/internal.js";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -68,6 +69,8 @@ interface Program {
   readonly name: string;
   readonly files: readonly string[];
   readonly out: string;
+  /** Every rail of the program calls back (ADR-0068). */
+  readonly callbacks?: boolean;
 }
 
 const scenarios = JSON.parse(readFileSync(`${ROOT}tests/diff/scenarios.json`, "utf8")) as {
@@ -387,7 +390,7 @@ async function scenario(
   flow: string,
   fault: Fault | null,
   kind: StoreKind,
-): Promise<{ got: unknown; want: unknown; reference: any }> {
+): Promise<{ got: unknown; want: unknown; reference: any; received: number }> {
   const sc = await server.call("POST", "/scenario", { flow, fault });
   const clock = new ManualClock(1_000);
   const storage = await kind.make(clock);
@@ -435,11 +438,30 @@ async function scenario(
       await reportLog.reported(r.binding, r.key, r.reported);
     }
   };
+  // The callbacks the rails made (ADR-0068), received when the rails next move, after their
+  // deposits and reports, as the simulator's runtime receives them: signed with the binding's
+  // scheme and handed to the real handler, which must accept each one.
+  let calls: SimCallback[] = [];
+  let received = 0;
+  const signers = new Map<string, (typeof SCHEMES)[number]>();
+  const receive = async (fresh: SimCallback[]) => {
+    const all = [...calls, ...fresh];
+    calls = [];
+    for (const c of all) {
+      const signed = signers.get(c.binding)?.sign(c.body, clock.now()) ?? {};
+      const req = { method: "PUT", path: `/nolos/callbacks/${c.binding}`, headers: { ...c.headers, ...signed }, body: c.body };
+      const answer = await (rt as Runtime<never>).callbacks.handle(c.binding, req);
+      if (answer.status !== 200) throw new Error(`the callback about ${c.key} on ${c.binding} was refused: ${answer.status}`);
+      await answer.acted;
+      received += 1;
+    }
+  };
   const setNow = async (t: number) => {
     if (t > clock.now()) clock.advance(t - clock.now());
     const moved = await server.call("POST", "/clock", { now: clock.now() });
     await record(moved.deposits);
     await settle(moved.reports ?? []);
+    await receive(moved.callbacks ?? []);
   };
   // The served rails: deposits are recorded before the answer is read; no answer is a timeout.
   const via: Fetch = async (url, init) => {
@@ -447,6 +469,7 @@ async function scenario(
     await record(JSON.parse(res.headers.get("x-sim-deposits") ?? "[]"));
     // Kept for the next move of the clock, where the simulator's runtime reads them.
     held.push(...(JSON.parse(res.headers.get("x-sim-reports") ?? "[]") as typeof held));
+    calls.push(...(JSON.parse(res.headers.get("x-sim-callbacks") ?? "[]") as SimCallback[]));
     if (res.headers.get("x-sim-no-answer") !== null) {
       await new Promise((_, reject) => {
         if (init.signal.aborted) reject(new Error("aborted"));
@@ -466,10 +489,16 @@ async function scenario(
     if (file === undefined) throw new Error(`no client for adapter ${adapter} in ${program.out}`);
     const mod = (await import(`${ROOT}${program.out}/${file.replace(/\.ts$/, "")}.js`)) as {
       connect: (b: string, o: unknown) => unknown;
+      spec: { callbackAuth?: { scheme: string } };
     };
+    const scheme = mod.spec.callbackAuth?.scheme;
+    const signer = SCHEMES.find((s) => s.auth.scheme === scheme);
+    if (signer !== undefined) signers.set(binding, signer);
     // The first failure report of each key, on the scenario's store (A1′, ADR-0064).
     const aborts = ledgerAborts(ledger, journal, clock);
-    rails[binding] = mod.connect(binding, { baseUrl: `${server.base}/rail/${encodeURIComponent(binding)}`, fetch: via, timeoutMs: 25, aborts, reports: reportLog });
+    rails[binding] = mod.connect(binding, { baseUrl: `${server.base}/rail/${encodeURIComponent(binding)}`, fetch: via, timeoutMs: 25, aborts, reports: reportLog,
+      // Callbacks under test (ADR-0068): `undecided` and `none` are accepted only here.
+      testing: true, ...CALLBACK_CREDENTIALS, callbackUrl: `http://host.test/nolos/callbacks/${binding}` });
   }
   const index = (await import(`${ROOT}${program.out}/index.js`)) as Record<string, { segments?: SegmentTable<never> }>;
   const segments: SegmentTable<never> = Object.assign({}, ...Object.values(index).map((m) => m.segments ?? {}));
@@ -521,8 +550,19 @@ async function scenario(
     await setNow(Math.max(next, clock.now() + 1));
   }
   const seen = await server.call("GET", "/seen");
-  return { got: renamed(await trace(storage, sent, seen)), want: renamed(sc.reference.trace), reference: sc.reference };
+  return { got: renamed(await trace(storage, sent, seen)), want: renamed(sc.reference.trace), reference: sc.reference, received };
 }
+
+/** A callback a rail made (`x-sim-callbacks`, ADR-0068): the host signs it and hands it over. */
+interface SimCallback {
+  readonly binding: string;
+  readonly key: string;
+  readonly body: string;
+  readonly headers: Record<string, string>;
+}
+
+/** What `connect()` gets for callbacks: the test credentials of each scheme, and a callback URL. */
+const CALLBACK_CREDENTIALS = Object.assign({}, ...SCHEMES.filter((s) => s.name !== "jws (ES256)").map((s) => s.creds)) as Record<string, unknown>;
 
 /** The deposit facet's faults, which apply only to a collection's committed request. */
 const DEPOSIT_FAULTS = ["excess_deposit", "deposit_mismatch", "duplicate_callback"];
@@ -552,6 +592,8 @@ describe.skipIf(BIN === undefined && !REQUIRED)("differential testing against no
         for (const flow of flows) {
           // Whether the flow's run with no fault sends a request (the faults list starts with it).
           let requests = true;
+          // How many callbacks its run with no fault received (ADR-0068).
+          let plain = 0;
           for (const fault of scenarios.faults) {
             const where = `${flow} [${label(fault)}]`;
             let run: Awaited<ReturnType<typeof scenario>>;
@@ -562,8 +604,17 @@ describe.skipIf(BIN === undefined && !REQUIRED)("differential testing against no
               failed.push(`${where}: threw ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
               continue;
             }
-            const { got, want, reference } = run;
-            if (fault === null) requests = ((want as { posts: unknown[] }).posts ?? []).length > 0;
+            const { got, want, reference, received } = run;
+            if (fault === null) {
+              requests = ((want as { posts: unknown[] }).posts ?? []).length > 0;
+              plain = received;
+            }
+            // The callback faults go through the real handler: none is lost, each comes twice.
+            if (program.callbacks === true && requests) {
+              if (fault === null && received === 0) failed.push(`${where}: no callback reached the handler`);
+              if (fault?.name === "lost_callback" && received !== 0) failed.push(`${where}: ${received} callbacks reached the handler`);
+              if (fault?.name === "duplicate_callback" && received !== 2 * plain) failed.push(`${where}: ${received} callbacks, not ${2 * plain}`);
+            }
             // A fault the flow cannot meet: the simulator says so instead of ignoring it, and
             // there is nothing to compare. Only a deposit fault on a flow with no collection, or
             // any rail fault on a flow whose run sends no request (`split_failure::fan` stops at

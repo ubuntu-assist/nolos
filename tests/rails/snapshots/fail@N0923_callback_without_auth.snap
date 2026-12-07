@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0923]: adapter `Cb_noauth` has callbacks but no `callback_auth`
+  --> tests/rails/fail/N0923_callback_without_auth.rail.nolos:1:9
+  |
+1 | adapter Cb_noauth {
+  |         ^^^^^^^^^ this adapter
+  |
+  = help: write `hmac_sha256(header = "…", timestamp = "…")`, `jws(header = "…")`, `mtls(header = "…")`, `none` or `undecided` (ADR-0068)

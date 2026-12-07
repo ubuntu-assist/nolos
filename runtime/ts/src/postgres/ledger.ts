@@ -4,7 +4,7 @@ import { invariant, NolosInternalError, SplitFailed } from "../errors.js";
 import { Abort, HoldProbe, Insufficient, Probe, Receipt, Reason, unuseEvidence, useEvidence } from "../evidence.js";
 import { AccountRef, Collection, Hold, HoldState, WalletRef } from "../hold.js";
 import { canonicalize, JsonValue } from "../jcs.js";
-import { DepositResult, Destination, Escalation, Ledger, Page } from "../ledger.js";
+import { DepositResult, Destination, Escalation, KeyHold, Ledger, Page } from "../ledger.js";
 import type { Entry } from "../memory-state.js";
 import { ISSUE, Money, Remainder, spend, unspend } from "../money.js";
 import { err, ok, Result } from "../outcome.js";
@@ -392,8 +392,15 @@ export class PostgresLedger implements Ledger, ResolutionStore {
     return this.run((_, sql) => pages.markPageSent(sql, id, this.clock.now()));
   }
 
-  async keyHold(binding: string, key: string): Promise<{ holdId: string; state: HoldState } | undefined> {
+  async keyHold(binding: string, key: string): Promise<KeyHold | undefined> {
     return this.run((_, sql) => aborts.keyHold(sql, binding, key));
+  }
+
+  async depositRecorded(binding: string, railRef: string): Promise<boolean> {
+    return this.run(async (_, sql) => {
+      const [r] = await sql.query("SELECT 1 FROM deposits WHERE binding = $1 AND rail_ref = $2", [binding, railRef]);
+      return r !== undefined;
+    });
   }
 
   async firstAbortAt(binding: string, key: string): Promise<number | undefined> {

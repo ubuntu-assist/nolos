@@ -14,7 +14,7 @@ import { Ledger } from "./ledger.js";
 import { InMemoryLedger } from "./memory.js";
 import type { JournalSink } from "./runtime.js";
 import { byScheduling } from "./scheduler.js";
-import type { ArmName, DeferRow, DeferStore, DeferView, NewDefer } from "./scheduler.js";
+import type { ArmName, CallbackEvent, DeferRow, DeferStore, DeferView, NewDefer, StoredCallback } from "./scheduler.js";
 
 interface Row {
   readonly id: string;
@@ -64,6 +64,9 @@ function set<K extends keyof Row>(r: Row, k: K, v: Row[K]): () => void {
 export class InMemoryDeferStore implements DeferStore {
   private readonly rows = new Map<string, Row>();
   private n = 0;
+  /** Recorded callbacks (ADR-0068), by their dedupe key. */
+  private readonly callbacks = new Map<string, StoredCallback & { acted: boolean }>();
+  private callbackN = 0;
 
   constructor(
     private readonly ledger: InMemoryLedger,
@@ -120,7 +123,8 @@ export class InMemoryDeferStore implements DeferStore {
       captured: row.captured,
       everyMs: row.everyMs,
       untilAt: row.untilAt,
-      nextRunAt: row.nextRunAt,
+      // D15: a callback that came before the row exists makes it due at once.
+      nextRunAt: this.hasCallback(row.probe.binding, row.probe.key) ? Math.min(row.now, row.nextRunAt) : row.nextRunAt,
       state: "scheduled",
       arm: null,
       segmentIndex: 0,
@@ -220,6 +224,46 @@ export class InMemoryDeferStore implements DeferStore {
       refused: r.refused,
       interrupted: r.interrupted,
       stopped: r.stopped,
+    });
+  }
+
+  private hasCallback(binding: string, key: string): boolean {
+    return [...this.callbacks.values()].some((c) => c.binding === binding && c.key === key);
+  }
+
+  async recordCallback(e: CallbackEvent, now: number): Promise<"new" | "repeat"> {
+    return this.tx(async (_tx, _journal, undo) => {
+      const k = JSON.stringify([e.binding, e.key, e.status, e.reference, e.bodyHash]);
+      if (this.callbacks.has(k)) return "repeat";
+      this.callbackN += 1;
+      this.callbacks.set(k, { ...e, id: `cb${this.callbackN}`, receivedAt: now, acted: false });
+      undo(() => this.callbacks.delete(k));
+      // D12: the rows of its key that no worker holds are due now.
+      for (const r of this.rows.values()) {
+        const held = r.leaseUntil !== undefined && r.leaseUntil >= now;
+        if (r.state === "scheduled" && !held && r.probe.binding === e.binding && r.probe.key === e.key && r.nextRunAt > now) {
+          undo(set(r, "nextRunAt", now));
+        }
+      }
+      return "new";
+    });
+  }
+
+  async unactedCallbacks(): Promise<StoredCallback[]> {
+    return [...this.callbacks.values()]
+      .filter((c) => !c.acted)
+      .map(({ acted: _, ...c }) => c)
+      .sort((a, b) => Number(a.id.slice(2)) - Number(b.id.slice(2)));
+  }
+
+  async markCallbackActed(id: string): Promise<void> {
+    await this.tx(async (_tx, _journal, undo) => {
+      for (const c of this.callbacks.values()) {
+        if (c.id === id && !c.acted) {
+          c.acted = true;
+          undo(() => (c.acted = false));
+        }
+      }
     });
   }
 }
@@ -361,4 +405,5 @@ class ArmRun implements DurableStore {
       e.sent = true;
     }
   }
+
 }

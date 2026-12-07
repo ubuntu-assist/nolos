@@ -170,6 +170,26 @@ fn the_pilot_generates_its_golden_files() {
     golden(&out_dir().join("pilot"), &files);
 }
 
+/// A package whose adapters call back (P1.3, ADR-0068): each client's spec carries its scheme and
+/// its operations' `callback` clauses, and `connect()` hands the runtime its callback reader.
+#[test]
+fn callback_adapters_generate_their_callback_specs() {
+    let package = discover(&root().join("tests/packages/callbacks")).unwrap();
+    let files = generate(&package.modules);
+    let hmac = files
+        .iter()
+        .find(|f| f.path == "rails/cb_hmac.ts")
+        .expect("the hmac adapter's client");
+    assert!(hmac.text.contains(
+        "callbackAuth: { scheme: \"hmac_sha256\", header: \"X-Signature\", timestamp: \"X-Timestamp\" },"
+    ));
+    assert!(hmac
+        .text
+        .contains("callbackUrl: { mode: \"header\", header: \"X-Callback-URL\" },"));
+    assert!(hmac.text.contains("callbacks: rail.callbackReader(),"));
+    golden(&out_dir().join("callbacks"), &files);
+}
+
 /// A package with its own adapter file (ADR-0062): its client is generated from that file, and
 /// `npm test` type-checks it with the rest of `tests/codegen/ts/out/`.
 #[test]

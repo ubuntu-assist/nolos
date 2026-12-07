@@ -89,9 +89,45 @@ export interface NewDefer {
   readonly now: number;
 }
 
+/** A callback the handler accepted, as recorded (ADR-0068 decision 5a). */
+export interface CallbackEvent {
+  readonly binding: string;
+  readonly key: string;
+  /** The rail's state as it sent it, and the fate `map_state` reads it as. */
+  readonly status: string;
+  readonly fate: "Committed" | "Aborted" | "Unknown";
+  /** The rail's reference, `""` if the callback has none. */
+  readonly reference: string;
+  /** The amount as the rail wrote it, in major units, if the callback has one. */
+  readonly amount?: string;
+  /** sha256 of the body, hex. */
+  readonly bodyHash: string;
+  /** Whether its scheme authenticated it (not `none` or `undecided`): D12's deposit rule. */
+  readonly authenticated: boolean;
+}
+
+/** A recorded callback, with its id and when it was received. */
+export interface StoredCallback extends CallbackEvent {
+  readonly id: string;
+  readonly receivedAt: number;
+}
+
 /** Where defer rows live: `InMemoryDeferStore` or `PostgresDeferStore`. */
 export interface DeferStore {
-  /** Step 1: inserts a `scheduled` row in `ledger`'s transaction. */
+  /**
+   * Records callback `e` (ADR-0062 D13): `"repeat"` if the same one is recorded already, which
+   * changes nothing. A new one makes every scheduled row of its binding and key that no worker
+   * holds due at `now`, in the same transaction (D12).
+   */
+  recordCallback(e: CallbackEvent, now: number): Promise<"new" | "repeat">;
+  /** The recorded callbacks not acted on yet, oldest first. */
+  unactedCallbacks(): Promise<StoredCallback[]>;
+  /** Callback `id` was acted on (ADR-0068 decision 5b). */
+  markCallbackActed(id: string): Promise<void>;
+  /**
+   * Step 1: inserts a `scheduled` row in `ledger`'s transaction. A row whose binding and key
+   * already have a recorded callback is due at once, at `row.now` (ADR-0062 D15).
+   */
   insert(ledger: Ledger, row: NewDefer): Promise<string>;
   /**
    * Step 2: leases up to `limit` rows: due `scheduled` ones, and `running` or `done` ones whose
@@ -151,6 +187,11 @@ export class DeferScheduler<Rails = never> implements Defers {
 
   constructor(private readonly o: SchedulerOptions<Rails>) {
     this.leaseMs = o.leaseMs ?? 30_000;
+  }
+
+  /** The rows' store: where the runtime records callbacks too (ADR-0068). */
+  get store(): DeferStore {
+    return this.o.store;
   }
 
   private get rt(): Runtime<Rails> {
@@ -414,6 +455,8 @@ export class DeferScheduler<Rails = never> implements Defers {
     if (this.o.pager !== undefined) {
       await sendPages(this.o.runtime().ledger, this.o.pager);
     }
+    // Callbacks a crash left recorded but not acted on (ADR-0068 decision 5b).
+    await this.o.runtime().callbacks?.resume();
     for (const row of await this.lease(limit)) {
       counts[await this.process(row)] += 1;
     }

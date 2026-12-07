@@ -2,7 +2,8 @@
 
 Status: **decisions answered** (prompt 50) and recorded in ADR-0062: D1–D20 as recommended,
 with changes to D6, D11, D13 and D19/D20 (see the summary table at the end). **P1.1 is
-implemented** (prompt 50), **P1.2 is implemented** (prompt 51, ADR-0064). P1.3–P1.5 are next. P1.6 has left P1 for the Post-M5 backlog.
+implemented** (prompt 50), **P1.2 is implemented** (prompt 51, ADR-0064), **P1.4** (prompt 52,
+ADR-0065) and **P1.3** (prompt 54, ADR-0068). P1.5 is next. P1.6 has left P1 for the Post-M5 backlog.
 
 Sources read: ADR-0037 to ADR-0060, `08-rails.md`, `pilot-plan.md`, corpus entry 2, and the
 current code. What exists today:
@@ -21,7 +22,7 @@ The pilot runs GSMA (`GsmaMM_v1_2`) for merchant payment and P2P, XAF only, one 
 |---|---|---|---|
 | P1.1 | User adapters from `nolos.toml` `[rails]` | M | — |
 | P1.2 | `aborts_final = false` enforced in `HttpRail`, then N0917 lifted | M | — |
-| P1.3 | Callbacks in the generated clients | L | P1.1 (the pilot's own GSMA file declares its callback) |
+| P1.3 | Callbacks in the generated clients (**done**, prompt 54, ADR-0068) | L | P1.1 (the pilot's own GSMA file declares its callback) |
 | P1.4 | Journal and escalate a rail that contradicts a final answer (**done**, prompt 52, ADR-0065) | M | P1.2, P1.3 (built first: callbacks will call the same `ReportLog`) |
 | P1.5 | Corpus entry 2 with real callbacks | S | P1.3 |
 | ~~P1.6~~ | FX `rate_source`: moved to the Post-M5 backlog, under M6 (D20; M6 approved in prompt 51) | S | — |
@@ -148,6 +149,13 @@ generated client knows how to read it, and the runtime turns it into its effects
 
 `lost_callback` and `duplicate_callback` (ADR-0047 decision 6) stop being modelled without
 callbacks.
+
+**Built** (prompt 54, ADR-0068). The handler, the three schemes and both URL modes; the record
+and its wake-up on all three stores, with a crash at every point of handling; callbacks as rail
+events in the simulator and in the differential suite. Not built: the `forged_callback`
+simulator fault and the soundness generator's drawing of callbacks. A forged callback is
+covered by the handler's tampered, replayed, expired and unknown-key tests on each scheme, and
+can do no more than one extra lookup (D12).
 
 **Tests.**
 - Unit tests of the handler:

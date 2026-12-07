@@ -107,8 +107,10 @@ fn every_pilot_flow_passes_every_fault_and_every_crash_point() {
             "p2p::p2p"
         ]
     );
-    // A deposit fault on a payout (no collection) must fail loudly, not pass silently.
-    let deposit = ["excess_deposit", "deposit_mismatch", "duplicate_callback"];
+    // A deposit fault on a payout (no collection) must fail loudly, not pass silently. The pilot
+    // adapter calls back (ADR-0068), so `duplicate_callback` applies to payouts too: the rail's
+    // callback comes twice and is recorded once.
+    let deposit = ["excess_deposit", "deposit_mismatch"];
     let payouts = ["p2p::p2p", "p2p::SendMoney$execute"];
     let mut failed = Vec::new();
     let mut rows = Vec::new();
@@ -202,7 +204,7 @@ fn both_pilot_sessions_pay_once_and_hold_every_invariant_under_every_fault() {
         for (fault, args) in all {
             let r = play(&p, session, inputs, Some((fault, &args)));
             let deposit_on_payout = session == "p2p::SendMoney"
-                && ["excess_deposit", "deposit_mismatch", "duplicate_callback"].contains(&fault);
+                && ["excess_deposit", "deposit_mismatch"].contains(&fault);
             if deposit_on_payout {
                 if !did_not_apply(&r) {
                     failed.push(format!("{session} with {fault}: should fail loudly"));

@@ -365,14 +365,17 @@ not interpolation, and `//` starts a comment. A string's only escapes are `\"`, 
 ```ebnf
 rail_file  = "adapter" IDENT "{" { setting | op } "}" EOF ;
 setting    = IDENT "=" setting_v ;
-setting_v  = IDENT { "|" IDENT } | DURATION | INT | STRING | "true" | "false" ;
+setting_v  = IDENT { "|" IDENT } | DURATION | INT | STRING | "true" | "false"
+           | IDENT "(" [ IDENT "=" STRING { "," IDENT "=" STRING } [ "," ] ] ")" ;
 op         = "op" IDENT "(" param { "," param } ")" "->" "Outcome" "<" IDENT ">" { clause } ;
 param      = IDENT ":" IDENT [ "<" IDENT { "," IDENT } ">" ] ;
 clause     = "custody" "=" ( "outbound" | "internal" )
            | ( "http" | "status" | "lookup" ) METHOD STRING
            | "request" object
            | "response" "{" [ mapping { "," mapping } [ "," ] ] "}"
-           | "map_state" "{" [ state { "," state } [ "," ] ] "}" ;
+           | "map_state" "{" [ state { "," state } [ "," ] ] "}"
+           | "callback" "{" [ cb_field { "," cb_field } [ "," ] ] "}" ;
+cb_field   = IDENT "=" ( PATH | "header" "(" STRING ")" ) ;
 object     = "{" [ member { "," member } [ "," ] ] "}" ;
 member     = ( IDENT | STRING ) ":" value ;
 value      = object | "[" [ value { "," value } [ "," ] ] "]"
@@ -387,8 +390,8 @@ DURATION   = DIGIT { DIGIT | "_" } ( "ms" | "s" | "m" | "h" | "d" ) ;
 
 - **Settings:** `idempotency` (`replay` or `reject`), `async` (`callback`, `poll`, or both with
   `|`), `timeout`, `max_status_polls`, `aborts_final` (`true` by default),
-  `abort_final_after`, `not_found_final_after`, `idempotency_retention`, `key_header`. Any
-  other name, or one given twice, is N0913. `idempotency` and `async` are required (N0913).
+  `abort_final_after`, `not_found_final_after`, `idempotency_retention`, `key_header`,
+  `callback_auth`, `callback_header`. Any other name, or one given twice, is N0913. `idempotency` and `async` are required (N0913).
   `aborts_final = false` needs `abort_final_after` (N0904); `not_found_final_after` and
   `idempotency_retention` are required (N0906).
 - **Parameters:** `Hold<C, h>`, `Collection<R, C, h>`, `Msisdn`, `IdemKey`, `String`, `Int`,
@@ -409,6 +412,13 @@ DURATION   = DIGIT { DIGIT | "_" } ( "ms" | "s" | "m" | "h" | "d" ) ;
 - **`map_state`** maps rail states to outcomes. The wildcard `_` may only map to `Unknown`
   (N0911). An answer that is missing a field, has an unmapped state or an amount that does not
   parse is `Unknown`, never `Aborted` (ADR-0037).
+- **Callbacks** (ADR-0068). `callback_auth` is `hmac_sha256(header = "…", timestamp = "…")`,
+  `jws(header = "…")`, `mtls(header = "…")`, `none` or `undecided`; `callback_header` is a
+  header name or `undecided`. A `callback` clause needs `async = callback` and `callback_auth`,
+  and either setting needs a `callback` clause; an unknown scheme or a wrong argument is N0923.
+  A `callback` block has `key` and `status`, and may have `reference`, `amount` and `reason`;
+  only `key` may be `header("…")`. A missing or unknown field, blocks whose `key` differs, and
+  two different blocks of the same custody are N0924.
 - An operation may not be named `expect`, `status` or `collection`, which every binding already
   has. Any other error in the file is N0913.
 

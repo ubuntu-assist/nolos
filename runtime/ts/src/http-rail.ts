@@ -4,7 +4,8 @@
 //
 // The request is sent once, never again (ADR-0039). After a timeout, a network error or a 5xx,
 // the adapter's `lookup` is asked once under the same key; `p.status()` asks it too. Further
-// polling is the program's `defer reconcile`; callbacks are M4.
+// polling is the program's `defer reconcile`. A callback (P1.3, ADR-0068) is read and checked
+// here, and handled by `callbacks.ts`: it only wakes that polling up early.
 
 import { Amount, defaultScale } from "./amount.js";
 import { invariant, NolosInternalError } from "./errors.js";
@@ -12,6 +13,8 @@ import { Abort, HoldProbe, Probe, Receipt, Reason } from "./evidence.js";
 import { Collection, Hold } from "./hold.js";
 import { issueAbort, issueHoldProbe, issueReceipt } from "./internal.js";
 import type { AbortLog } from "./aborts.js";
+import { checkCallback, header } from "./callback-auth.js";
+import type { CallbackAuthSpec, CallbackCredentials, CallbackRejection, CallbackRequest } from "./callback-auth.js";
 import type { ReportLog } from "./contradictions.js";
 import { aborted, committed, Outcome, unknown } from "./outcome.js";
 import type { Unknown } from "./outcome.js";
@@ -55,6 +58,49 @@ export interface OpSpec {
   readonly request: Template;
   readonly response: ResponseSpec;
   readonly mapState: Readonly<Record<string, "Committed" | "Aborted" | "Unknown">>;
+  /** How a callback about this operation is read (ADR-0062 D10, ADR-0068). */
+  readonly callback?: CallbackSpec;
+}
+
+/** `callback { … }`: dotted paths, and the key from the body or a header. */
+export interface CallbackSpec {
+  readonly key: { readonly header: string } | { readonly path: readonly string[] };
+  readonly status: readonly string[];
+  readonly reference?: readonly string[];
+  readonly amount?: readonly string[];
+  readonly reason?: readonly string[];
+}
+
+/** How the rail learns our callback URL (ADR-0062 D9). */
+export type CallbackUrlSpec =
+  | { readonly mode: "registered" }
+  | { readonly mode: "header"; readonly header: string }
+  | { readonly mode: "undecided" };
+
+/** A callback, as its operation's `callback` clause reads it. */
+export interface ReadCallback {
+  readonly op: string;
+  readonly custody: "outbound" | "internal";
+  readonly status: string;
+  readonly fate: "Committed" | "Aborted" | "Unknown";
+  readonly reference?: string;
+  readonly amount?: string;
+}
+
+/** What the runtime's callback handler asks a binding (ADR-0068 decision 5). */
+export interface CallbackReader {
+  /** Whether its scheme authenticates callbacks (not `none` or `undecided`). */
+  readonly authenticated: boolean;
+  /** `undefined` when `req` passes the binding's scheme; why not otherwise. */
+  check(req: CallbackRequest, nowMs: number): CallbackRejection | undefined;
+  /** Our key, from the header or body path every `callback` clause names. */
+  key(req: CallbackRequest, body: unknown): string | undefined;
+  /** The callback read by the clause of the operation of `kind`'s custody; `undefined` if unreadable. */
+  read(kind: "hold" | "collection", body: unknown): ReadCallback | undefined;
+  /** The operation whose `callback` clause reads callbacks about a hold of `kind`. */
+  op(kind: "hold" | "collection"): string | undefined;
+  /** A probe for one lookup under `key` about hold `holdId`, through `op`. */
+  probe(holdId: string, key: string, op: string, amount: Amount, reference: string | undefined): HoldProbe;
 }
 
 /** An adapter, as the compiler writes it into `rails/<file>.ts`. */
@@ -71,6 +117,9 @@ export interface RailSpec {
    */
   readonly abortFinalAfterMs?: number;
   readonly keyHeader?: string;
+  /** `callback_auth` and `callback_header`, for an adapter with callbacks (ADR-0068). */
+  readonly callbackAuth?: CallbackAuthSpec;
+  readonly callbackUrl?: CallbackUrlSpec;
   readonly ops: Readonly<Record<string, OpSpec>>;
 }
 
@@ -83,7 +132,14 @@ export type Fetch = (url: string, init: {
 }) => Promise<{ readonly status: number; text(): Promise<string> }>;
 
 /** What a host gives a rail binding. */
-export interface HttpRailOptions {
+export interface HttpRailOptions extends CallbackCredentials {
+  /**
+   * Only under `@test` and simulator hosts: accepts `callback_auth = none` and `undecided`
+   * settings, which production refuses at construction (ADR-0062 D11, ADR-0068 decision 4).
+   */
+  readonly testing?: boolean;
+  /** Our callback URL, sent in `callback_header` when the adapter declares one (D9). */
+  readonly callbackUrl?: string;
   /** The rail's base URL, e.g. `https://api.example.com/mm/v1.2`. */
   readonly baseUrl: string;
   /** Defaults to the global `fetch`. */
@@ -148,6 +204,43 @@ export class HttpRail implements RailClient {
           "where the first failure report of each key is kept (ADR-0064)",
       );
     }
+    checkCallbackOptions(binding, spec, options);
+  }
+
+  /** How the runtime reads and checks this binding's callbacks; only for an adapter with them. */
+  callbackReader(): CallbackReader {
+    const auth = this.spec.callbackAuth;
+    invariant(auth !== undefined, `adapter \`${this.spec.adapter}\` has no callbacks`);
+    const ops = Object.entries(this.spec.ops).filter(([, o]) => o.callback !== undefined);
+    const keySpec = ops[0]?.[1].callback?.key;
+    return {
+      authenticated: auth.scheme !== "none" && auth.scheme !== "undecided",
+      check: (req, nowMs) => checkCallback(auth, this.options, req, nowMs),
+      key: (req, body) => {
+        if (keySpec === undefined) return undefined;
+        const k = "header" in keySpec ? header(req, keySpec.header) : at(body, keySpec.path);
+        return typeof k === "string" && k !== "" ? k : undefined;
+      },
+      read: (kind, body) => {
+        const custody = kind === "hold" ? "outbound" : "internal";
+        const found = ops.find(([, o]) => o.custody === custody);
+        if (found === undefined) return undefined;
+        const [op, o] = found;
+        const c = o.callback as CallbackSpec;
+        const status = at(body, c.status);
+        if (typeof status !== "string") return undefined;
+        const text = (p: readonly string[] | undefined) => {
+          const v = p === undefined ? undefined : at(body, p);
+          return typeof v === "string" ? v : undefined;
+        };
+        const fate = Object.hasOwn(o.mapState, status) ? (o.mapState[status] ?? "Unknown") : "Unknown";
+        const reference = text(c.reference);
+        const amount = text(c.amount);
+        return { op, custody, status, fate, ...(reference === undefined ? {} : { reference }), ...(amount === undefined ? {} : { amount }) };
+      },
+      op: (kind) => ops.find(([, o]) => o.custody === (kind === "hold" ? "outbound" : "internal"))?.[0],
+      probe: (holdId, key, op, amount, reference) => issueHoldProbe(holdId, this.binding, key, op, amount, reference),
+    };
   }
 
   /** Calls operation `op` with the program's arguments, the hold first. */
@@ -222,6 +315,11 @@ export class HttpRail implements RailClient {
     }
     if (this.spec.keyHeader !== undefined) {
       headers[this.spec.keyHeader] = key;
+    }
+    // ADR-0062 D9: where the rail calls back, on every request.
+    const cb = this.spec.callbackUrl;
+    if (cb?.mode === "header" && this.options.callbackUrl !== undefined) {
+      headers[cb.header] = this.options.callbackUrl;
     }
     let base = this.options.baseUrl;
     while (base.endsWith("/")) {
@@ -329,6 +427,56 @@ export class HttpRail implements RailClient {
         return committed(issueReceipt(holdId, reference, amount));
       }
     }
+  }
+}
+
+/**
+ * ADR-0068 decision 4: a binding whose callbacks could not be checked does not start. In
+ * production, an `undecided` setting, `none`, a scheme without its credentials, or a
+ * `callback_header` without `callbackUrl` throws, naming the binding and the setting.
+ */
+function checkCallbackOptions(binding: string, spec: RailSpec, o: HttpRailOptions): void {
+  const auth = spec.callbackAuth;
+  if (auth === undefined) {
+    return;
+  }
+  const who = `rail binding \`${binding}\` (\`${spec.adapter}\`)`;
+  const refuse = (why: string): never => {
+    throw new NolosInternalError(`${who}: ${why}`);
+  };
+  if (o.testing !== true) {
+    const undecided = [
+      ...(auth.scheme === "undecided" ? ["callback_auth"] : []),
+      ...(spec.callbackUrl?.mode === "undecided" ? ["callback_header"] : []),
+    ];
+    if (undecided.length > 0) {
+      refuse(
+        `${undecided.map((s) => `\`${s}\``).join(" and ")} ${undecided.length === 1 ? "is" : "are"} \`undecided\` in the adapter file: ` +
+          "set them to the operator's answer before production (ADR-0068)",
+      );
+    }
+    if (auth.scheme === "none") {
+      refuse("`callback_auth = none` is accepted only under @test and the simulator (ADR-0062 D11)");
+    }
+  }
+  const need = (ok: boolean, option: string) => {
+    if (!ok) refuse(`\`callback_auth = ${auth.scheme}\` needs \`${option}\` from connect() (ADR-0062 D3)`);
+  };
+  switch (auth.scheme) {
+    case "hmac_sha256":
+      need(o.callbackSecret !== undefined && o.callbackSecret !== "", "callbackSecret");
+      break;
+    case "jws":
+      need(o.callbackKeys !== undefined && Object.keys(o.callbackKeys).length > 0, "callbackKeys");
+      break;
+    case "mtls":
+      need(o.callbackClients !== undefined && o.callbackClients.length > 0, "callbackClients");
+      break;
+    default:
+      break;
+  }
+  if (spec.callbackUrl?.mode === "header" && (o.callbackUrl === undefined || o.callbackUrl === "")) {
+    refuse(`\`callback_header = "${spec.callbackUrl.header}"\` needs \`callbackUrl\` from connect() (ADR-0062 D9)`);
   }
 }
 

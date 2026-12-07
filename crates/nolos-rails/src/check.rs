@@ -13,6 +13,9 @@ use crate::model::{
 };
 use crate::parse::{EndpointKind, RawClause, RawFile, RawJson, RawOp, SettingV, Spanned};
 
+#[path = "callback.rs"]
+mod callback;
+
 /// Operation names every binding already has (`02` §7.2).
 pub const RESERVED_OPS: &[&str] = &["expect", "status", "collection"];
 
@@ -52,6 +55,8 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
     let mut not_found_final_after_ms = None;
     let mut idempotency_retention_ms = None;
     let mut key_header = None;
+    let mut callback_auth = None;
+    let mut callback_url = None;
     for s in &raw.settings {
         let n = s.name.v.as_str();
         if !seen.insert(n.to_owned()) {
@@ -111,6 +116,8 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
             ("max_status_polls", _) => wrong(&mut cx, "an integer"),
             ("aborts_final", _) => wrong(&mut cx, "`true` or `false`"),
             ("key_header", _) => wrong(&mut cx, "a string"),
+            ("callback_auth", v) => callback_auth = callback::auth(&mut cx, vspan, v),
+            ("callback_header", v) => callback_url = callback::url(&mut cx, vspan, v),
             _ => cx.bad(
                 s.name.span,
                 format!("`{n}` is not an adapter setting"),
@@ -167,9 +174,19 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
             );
         }
         if let Some(def) = check_op(&mut cx, op) {
-            ops.push(def);
+            ops.push((def, op.name.span));
         }
     }
+    callback::adapter(
+        &mut cx,
+        at,
+        &name,
+        async_modes.as_deref(),
+        &raw.settings,
+        callback_auth.is_some(),
+        &ops,
+    );
+    let ops: Vec<OpDef> = ops.into_iter().map(|(d, _)| d).collect();
     if !cx.diags.is_empty() {
         return Err(cx.diags);
     }
@@ -191,6 +208,8 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
             not_found_final_after_ms: nf,
             idempotency_retention_ms: ret,
             key_header,
+            callback_auth,
+            callback_url: callback_url.unwrap_or_default(),
             ops,
         }),
         _ => Err(vec![*malformed(
@@ -312,6 +331,7 @@ fn check_op(cx: &mut Cx, op: &RawOp) -> Option<OpDef> {
     let mut request = None;
     let mut response = None;
     let mut map_state = None;
+    let mut cb = None;
     for c in &op.clauses {
         let k = c.v.keyword();
         if !seen.insert(k) {
@@ -346,6 +366,7 @@ fn check_op(cx: &mut Cx, op: &RawOp) -> Option<OpDef> {
             RawClause::Request(j) => request = Some(json(cx, op, &params, j)),
             RawClause::Response(m) => response = Some((m, c.span)),
             RawClause::MapState(m) => map_state = Some(states(cx, m)),
+            RawClause::Callback(m) => cb = callback::block(cx, name, m, c.span),
         }
     }
     // Custody agrees with the hold kind (N0903).
@@ -459,6 +480,7 @@ fn check_op(cx: &mut Cx, op: &RawOp) -> Option<OpDef> {
         request: request.flatten().unwrap_or(Json::Object(Vec::new())),
         response: response?,
         map_state: map_state?,
+        callback: cb,
     })
 }
 

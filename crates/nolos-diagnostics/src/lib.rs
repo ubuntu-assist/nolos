@@ -221,6 +221,12 @@ pub mod codes {
     pub const N0921: Code = Code::new(921);
     /// A package adapter file named in `nolos.toml` that cannot be read (ADR-0062).
     pub const N0922: Code = Code::new(922);
+    /// Callback settings that do not fit together, or an unknown or malformed `callback_auth`
+    /// (ADR-0068).
+    pub const N0923: Code = Code::new(923);
+    /// A `callback` clause without `key` or `status`, with an unknown field, or that disagrees
+    /// with another operation's (ADR-0068).
+    pub const N0924: Code = Code::new(924);
 }
 
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and

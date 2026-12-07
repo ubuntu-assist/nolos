@@ -26,6 +26,10 @@ pub struct Adapter {
     pub idempotency_retention_ms: u64,
     /// The header that carries the idempotency key, for a rail that takes it there.
     pub key_header: Option<String>,
+    /// How callbacks are authenticated, when an operation has a `callback` clause (ADR-0068).
+    pub callback_auth: Option<CallbackAuth>,
+    /// How the rail learns our callback URL (ADR-0062 D9, ADR-0068).
+    pub callback_url: CallbackUrl,
     /// The operations, in file order.
     pub ops: Vec<OpDef>,
 }
@@ -76,6 +80,8 @@ pub struct OpDef {
     pub response: Response,
     /// Rail states and the outcome each one means; anything else is `Unknown`.
     pub map_state: Vec<(String, Variant)>,
+    /// How a callback about this operation is read (ADR-0062 D10, ADR-0068).
+    pub callback: Option<CallbackDef>,
 }
 
 impl OpDef {
@@ -251,4 +257,79 @@ impl Variant {
             Variant::Unknown => "Unknown",
         }
     }
+}
+
+/// `callback_auth = …` (ADR-0062 D11, ADR-0068 decision 3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallbackAuth {
+    /// `hmac_sha256(header = "…", timestamp = "…")`: hex HMAC-SHA256 of `<timestamp>.<body>`.
+    HmacSha256 {
+        /// The header with the signature.
+        header: String,
+        /// The header with the signed timestamp, in epoch seconds.
+        timestamp: String,
+    },
+    /// `jws(header = "…")`: a compact JWS with a detached payload.
+    Jws {
+        /// The header with the JWS.
+        header: String,
+    },
+    /// `mtls(header = "…")`: the client identity the host's TLS terminator checked.
+    Mtls {
+        /// The header the terminator sets.
+        header: String,
+    },
+    /// `none`: only under `@test` and the simulator.
+    None,
+    /// `undecided`: a placeholder until the operator answers; refused in production.
+    Undecided,
+}
+
+impl CallbackAuth {
+    /// The scheme's name as written.
+    pub fn scheme(&self) -> &'static str {
+        match self {
+            CallbackAuth::HmacSha256 { .. } => "hmac_sha256",
+            CallbackAuth::Jws { .. } => "jws",
+            CallbackAuth::Mtls { .. } => "mtls",
+            CallbackAuth::None => "none",
+            CallbackAuth::Undecided => "undecided",
+        }
+    }
+}
+
+/// How the rail learns our callback URL.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CallbackUrl {
+    /// Registered with the rail out of band (no `callback_header`).
+    #[default]
+    Registered,
+    /// Sent with every request in this header (`callback_header = "…"`).
+    Header(String),
+    /// `callback_header = undecided`: a placeholder; refused in production.
+    Undecided,
+}
+
+/// `callback { … }`: dotted paths into a callback's body, read like `response`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallbackDef {
+    /// Where our idempotency key is.
+    pub key: CallbackKey,
+    /// The rail's state, read through the operation's `map_state`.
+    pub status: Vec<String>,
+    /// The rail's reference.
+    pub reference: Option<Vec<String>>,
+    /// The amount, a decimal string in major units.
+    pub amount: Option<Vec<String>>,
+    /// The failure reason.
+    pub reason: Option<Vec<String>>,
+}
+
+/// Where a callback carries our key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallbackKey {
+    /// A dotted path into the body.
+    Path(Vec<String>),
+    /// A request header, `header("X-CorrelationID")`.
+    Header(String),
 }

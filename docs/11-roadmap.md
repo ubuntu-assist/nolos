@@ -202,7 +202,10 @@ if Nolos does not reduce incidents, fall back to a TS linter + SDK (see ADR-0001
 Plan: `docs/pilot-plan.md`. **Preconditions:** the pilot does not start until these four are
 done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 43):
 
-- [ ] Adapters: callbacks in the generated clients (G5, ADR-0037); adapter files named in
+- [ ] Adapters: callbacks in the generated clients (G5, ADR-0037) (**done**, P1.3, prompt 54,
+      ADR-0068: `hmac_sha256`, `jws` and `mtls`, both URL modes, the pilot adapter's settings
+      `undecided` until the operator answers; on all three stores, in the simulator and in the
+      differential suite); adapter files named in
       `nolos.toml` `[rails]` (user adapters: **done**, P1.1, prompt 50, ADR-0062); enforce `aborts_final = false` in `HttpRail` (a
       non-final failure is `Unknown` until `abort_final_after`, ADR-0022), then lift N0917
       (ADR-0045) (**done**, P1.2, prompt 51, ADR-0064: on all three stores and in the
@@ -211,7 +214,7 @@ done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 
       prompt 52, ADR-0065: one `rail_contradiction` exception, journaled and paged, on all three
       stores and in the simulator; callbacks will report through the same `ReportLog`). With
       callbacks: `duplicate_callback` and `lost_callback` are
-      revisited with real callbacks (ADR-0047 models them without), and so is corpus entry 2 (ported
+      revisited with real callbacks (**done**, P1.3: they go through the real handler), and so is corpus entry 2 (ported
       without callbacks, ADR-0050). Never resending, and polling as the program's `defer reconcile`, are settled
       by ADR-0039 (moved from M4 to before the pilot gate, ADR-0050)
 - [x] Differential testing on PGlite and Postgres, not only the in-memory ledger (before the

@@ -1,4 +1,8 @@
 // The runtime generated code calls (`07` §4, ADR-0036).
+import type { CallbackReader } from "./http-rail.js";
+import { callbackHandler } from "./callbacks.js";
+import type { CallbackHandler } from "./callbacks.js";
+import type { DeferStore } from "./scheduler.js";
 import { createHash, randomUUID } from "node:crypto";
 
 import { Amount, Locale } from "./amount.js";
@@ -29,6 +33,8 @@ export interface RailClient {
    * the only one, and refuses when there are several (ADR-0058).
    */
   operations?(): readonly string[];
+  /** How its callbacks are checked and read, for an adapter with callbacks (ADR-0068). */
+  readonly callbacks?: CallbackReader;
 }
 
 /** An adapter's `not_found_final_after` and `idempotency_retention`, in milliseconds. */
@@ -133,6 +139,8 @@ export interface Runtime<Rails = Record<string, RailClient>> {
   /** `Merchant::find` and `customer.verify_pin` (ADR-0052). */
   readonly directory: Directory;
   readonly locale: Locale;
+  /** The callback handler (P1.3, ADR-0062 D8, ADR-0068): `rt.callbacks.handle(binding, req)`. */
+  readonly callbacks: CallbackHandler;
   /** `p.status()`: asks the binding the probe came from. */
   status(probe: HoldProbe | Probe<unknown>): Promise<Outcome<Receipt | unknown, Abort | Reason, HoldProbe | Probe<unknown>>>;
   /** The same runtime, with `ledger` in place of its ledger: a transaction's handle. */
@@ -177,6 +185,11 @@ export interface RuntimeOptions<Rails> {
   readonly journal: JournalSink;
   readonly rails: Rails;
   readonly defers: Defers;
+  /**
+   * Where callbacks are recorded (ADR-0068): the defer rows' store, so a callback wakes its key's
+   * row in the same transaction. By default the `DeferScheduler`'s store, when `defers` is one.
+   */
+  readonly callbackStore?: DeferStore;
   readonly clock?: Clock;
   readonly fx?: FxSource;
   readonly notify?: Notifier;
@@ -243,6 +256,13 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
   const notify = o.notify ?? { sms: missing("notifier") };
   // One dispatcher per table, so an in-process duplicate of an invocation joins its run.
   const dispatchers = new Map<SegmentTable<Rails>, Dispatcher<Rails>>();
+  const callbacks = callbackHandler({
+    rails: o.rails,
+    store: o.callbackStore ?? (o.defers as { readonly store?: DeferStore }).store,
+    ledger: o.ledger,
+    journal: o.journal,
+    clock: o.clock ?? systemClock,
+  });
   const make = (
     ledger: Ledger,
     defers: Defers = o.defers,
@@ -282,6 +302,7 @@ export function createRuntime<Rails extends object>(o: RuntimeOptions<Rails>): R
       accounts: o.accounts ?? {},
       directory: o.directory ?? { findMerchant: missing("directory"), verifyPin: missing("directory") },
       locale: o.locale ?? "en",
+      callbacks,
       async status(probe) {
         const client = (o.rails as Record<string, RailClient | undefined>)[probe.binding];
         invariant(client !== undefined, `no rail binding \`${probe.binding}\``);

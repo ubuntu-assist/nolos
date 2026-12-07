@@ -1,7 +1,9 @@
 // A1′ (ADR-0064) on Postgres: the first failure report of each key, on `idem_keys.first_abort_at`;
 // and a key's hold and its state, for checking a rail's report against it (P1.4, ADR-0065).
 
+import { Amount } from "../amount.js";
 import type { HoldState } from "../hold.js";
+import type { KeyHold } from "../ledger.js";
 import type { Sql } from "./db.js";
 
 /** Records the first failure report under `key` at `at`, once; see `Ledger.abortReported`. */
@@ -35,11 +37,14 @@ export async function firstAbortAt(sql: Sql, binding: string, key: string): Prom
 }
 
 /** The hold a write-ahead bound `key` to, and its state; the key's row is locked. */
-export async function keyHold(sql: Sql, binding: string, key: string): Promise<{ holdId: string; state: HoldState } | undefined> {
-  const [r] = await sql.query<{ hold_id: string; state: HoldState }>(
-    `SELECT k.hold_id, h.state FROM idem_keys k JOIN holds h ON h.id = k.hold_id
+export async function keyHold(sql: Sql, binding: string, key: string): Promise<KeyHold | undefined> {
+  const [r] = await sql.query<{ hold_id: string; state: HoldState; kind: "hold" | "collection"; currency: string; scale: number; amount: string }>(
+    `SELECT k.hold_id, h.state, h.kind, h.currency, h.scale, h.amount_minor::text AS amount
+     FROM idem_keys k JOIN holds h ON h.id = k.hold_id
      WHERE k.binding = $1 AND k.key = $2 FOR UPDATE OF k`,
     [binding, key],
   );
-  return r === undefined ? undefined : { holdId: r.hold_id, state: r.state };
+  return r === undefined
+    ? undefined
+    : { holdId: r.hold_id, state: r.state, kind: r.kind, amount: Amount.of(BigInt(r.amount), r.currency, r.scale) };
 }

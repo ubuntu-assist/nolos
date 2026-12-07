@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0923]: `hmac_sha256` needs `timestamp`
+  --> tests/rails/fail/N0923_scheme_missing_argument.rail.nolos:6:19
+  |
+6 |   callback_auth = hmac_sha256(header = "X-Signature")
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a callback scheme
+  |
+  = help: write `hmac_sha256(header = "…", timestamp = "…")`, `jws(header = "…")`, `mtls(header = "…")`, `none` or `undecided` (ADR-0068)

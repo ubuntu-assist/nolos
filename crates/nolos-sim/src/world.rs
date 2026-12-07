@@ -292,6 +292,17 @@ pub struct World {
     pub notes: BTreeMap<String, Note>,
     /// The independent owned-list check (ADR-0060): durable, so it commits with the segment.
     pub witness: Witness,
+    /// The callbacks the runtime recorded, in order (ADR-0068).
+    pub callbacks: Vec<Recorded>,
+}
+
+/// A callback the runtime recorded (ADR-0068 decision 5): deduplicated on everything it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recorded {
+    /// The callback.
+    pub event: crate::rails::CallbackEvent,
+    /// Whether the runtime acted on it.
+    pub acted: bool,
 }
 
 impl World {

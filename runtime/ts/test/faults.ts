@@ -41,6 +41,9 @@ export class CrashAfter {
   defers(store: DeferStore): DeferStore {
     return {
       insert: (l, row) => store.insert(l, row),
+      recordCallback: (...a) => store.recordCallback(...a),
+      unactedCallbacks: () => store.unactedCallbacks(),
+      markCallbackActed: (id) => store.markCallbackActed(id),
       lease: (...a) => store.lease(...a),
       reschedule: (...a) => store.reschedule(...a),
       release: (...a) => store.release(...a),

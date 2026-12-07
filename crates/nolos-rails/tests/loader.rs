@@ -108,7 +108,7 @@ fn loader_codes_are_covered() {
         .map(|p| stem(p))
         .collect();
     let registry = fs::read_to_string(root().join("docs/09-diagnostics.md")).unwrap();
-    for n in [902, 903, 904, 905, 906, 911, 912, 913, 914] {
+    for n in [902, 903, 904, 905, 906, 911, 912, 913, 914, 923, 924] {
         let code = format!("N{n:04}");
         assert!(
             names.iter().any(|c| codes_in(c).contains(&code)),

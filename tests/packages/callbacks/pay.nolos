@@ -1,0 +1,89 @@
+// Callbacks (P1.3, ADR-0068): a payout and a collection on each signing scheme. A callback only
+// wakes the `defer reconcile` early; the lookup still decides.
+import rails::cb_hmac
+import rails::cb_jws
+import rails::cb_mtls
+rail Hm : Agg_Hmac { idempotency = reject }
+rail Jw : Agg_Jws { idempotency = reject }
+rail Mt : Agg_Mtls { idempotency = reject }
+
+flow send_hm(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 2m)?
+  match Hm::payout(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(why) => hold.void(why)
+      Timeout => escalate(hold)
+    }
+  }
+  Ok(())
+}
+
+flow collect_hm(payer: Msisdn, shop: Wallet, amt: Amount<XAF, 0>, key: IdemKey) {
+  let c = Hm::expect(amt, expires = 120s)
+  match Hm::charge(c, payer, key) {
+    Committed(r) => shop.credit(c.post(r))
+    Aborted(why) => c.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = c.expiry) {
+      Committed(r) => shop.credit(c.post(r))
+      Aborted(why) => c.void(why)
+      Timeout => escalate(c)
+    }
+  }
+}
+
+flow send_jw(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 2m)?
+  match Jw::payout(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(why) => hold.void(why)
+      Timeout => escalate(hold)
+    }
+  }
+  Ok(())
+}
+
+flow collect_jw(payer: Msisdn, shop: Wallet, amt: Amount<XAF, 0>, key: IdemKey) {
+  let c = Jw::expect(amt, expires = 120s)
+  match Jw::charge(c, payer, key) {
+    Committed(r) => shop.credit(c.post(r))
+    Aborted(why) => c.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = c.expiry) {
+      Committed(r) => shop.credit(c.post(r))
+      Aborted(why) => c.void(why)
+      Timeout => escalate(c)
+    }
+  }
+}
+
+flow send_mt(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 2m)?
+  match Mt::payout(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(why) => hold.void(why)
+      Timeout => escalate(hold)
+    }
+  }
+  Ok(())
+}
+
+flow collect_mt(payer: Msisdn, shop: Wallet, amt: Amount<XAF, 0>, key: IdemKey) {
+  let c = Mt::expect(amt, expires = 120s)
+  match Mt::charge(c, payer, key) {
+    Committed(r) => shop.credit(c.post(r))
+    Aborted(why) => c.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = c.expiry) {
+      Committed(r) => shop.credit(c.post(r))
+      Aborted(why) => c.void(why)
+      Timeout => escalate(c)
+    }
+  }
+}

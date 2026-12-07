@@ -1,0 +1,9 @@
+# A package whose own adapters call back (P1.3, ADR-0062 D8–D15, ADR-0068): one adapter per
+# signing scheme. The simulator delivers their callbacks, and the differential harness signs them
+# with test credentials and hands them to the generated runtime's handler.
+[package]
+name = "callbacks"
+version = "0.1.0"
+
+[rails]
+adapters = ["rails/cb_hmac.rail.nolos", "rails/cb_jws.rail.nolos", "rails/cb_mtls.rail.nolos"]

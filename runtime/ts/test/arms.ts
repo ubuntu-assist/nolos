@@ -234,6 +234,9 @@ export function armSuite(name: string, make: MakeStorage): void {
 function wrap(store: DeferStore): DeferStore {
   return {
     insert: (l, r) => store.insert(l, r),
+    recordCallback: (...a) => store.recordCallback(...a),
+    unactedCallbacks: () => store.unactedCallbacks(),
+    markCallbackActed: (id) => store.markCallbackActed(id),
     lease: (...a) => store.lease(...a),
     reschedule: (...a) => store.reschedule(...a),
     release: (...a) => store.release(...a),

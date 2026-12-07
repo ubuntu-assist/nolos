@@ -1,0 +1,19 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0923]: adapter `Cb_unused` sets `callback_auth` but no operation has a `callback`
+  --> tests/rails/fail/N0923_settings_without_callback.rail.nolos:6:3
+  |
+6 |   callback_auth = jws(header = "FSPIOP-Signature")
+  |   ^^^^^^^^^^^^^ this setting has no callback to apply to
+  |
+  = help: add a `callback { key = …, status = … }` clause to the operations the rail calls back about, or remove the setting (ADR-0068)
+
+
+error[N0923]: adapter `Cb_unused` sets `callback_header` but no operation has a `callback`
+  --> tests/rails/fail/N0923_settings_without_callback.rail.nolos:7:3
+  |
+7 |   callback_header = "X-Callback-URL"
+  |   ^^^^^^^^^^^^^^^ this setting has no callback to apply to
+  |
+  = help: add a `callback { key = …, status = … }` clause to the operations the rail calls back about, or remove the setting (ADR-0068)

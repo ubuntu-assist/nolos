@@ -279,34 +279,52 @@ resolution's `final_status` lookup go through it, and callbacks (P1.3) will too.
   exactly once.
 - A report on a hold that is not final yet is the normal answer, and records nothing.
 
-**Callbacks (pilot precondition P1.3; designed in ADR-0062 D8–D15, not built yet).**
+**Callbacks (pilot precondition P1.3; ADR-0062 D8–D15, ADR-0068).**
 - **Endpoint.** The runtime exports the handler `rt.callbacks.handle(binding, req)`.
-  `@nolos/runtime` ships a `node:http` adapter that mounts it at
+  `@nolos/runtime` ships a `node:http` adapter, `callbackListener`, that mounts it at
   `POST|PUT /nolos/callbacks/<binding>`, one path per binding. The host owns the server and TLS.
-- **The callback URL.** It comes from `connect()`. An adapter that declares
+- **The callback URL.** It comes from `connect()` (`callbackUrl`). An adapter that declares
   `callback_header = "X-Callback-URL"` sends it with each request; without that setting, the
   URL is registered with the rail out of band.
 - **Reading a callback.** Each operation has a `callback { key = …, status = …, … }` block,
-  read like `response`. `key` is required and may come from a header. A callback without a key
-  is refused (400).
-- **Authentication.** `callback_auth` is one of `hmac_sha256(header, over = body)`,
-  `jws(header)`, `mtls` or `none`.
+  read like `response`, through the operation's `map_state`. `key` and `status` are required,
+  and `key` may come from a header (`header("X-CorrelationID")`). Every block of an adapter has
+  the same `key`, and the blocks of one custody are the same, so the key and its hold's kind
+  name the block (N0924). A callback without a key is refused (400).
+- **Authentication.** `callback_auth` is one of:
+  - `hmac_sha256(header = "…", timestamp = "…")`: lowercase hex HMAC-SHA256 of
+    `<timestamp>.<body>` with `callbackSecret`, the timestamp in epoch seconds;
+  - `jws(header = "…")`: a compact JWS with a detached payload, `RS256`, `PS256` or `ES256`,
+    whose protected header names a `kid` in `callbackKeys` and an `iat`;
+  - `mtls(header = "…")`: the TLS terminator puts the verified client identity in the header,
+    and the runtime accepts the ones in `callbackClients`;
+  - `none`, accepted only under `@test` and the simulator;
+  - `undecided`, a placeholder until the operator answers.
   - Secrets come from `connect()`, and comparisons are constant-time.
-  - A failure answers 401, is journaled as `callback_rejected`, and changes nothing.
-  - `none` is accepted only under `@test` and the simulator. A production `connect()` of such
-    a binding throws, naming the binding.
-- **Replay protection.** A durable `callback_events` dedupe covers every auth method. A
-  5-minute skew window on the signed timestamp applies to `hmac_sha256` and `jws`, not to
-  `mtls`.
+  - A failure answers 401, is journaled as `callback_rejected { binding, reason }`, and
+    changes nothing.
+  - In production, `connect()` throws, naming the binding and the setting, for an `undecided`
+    setting, for `none`, for a scheme without its credentials, and for `callback_header`
+    without `callbackUrl`. Tests and simulator hosts pass `testing: true`.
+- **Replay protection.** A durable `callback_events` dedupe (migration `0013`) covers every
+  auth method. A 5-minute skew window (`callbackSkewMs`) on the signed timestamp applies to
+  `hmac_sha256` and `jws`, not to `mtls`.
 - **What a callback changes.** It is a hint, never evidence:
-  - it makes a `Pending` hold's reconciliation due now, and the adapter's `lookup` decides;
-  - a deposit is recorded only from an authenticated callback that a lookup confirms.
+  - recording it makes its key's scheduled reconciliation due now, in the same transaction,
+    and the adapter's `lookup` decides;
+  - one that contradicts a final answer causes one lookup, which goes to the report log;
+  - a deposit is recorded only from an authenticated callback that a lookup confirms;
+  - an event recorded but not acted on, after a crash, is acted on by the scheduler's next pass.
 - **Answers to the rail.**
-  - 200 once recorded, and 200 for an unknown key (journaled `callback_unknown_key`);
-  - 401 for a bad signature;
-  - 400 for an unreadable body.
+  - 200 once recorded (or a repeat), and 200 for an unknown key (journaled
+    `callback_unknown_key`);
+  - 401 for a failed check;
+  - 400 for an unreadable body or no key;
+  - 404 for a binding with no callbacks.
 - **Early callbacks.** A callback that arrives before the request's own answer is only
-  recorded, and a later `defer` row runs at once.
+  recorded, and a later `defer` row of its key is due at once (D15).
+- **The pilot adapter** leaves `callback_auth` and `callback_header` `undecided`, marked
+  `TODO(operator)`, so the pilot cannot start in production until the operator answers.
 
 **A1′ (time-based finality, ADR-0023).** A rail with `aborts_final = false` never commits more
 than `abort_final_after` after reporting a failure. A commit later than that breaks A1′: the
@@ -438,8 +456,8 @@ a `Sender` a USD wallet, and with FX rates fund the FX desk, so `remit` reaches 
 | `timeout` | no response within adapter timeout → Unknown. The rail has the request, whose fate facet decides it; one lookup follows (ADR-0039) |
 | `late_success(after=D)` | Unknown now, status reports Committed after D |
 | `late_failure(after=D)` | Unknown now, Aborted after D |
-| `duplicate_callback` | callback delivered twice. Modelled without callbacks until they are built (ADR-0047): a collection's deposit event is delivered twice and recorded once (ADR-0025), and an outbound hold's late answer comes twice and runs no arm twice |
-| `lost_callback` | callback never arrives; only polling works. Modelled without callbacks (ADR-0047): the answer says "pending" and nothing follows, so only the program's `defer reconcile` learns the outcome |
+| `duplicate_callback` | callback delivered twice. On an adapter with `callback` clauses (ADR-0068), each callback is delivered twice, payouts included, and the runtime records it once. On every adapter, a collection's deposit event is delivered twice and recorded once (ADR-0025), and an outbound hold's late answer comes twice and runs no arm twice (ADR-0047) |
+| `lost_callback` | callback never arrives; only polling works. The answer says "pending", no callback follows (ADR-0068), and only the program's `defer reconcile` learns the outcome |
 | `stuck_pending` | status stays pending forever (exercises Timeout arm) |
 | `http_5xx_but_done` | 5xx returned but rail committed (GSMA lookup case) |
 | `crash_after(n)` | process crashes after n effects (committed segments and network steps; a fault of the TypeScript test harness until the simulator exists, ADR-0044); restart and resume flows and defers from their checkpoints. The run must end in the same ledger state, up to a renaming of hold names (generated ids), with the same rail effects, as without the crash, and no request is ever sent twice (ADR-0024, ADR-0025) |

@@ -1,5 +1,6 @@
 import { InMemoryDeferStore, InMemoryDurable, InMemoryLedger, Journal } from "../src/index.js";
 import { aggregatorSuite } from "./aggregator.js";
+import { callbackSuite } from "./callbacks.js";
 import { contradictionSuite } from "./contradiction.js";
 import { nonFinalSuite } from "./non-final.js";
 import { armSuite } from "./arms.js";
@@ -22,3 +23,4 @@ splitFailureSuite("Split failure in memory", memory);
 aggregatorSuite("Aggregator_Generic in memory", memory);
 nonFinalSuite("Non-final failures (A1′) in memory", memory);
 contradictionSuite("Rail contradictions (P1.4) in memory", memory);
+callbackSuite("Callbacks (P1.3) in memory", memory);

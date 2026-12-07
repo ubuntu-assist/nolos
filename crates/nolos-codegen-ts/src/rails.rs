@@ -7,7 +7,10 @@
 
 use std::fmt::Write as _;
 
-use nolos_rails::{Custody, Endpoint, Field, Idempotency, Json, OpDef, ParamTy, RailFile, Rails};
+use nolos_rails::{
+    CallbackAuth, CallbackKey, CallbackUrl, Custody, Endpoint, Field, Idempotency, Json, OpDef,
+    ParamTy, RailFile, Rails,
+};
 
 use crate::emit::{ident, json};
 use crate::File;
@@ -100,8 +103,54 @@ fn op_spec(o: &OpDef) -> String {
         .map(|(k, v)| format!("{}: \"{}\"", json(k), v.name()))
         .collect();
     let _ = writeln!(s, "      mapState: {{ {} }},", states.join(", "));
+    if let Some(c) = &o.callback {
+        // How a callback about this operation is read (ADR-0062 D10, ADR-0068).
+        let key = match &c.key {
+            CallbackKey::Header(h) => format!("{{ header: {} }}", json(h)),
+            CallbackKey::Path(p) => format!("{{ path: {} }}", path(p)),
+        };
+        let mut fields = vec![
+            format!("key: {key}"),
+            format!("status: {}", path(&c.status)),
+        ];
+        for (n, p) in [
+            ("reference", &c.reference),
+            ("amount", &c.amount),
+            ("reason", &c.reason),
+        ] {
+            if let Some(p) = p {
+                fields.push(format!("{n}: {}", path(p)));
+            }
+        }
+        let _ = writeln!(s, "      callback: {{ {} }},", fields.join(", "));
+    }
     let _ = writeln!(s, "    }},");
     s
+}
+
+/// `callbackAuth` and `callbackUrl` of an adapter with callbacks (ADR-0068).
+fn callback_settings(a: &nolos_rails::Adapter) -> String {
+    let Some(auth) = &a.callback_auth else {
+        return String::new();
+    };
+    let scheme = json(auth.scheme());
+    let auth = match auth {
+        CallbackAuth::HmacSha256 { header, timestamp } => format!(
+            "{{ scheme: {scheme}, header: {}, timestamp: {} }}",
+            json(header),
+            json(timestamp)
+        ),
+        CallbackAuth::Jws { header } | CallbackAuth::Mtls { header } => {
+            format!("{{ scheme: {scheme}, header: {} }}", json(header))
+        }
+        CallbackAuth::None | CallbackAuth::Undecided => format!("{{ scheme: {scheme} }}"),
+    };
+    let url = match &a.callback_url {
+        CallbackUrl::Registered => "{ mode: \"registered\" }".to_owned(),
+        CallbackUrl::Header(h) => format!("{{ mode: \"header\", header: {} }}", json(h)),
+        CallbackUrl::Undecided => "{ mode: \"undecided\" }".to_owned(),
+    };
+    format!("  callbackAuth: {auth},\n  callbackUrl: {url},\n")
 }
 
 fn ts_ty(t: ParamTy) -> &'static str {
@@ -185,6 +234,7 @@ pub fn client(b: &RailFile, version: &str) -> File {
     if let Some(h) = &a.key_header {
         let _ = writeln!(out, "  keyHeader: {},", json(h));
     }
+    out.push_str(&callback_settings(a));
     out.push_str("  ops: {\n");
     for o in &a.ops {
         out.push_str(&op_spec(o));
@@ -228,6 +278,10 @@ pub fn client(b: &RailFile, version: &str) -> File {
             json(&o.name),
             adapter_order.join(", ")
         );
+    }
+    if a.callback_auth.is_some() {
+        // How the runtime's callback handler reads and checks this binding (ADR-0068).
+        out.push_str("    callbacks: rail.callbackReader(),\n");
     }
     out.push_str("  };\n}\n");
     File {

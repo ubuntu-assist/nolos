@@ -24,8 +24,8 @@ use nolos_span::{FileId, SourceMap};
 pub use amount::{format_major, parse_major};
 pub use check::RESERVED_OPS;
 pub use model::{
-    Adapter, AsyncMode, Custody, Endpoint, Field, Idempotency, Json, Method, OpDef, Param, ParamTy,
-    Response, Variant,
+    Adapter, AsyncMode, CallbackAuth, CallbackDef, CallbackKey, CallbackUrl, Custody, Endpoint,
+    Field, Idempotency, Json, Method, OpDef, Param, ParamTy, Response, Variant,
 };
 pub use registry::{declaration, intern, RailFile, Rails};
 
