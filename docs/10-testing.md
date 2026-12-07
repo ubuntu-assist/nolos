@@ -71,7 +71,7 @@ expected code. Seed list:
 Entries 1, 3, 5, 6 and 9 are in `tests/corpus/` (M3's gate), 2, 4 and 10 (M4's, ADR-0050), and
 7 and 8 (M5's, ADR-0052),
 each with its incident and codes in `tests/corpus/README.md`. An entry may also have a
-`// Warnings:` line, checked exactly. Entry 2 is ported without callbacks; entry 10 waits for
+`// Warnings:` line, checked exactly. Entry 2 was revisited with real callbacks (P1.5, ADR-0062 D18): it is still N0102, and its corrected program, `tests/corpus/02_fixed/`, is a passing simulator test (`crates/nolos-sim/tests/corpus_02.rs`); entry 10 waits for
 N0110, which the compiler does not emit yet. Entry 1 is rejected with N0202: Nolos voids a hold only with
 `Abort` evidence, so the closest port of the incident is a catch-all arm that hides `Unknown`.
 

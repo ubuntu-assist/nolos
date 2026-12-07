@@ -8,7 +8,7 @@ checks each file as a package of one and snapshots its diagnostics in `snapshots
 | File | Incident | Codes |
 |---|---|---|
 | `01_timeout_refund.nolos` | A gateway timeout read as a failure: the agent was refunded while the MNO had paid out | N0202 |
-| `02_webhook_lost_hold_kept.nolos` | A payout waited for an aggregator webhook that was lost, and the sender's funds stayed reserved for ever (ported without callbacks; revisit with the callbacks item) | N0102 |
+| `02_webhook_lost_hold_kept.nolos` | A payout waited for an aggregator webhook that was lost, and the sender's funds stayed reserved for ever (revisited with real callbacks, P1.5: the corrected program, `02_fixed/`, passes in the simulator with the webhook lost, duplicated and late) | N0102 |
 | `03_fee_never_credited.nolos` | A settlement split computed the platform fee and never credited it | N0102 |
 | `04_retry_new_correlation.nolos` | A debit retried after a timeout under a fresh correlation ID was executed twice | N0402 |
 | `05_currency_mix.nolos` | A USD fee added to an XAF payout as plain numbers | N0301 |

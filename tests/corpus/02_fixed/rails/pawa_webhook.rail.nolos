@@ -1,0 +1,47 @@
+/// The aggregator of corpus entry 2, with its webhook (ADR-0068): `Aggregator_Generic`'s payout,
+/// signed with HMAC-SHA256 over the timestamp and the body. `import rails::pawa_webhook`.
+adapter Pawa_Webhook {
+  idempotency = reject // a repeated id is refused (409): delivered as Unknown, no lookup
+  async = callback | poll
+  timeout = 5s
+  aborts_final = true // a reported failure is final (ADR-0022)
+  not_found_final_after = 120s // a lookup "not found" this long after the request is final (A4)
+  idempotency_retention = 30d // how long the aggregator remembers an id
+  callback_auth = hmac_sha256(header = "X-Signature", timestamp = "X-Timestamp")
+
+  op payout(hold: Hold<C, h>, to: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = outbound // Committed: the funds have left through the aggregator
+    http POST "/payouts"
+    status GET "/payouts/{key}"
+    lookup GET "/payouts/{key}" // id = key: key-addressable (ADR-0025)
+    request {
+      id: key,
+      amount: hold.amount,
+      currency: hold.amount.currency,
+      recipient: { type: "MSISDN", address: to },
+    }
+    response {
+      status = $.status,
+      reference = $.providerReference,
+      key = $.id, // our key, echoed: an answer about another request is Unknown
+      amount = $.amount,
+      reason = $.failureReason,
+    }
+    map_state {
+      "COMPLETED" => Committed,
+      "FAILED" => Aborted,
+      "ACCEPTED" => Unknown,
+      "SUBMITTED" => Unknown,
+      "ENQUEUED" => Unknown,
+      _ => Unknown,
+    }
+    // The webhook: the same fields as the answer, posted to the URL registered with the
+    // aggregator.
+    callback {
+      key = $.id,
+      status = $.status,
+      reference = $.providerReference,
+      amount = $.amount,
+      reason = $.failureReason,
+    }
+}

@@ -1,0 +1,24 @@
+// Corpus 2, corrected (P1.5, ADR-0062 D18). The incident's code waited for the webhook. Here the
+// `Unknown` arm reconciles: the webhook, when it comes, only makes the reconciliation due at
+// once, and the lookup decides. A lost webhook leaves the poll to settle the hold; a webhook
+// delivered twice is recorded once; and a hold the rail never settles is escalated at its
+// expiry, never kept reserved for ever.
+import rails::pawa_webhook
+rail Pawa : Pawa_Webhook { idempotency = reject, timeout = 5s }
+
+flow payout(w: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> {
+  let hold = w.reserve(amt, expires = 10m)?
+  match Pawa::payout(hold, to, key) {
+    Committed(r) => hold.post(r)
+    Aborted(why) => hold.void(why)
+    Unknown(p) => {
+      sms(to, "your transfer is processing")
+      defer reconcile(p, every = 60s, until = hold.expiry) {
+        Committed(r) => hold.post(r)
+        Aborted(why) => hold.void(why)
+        Timeout => escalate(hold)
+      }
+    }
+  }
+  Ok(())
+}

@@ -1,0 +1,10 @@
+# Corpus 2, corrected (P1.5, ADR-0062 D18): the payout of `02_webhook_lost_hold_kept.nolos` on
+# an aggregator that calls back (ADR-0068). The webhook only wakes the reconciliation early; the
+# `defer reconcile` settles the hold whether the webhook comes once, twice or never.
+# `crates/nolos-sim/tests/corpus_02.rs` runs it.
+[package]
+name = "corpus_02"
+version = "0.1.0"
+
+[rails]
+adapters = ["rails/pawa_webhook.rail.nolos"]

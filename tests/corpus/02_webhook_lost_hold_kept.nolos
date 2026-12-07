@@ -2,8 +2,12 @@
 // Incident: a payout platform sent each transfer through an aggregator and waited for its
 // webhook to say how it ended. When the webhook was lost, the code kept waiting: the sender's
 // funds stayed reserved for ever, neither paid out nor returned.
-// Ported without callbacks, which are not built yet (ADR-0050 decision 5; revisit with the
-// callbacks item): the `Unknown` arm only tells the customer to wait, and drops the hold.
+// Revisited with real callbacks (P1.5, ADR-0062 D18, ADR-0068). The aggregator's webhook is a
+// hint in Nolos, never the outcome: it wakes a reconciliation, and a lookup decides. Waiting for
+// it is still an `Unknown` arm that neither settles nor reconciles: here it only tells the
+// customer to wait, and drops the hold, so the program is still rejected. The corrected program,
+// `02_fixed/`, reconciles; the simulator runs it with the webhook lost, delivered twice, and late
+// (`crates/nolos-sim/tests/corpus_02.rs`).
 // Expected: N0102 (the `Pending` hold, and its probe, reach the end of the flow unsettled).
 import rails::aggregator
 rail Pawa : Aggregator_Generic { idempotency = reject, timeout = 5s }

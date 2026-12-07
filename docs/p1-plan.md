@@ -3,7 +3,7 @@
 Status: **decisions answered** (prompt 50) and recorded in ADR-0062: D1–D20 as recommended,
 with changes to D6, D11, D13 and D19/D20 (see the summary table at the end). **P1.1 is
 implemented** (prompt 50), **P1.2 is implemented** (prompt 51, ADR-0064), **P1.4** (prompt 52,
-ADR-0065) and **P1.3** (prompt 54, ADR-0068). P1.5 is next. P1.6 has left P1 for the Post-M5 backlog.
+ADR-0065), **P1.3** (prompt 54, ADR-0068) and **P1.5** (prompt 54). P1 is complete. P1.6 has left P1 for the Post-M5 backlog.
 
 Sources read: ADR-0037 to ADR-0060, `08-rails.md`, `pilot-plan.md`, corpus entry 2, and the
 current code. What exists today:
@@ -24,7 +24,7 @@ The pilot runs GSMA (`GsmaMM_v1_2`) for merchant payment and P2P, XAF only, one 
 | P1.2 | `aborts_final = false` enforced in `HttpRail`, then N0917 lifted | M | — |
 | P1.3 | Callbacks in the generated clients (**done**, prompt 54, ADR-0068) | L | P1.1 (the pilot's own GSMA file declares its callback) |
 | P1.4 | Journal and escalate a rail that contradicts a final answer (**done**, prompt 52, ADR-0065) | M | P1.2, P1.3 (built first: callbacks will call the same `ReportLog`) |
-| P1.5 | Corpus entry 2 with real callbacks | S | P1.3 |
+| P1.5 | Corpus entry 2 with real callbacks (**done**, prompt 54) | S | P1.3 |
 | ~~P1.6~~ | FX `rate_source`: moved to the Post-M5 backlog, under M6 (D20; M6 approved in prompt 51) | S | — |
 
 P1.1 comes first because the pilot needs the operator's real timeouts and finality windows in
@@ -281,6 +281,11 @@ which callbacks only wake early.
 **Tests.** The entry stays a failing compile with `Expected: N0102`, and its comment is
 updated. A new simulator test runs the corrected program under `lost_callback`, where polling
 alone settles it, and under `duplicate_callback`, where it settles once.
+
+**Built** (prompt 54). The entry is unchanged but for its comment. The corrected program is the
+package `tests/corpus/02_fixed/`, on its own copy of the aggregator with a webhook signed by
+`hmac_sha256`; `crates/nolos-sim/tests/corpus_02.rs` runs it with the webhook lost, delivered
+twice (at once and late), late, and never decided (the hold is escalated at its expiry).
 
 **Decision.**
 - **D18 — Whether the entry changes code.** **Recommend:** keep the failing program, since

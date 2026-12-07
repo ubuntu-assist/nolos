@@ -3,6 +3,11 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **Corpus entry 2 with real callbacks (P1.5, ADR-0062 D18).** The entry is still rejected
+  with N0102: waiting for a webhook is still an `Unknown` arm that neither settles nor
+  reconciles. Its corrected program, `tests/corpus/02_fixed/`, reconciles on an aggregator
+  whose webhook is real, and the simulator settles it with the webhook lost, delivered twice
+  and late, and escalates it when the rail never decides. P1 is complete.
 - **Callbacks in the generated clients (P1.3, ADR-0068).**
   - Adapter files declare `callback_auth` (`hmac_sha256(header, timestamp)`, `jws(header)`,
     `mtls(header)`, `none` or `undecided`), an optional `callback_header`, and a

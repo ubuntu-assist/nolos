@@ -202,7 +202,7 @@ if Nolos does not reduce incidents, fall back to a TS linter + SDK (see ADR-0001
 Plan: `docs/pilot-plan.md`. **Preconditions:** the pilot does not start until these four are
 done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 43):
 
-- [ ] Adapters: callbacks in the generated clients (G5, ADR-0037) (**done**, P1.3, prompt 54,
+- [x] Adapters: callbacks in the generated clients (G5, ADR-0037) (**done**, P1.3, prompt 54,
       ADR-0068: `hmac_sha256`, `jws` and `mtls`, both URL modes, the pilot adapter's settings
       `undecided` until the operator answers; on all three stores, in the simulator and in the
       differential suite); adapter files named in
@@ -214,8 +214,11 @@ done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 
       prompt 52, ADR-0065: one `rail_contradiction` exception, journaled and paged, on all three
       stores and in the simulator; callbacks will report through the same `ReportLog`). With
       callbacks: `duplicate_callback` and `lost_callback` are
-      revisited with real callbacks (**done**, P1.3: they go through the real handler), and so is corpus entry 2 (ported
-      without callbacks, ADR-0050). Never resending, and polling as the program's `defer reconcile`, are settled
+      revisited with real callbacks (**done**, P1.3: they go through the real handler), and so is corpus entry 2 (**done**,
+      P1.5, prompt 54: the entry is still N0102, and its corrected program, `tests/corpus/02_fixed/`,
+      settles in the simulator with the webhook lost, duplicated and late). P1 (P1.1–P1.5) is
+      complete; the pilot adapter's `callback_auth` and `callback_header` still wait for the
+      operator's answers (pilot plan §1), and the pilot cannot start in production until then. Never resending, and polling as the program's `defer reconcile`, are settled
       by ADR-0039 (moved from M4 to before the pilot gate, ADR-0050)
 - [x] Differential testing on PGlite and Postgres, not only the in-memory ledger (before the
       pilot gate; M4 review R5). P2, prompt 47: every program on memory, PGlite and Postgres in
