@@ -3,6 +3,12 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **The verifier's key check is bounded (ADR-0066).** A fuzz input whose key read its own result
+  (`%id = idem.derive %b, %id`) made rule 10's term fixpoint grow forever. CI hit a 1,522 s
+  timeout on it.
+  - Key terms never mention their own value, have at most 256 nodes, and settle within
+    `values + 2` rounds; anything else is a rule-10 error.
+  - The input is kept in `fuzz/regressions/verifier/` and must verify in under a second.
 - **M5 done (2026-12-06).**
   - Built in M5:
     - effects and budgets (G4, N0603–N0606, ADR-0051);

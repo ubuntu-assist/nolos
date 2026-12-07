@@ -14,6 +14,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::*;
 
+/// The most nodes a key term may have. The compiler's keys are a few nodes deep; a larger term is
+/// refused, so building, comparing and cloning terms stays bounded (fuzz regression
+/// `fuzz/regressions/verifier/timeout-c3c5…`).
+const MAX_TERM: usize = 256;
+
 /// The provenance of a value.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum P {
@@ -45,6 +50,15 @@ impl P {
             P::Root(_) => false,
             P::From(x) => x.over_params(),
             P::Derive(a, b) => a.over_params() && b.over_params(),
+        }
+    }
+
+    /// Its number of nodes, counted up to `MAX_TERM + 1`.
+    fn size(&self) -> usize {
+        match self {
+            P::Param(_) | P::Root(_) | P::Const(_) => 1,
+            P::From(x) => (1 + x.size()).min(MAX_TERM + 1),
+            P::Derive(a, b) => (1 + a.size() + b.size()).min(MAX_TERM + 1),
         }
     }
 
@@ -102,8 +116,13 @@ impl Cx<'_> {
         self.errors.push(format!("rule 10: @{}: {text}", f.name));
     }
 
-    /// The provenance of every value of `f`.
-    fn terms(f: &Function) -> Vec<P> {
+    /// The provenance of every value of `f`, and why it could not be found exactly, if it could
+    /// not. Each value's term mentions only other values, never itself, and has at most
+    /// `MAX_TERM` nodes: a term that would break either is the value's own opaque term, and an
+    /// error. The fixpoint runs at most `values + 2` rounds. So the cost is bounded by
+    /// O((values + 2) × (instructions + edges) × MAX_TERM).
+    fn terms(f: &Function) -> (Vec<P>, Vec<String>) {
+        let mut errors = Vec::new();
         let mut t: Vec<P> = (0..f.values.len() as u32).map(P::Root).collect();
         for (i, p) in f.params.iter().enumerate() {
             t[p.0 as usize] = P::Param(i);
@@ -119,7 +138,7 @@ impl Cx<'_> {
         };
         // Instructions, then block parameters, until nothing changes: a parameter takes the term
         // all its incoming values share, ignoring itself.
-        loop {
+        for _ in 0..f.values.len() + 2 {
             let before = t.clone();
             for b in &f.blocks {
                 for inst in &b.insts {
@@ -132,6 +151,17 @@ impl Cx<'_> {
                             P::Derive(Box::new(item(&t, k)), Box::new(item(&t, x)))
                         }
                         _ => continue,
+                    };
+                    // A key made from itself (an instruction that reads its own result, directly
+                    // or around a cycle) would grow on every round: the IR is not in SSA form.
+                    let p = if p.mentions(r.0) {
+                        errors.push(format!("%{} is a key made from itself", r.0));
+                        P::Root(r.0)
+                    } else if p.size() > MAX_TERM {
+                        errors.push(format!("%{}'s key term has over {MAX_TERM} nodes", r.0));
+                        P::Root(r.0)
+                    } else {
+                        p
                     };
                     t[r.0 as usize] = p;
                 }
@@ -163,9 +193,15 @@ impl Cx<'_> {
                 };
             }
             if t == before {
-                return t;
+                errors.sort();
+                errors.dedup();
+                return (t, errors);
             }
         }
+        errors.sort();
+        errors.dedup();
+        errors.push("key terms did not settle".to_owned());
+        (t, errors)
     }
 
     /// Checks `f` and returns its key terms over its parameters.
@@ -173,7 +209,13 @@ impl Cx<'_> {
         if f.blocks.is_empty() {
             return Vec::new();
         }
-        let t = Self::terms(f);
+        let (t, errors) = Self::terms(f);
+        if !errors.is_empty() {
+            for e in errors {
+                self.err(f, e);
+            }
+            return Vec::new();
+        }
         let mut entry: HashMap<usize, BTreeMap<P, String>> = HashMap::new();
         entry.insert(0, BTreeMap::new());
         let mut work = vec![0usize];

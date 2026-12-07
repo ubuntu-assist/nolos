@@ -3829,6 +3829,42 @@ escalated and paged by the runtime instead of only being seen by the simulator.
     canonical JSON has them. An exception context that names a hold had made the two sides
     number holds differently.
 
+## ADR-0066 — The idempotency check's key terms are bounded; a key made from itself is refused
+**Status:** Accepted (prompt 53)
+**Context:** On commit 936e490 the CI fuzz smoke ran the verifier on one input for 1,522 s.
+In the input, `%id = idem.derive %batch.1, %id` reads its own result. That is not SSA, but the
+IR parser accepts it.
+
+Rule 10's term fixpoint (`idem.rs`) rebuilt that value's term from its own previous term each
+round, so the term grew one `Derive` deeper every round and never settled. The cost was
+quadratic in the rounds, from cloning and comparing ever deeper terms. A debug build overflows
+its stack.
+
+**Decision:**
+1. A key term never mentions its own value. An `idem.from` or `idem.derive` whose term would
+   mention it is given its opaque term, and rule 10 reports `%v is a key made from itself`.
+2. A key term has at most 256 nodes (`MAX_TERM`). A larger term is replaced the same way and
+   reported. Without this cap, valid SSA could still build exponential terms, as in
+   `%k2 = idem.derive %k1, %k1`, repeated.
+3. The fixpoint runs at most `values + 2` rounds. Each round propagates terms one more step
+   along an acyclic definition chain, so a valid function settles within that bound. One that
+   has not settled by then is a rule-10 error.
+4. A function with any of these errors has no key summary. Its callers check nothing through
+   it, and the module is refused anyway.
+
+**The bound:** O((values + 2) × (instructions + edges) × 256) per function for the terms, then
+the unchanged path walk over terms of at most 256 nodes.
+
+**Guarantees affected:** none weakened. Every case that changes now refuses the module; none
+accepts something it refused before. The compiler's own IR has key terms of a few nodes.
+
+**Consequences:**
+- `nolos-ir` (`idem.rs`).
+- `tests/ir/verify/rule10_key_made_from_itself.kir`.
+- The input is kept in `fuzz/regressions/verifier/`. It is part of the verifier's fuzz smoke
+  corpus, and `crates/nolos-ir/tests/fuzz_regressions.rs` requires it to finish in under a
+  second.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?
