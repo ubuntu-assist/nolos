@@ -17,6 +17,22 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
     diagnostics, and go-to-definition into the adapter.
   - Moved out of M5 (prompt 42): adapters, differential testing on PGlite and Postgres, and the
     owned-list check, to the pilot gate's preconditions; the rest to the Post-M5 backlog.
+- **A rail that contradicts a final answer is journaled, escalated and paged (pilot precondition
+  P1.4, ADR-0065).**
+  - **Breaking:** `connect()` and `HttpRail` require
+    `reports: ledgerReports(ledger, journal, clock, page)`.
+    `HttpRail.status()` passes every final answer through it, and callbacks (P1.3) will too.
+  - A `Committed` report on a `Voided` or `Refunded` hold, or an `Aborted` one on a `Posted`
+    or `Delivered` hold, does three things:
+    - it opens one reconciliation exception with `cause = "rail_contradiction"` (once per
+      binding, key and reported fate);
+    - it journals `rail_contradiction` in the same transaction;
+    - it calls `page` once, after the commit.
+  - No money moves; a person closes it with the statement line.
+  - New `Ledger.keyHold` on all three stores.
+  - In the simulator, the rails' reports reach the runtime, and the new `contradiction
+    escalated` invariant requires exactly one exception and one entry.
+  - `nolos sim serve` delivers the reports in `/clock` and `x-sim-reports`.
 - **`aborts_final = false` is enforced; N0917 is retired (pilot precondition P1.2, ADR-0064).**
   - A failure reported by such a rail is `Unknown` until `abort_final_after` after its first
     report. `HttpRail`, `p.status()`, the scheduler, resolution and the simulator all apply it.

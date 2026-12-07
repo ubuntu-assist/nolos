@@ -71,7 +71,7 @@ fn settle_time(w: &mut World) -> Result<(), SimError> {
     }
     w.now = horizon;
     for _ in 0..1_000 {
-        w.rails.advance(&mut w.ledger, w.now)?;
+        crate::contradiction::advance(w, w.now)?;
         match w.rails.next_event() {
             Some(t) if t > w.now => w.now = t,
             Some(_) => {}
@@ -442,10 +442,21 @@ pub fn resolve_all(w: &mut World, p: &Program) -> Result<(), SimError> {
             continue;
         }
         let weight = w.ledger.holds.get(h).map(|r| r.amount.clone());
+        // A rail's contradiction is closed by a person, with the rail's statement line as
+        // evidence (ADR-0062 D16).
+        let contradiction = crate::json::parse(&e.context)
+            .ok()
+            .and_then(|c| c.get("cause").cloned())
+            == Some(crate::json::Json::Str(crate::contradiction::CAUSE.into()));
+        let kind = if contradiction {
+            "statement_line"
+        } else {
+            "final_status"
+        };
         let r = ResolutionRec {
             target: e.id.clone(),
             outcome: "closed",
-            evidence: ("final_status", format!("{}/{h}", e.id)),
+            evidence: (kind, format!("{}/{h}", e.id)),
             approvers: approvers(w, p, weight.as_ref()),
             weight,
         };

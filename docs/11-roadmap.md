@@ -206,9 +206,11 @@ done (the first three moved from M5 by prompt 42, the fourth from M10 by prompt 
       `nolos.toml` `[rails]` (user adapters: **done**, P1.1, prompt 50, ADR-0062); enforce `aborts_final = false` in `HttpRail` (a
       non-final failure is `Unknown` until `abort_final_after`, ADR-0022), then lift N0917
       (ADR-0045) (**done**, P1.2, prompt 51, ADR-0064: on all three stores and in the
-      simulator; N0917 retired). With callbacks: the runtime journals and escalates a rail that
-      contradicts a final answer (`late_success_after_abort`, ADR-0047, which the simulator only
-      reports as a broken A1 until then), and `duplicate_callback` and `lost_callback` are
+      simulator; N0917 retired). The runtime journals and escalates a rail that
+      contradicts a final answer (`late_success_after_abort`, ADR-0047) (**done**, P1.4,
+      prompt 52, ADR-0065: one `rail_contradiction` exception, journaled and paged, on all three
+      stores and in the simulator; callbacks will report through the same `ReportLog`). With
+      callbacks: `duplicate_callback` and `lost_callback` are
       revisited with real callbacks (ADR-0047 models them without), and so is corpus entry 2 (ported
       without callbacks, ADR-0050). Never resending, and polling as the program's `defer reconcile`, are settled
       by ADR-0039 (moved from M4 to before the pilot gate, ADR-0050)

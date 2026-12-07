@@ -9,6 +9,7 @@ import type { Fetch, InvocationResult, Runtime, SegmentTable, WalletRef } from "
 import type { TestLedger } from "./conformance.js";
 import type { MakeStorage, Storage } from "./durable.js";
 import { Crash, CrashAfter } from "./faults.js";
+import { noReports } from "./no-reports.js";
 
 export const BINDING = "aggregator::Pawa";
 
@@ -91,7 +92,7 @@ export class FakeAggregator {
 
   /** The generated client for `BINDING`, over this aggregator. */
   client(timeoutMs?: number) {
-    return connect(BINDING, { baseUrl: "https://aggregator.test", fetch: this.fetch, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
+    return connect(BINDING, { baseUrl: "https://aggregator.test", fetch: this.fetch, reports: noReports, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
   }
 
   /** Every key was POSTed at most once. */

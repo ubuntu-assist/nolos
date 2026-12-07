@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import * as pay from "../../../tests/codegen/ts/out/non_final_abort/pay.js";
 import { connect } from "../../../tests/codegen/ts/out/non_final_abort/rails/gsma_nf.js";
-import { Amount, createRuntime, DeferScheduler, idemKey, ledgerAborts, ManualClock, msisdn } from "../src/index.js";
+import { Amount, createRuntime, DeferScheduler, idemKey, ledgerAborts, ledgerReports, ManualClock, msisdn } from "../src/index.js";
 import type { Fetch, Runtime, SegmentTable, WalletRef } from "../src/index.js";
 import type { MakeStorage, Storage } from "./durable.js";
 
@@ -45,7 +45,7 @@ export function nonFinalSuite(name: string, make: MakeStorage): void {
   function proc(s: Storage, clock: ManualClock, gsma: FakeGsma, owner: string) {
     let rt: Runtime<never> | undefined;
     const worker = new DeferScheduler<never>({ store: s.defers, segments: table, runtime: () => rt as Runtime<never>, workerId: owner, leaseMs: 10_000 });
-    const rails = { [BINDING]: connect(BINDING, { baseUrl: "https://gsma.test", fetch: gsma.fetch, aborts: ledgerAborts(s.ledger, s.journal, clock) }) };
+    const rails = { [BINDING]: connect(BINDING, { baseUrl: "https://gsma.test", fetch: gsma.fetch, aborts: ledgerAborts(s.ledger, s.journal, clock), reports: ledgerReports(s.ledger, s.journal, clock) }) };
     rt = createRuntime<never>({
       ledger: s.ledger,
       journal: s.journal,

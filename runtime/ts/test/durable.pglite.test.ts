@@ -5,6 +5,7 @@ import { migrate, pgliteDb, PostgresDeferStore, PostgresDurable, PostgresJournal
 import type { Db } from "../src/postgres/index.js";
 import type { ManualClock } from "../src/index.js";
 import { aggregatorSuite } from "./aggregator.js";
+import { contradictionSuite } from "./contradiction.js";
 import { nonFinalSuite } from "./non-final.js";
 import { armSuite } from "./arms.js";
 import { durableSuite } from "./durable.js";
@@ -35,3 +36,4 @@ armSuite("Durable arms on PGlite", pglite);
 splitFailureSuite("Split failure on PGlite", pglite);
 aggregatorSuite("Aggregator_Generic on PGlite", pglite);
 nonFinalSuite("Non-final failures (A1′) on PGlite", pglite);
+contradictionSuite("Rail contradictions (P1.4) on PGlite", pglite);

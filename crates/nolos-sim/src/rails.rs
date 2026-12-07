@@ -97,6 +97,19 @@ pub struct DepositEvent {
     pub key: String,
 }
 
+/// A report a rail made by itself, not in answer to a request: in the simulator, a rail
+/// committing what it reported aborted (`late_success_after_abort`), as a callback or a statement
+/// would bring it (P1.4, ADR-0065).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RailReport {
+    /// The binding.
+    pub binding: String,
+    /// The key.
+    pub key: String,
+    /// The fate it reports: `Committed` or `Aborted`.
+    pub reported: &'static str,
+}
+
 /// What the rail did with a request it was sent.
 enum Accepted {
     /// It never received it (`not_found`).
@@ -202,6 +215,8 @@ pub struct Rails {
     pub deliveries: usize,
     /// When set, deposits go here instead of into the simulator's ledger (ADR-0050).
     pub deposit_events: Option<Vec<DepositEvent>>,
+    /// The reports the rails made by themselves and the runtime has not settled yet (ADR-0065).
+    pub reports: Vec<RailReport>,
     /// Each fault the rails applied, by binding: one given that changed nothing is not here, so a
     /// runner can reject it (a fate on a binding never asked, a deposit fault on a payout).
     pub used: std::collections::BTreeSet<(String, &'static str)>,
@@ -527,6 +542,11 @@ impl Rails {
                     (Some(d), Some(at)) => t < at + d,
                     _ => false,
                 };
+                self.reports.push(RailReport {
+                    binding: k.0.clone(),
+                    key: k.1.clone(),
+                    reported: "Committed",
+                });
                 if !within {
                     r.flipped = true;
                     self.broken_a1.push(match abort_final_after {

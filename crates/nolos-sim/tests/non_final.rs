@@ -99,6 +99,8 @@ fn late_success_within_abort_final_after_settles_and_breaks_nothing() {
     assert!(r.violations.is_empty(), "{:?}", r.violations);
     assert!(w.rails.broken_a1.is_empty(), "{:?}", w.rails.broken_a1);
     assert_eq!(only_hold(w), HoldState::Posted);
+    // The rail's late report agreed with the answer the ledger came to (ADR-0065).
+    assert_eq!(kinds(w, "rail_contradiction"), 0);
 }
 
 #[test]
@@ -112,6 +114,18 @@ fn late_success_past_abort_final_after_breaks_a1_prime_and_nothing_else() {
         "{}",
         r.violations[0].detail
     );
+    // P1.4 (ADR-0065): past `abort_final_after` the hold was voided, so the commit contradicts a
+    // final answer: one entry, one exception, and the hold stays voided.
+    let w = r.world.as_deref().expect("a world");
+    assert_eq!(only_hold(w), HoldState::Voided);
+    assert_eq!(kinds(w, "rail_contradiction"), 1);
+    let exceptions = w
+        .ledger
+        .escalations
+        .iter()
+        .filter(|e| e.kind == "exception" && e.context.contains("rail_contradiction"))
+        .count();
+    assert_eq!(exceptions, 1, "{:?}", w.ledger.escalations);
 }
 
 #[test]

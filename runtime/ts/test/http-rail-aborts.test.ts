@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { Amount, HoldProbe, HttpRail, InMemoryLedger, Journal, ledgerAborts, ManualClock } from "../src/index.js";
 import type { Fetch, Hold, HoldOutcome, RailSpec } from "../src/index.js";
 import { issueHoldProbe } from "../src/internal.js";
+import { noReports } from "./no-reports.js";
 
 const D = 120_000;
 const BINDING = "pkg::Momo";
@@ -46,7 +47,7 @@ async function setup() {
   const state = { answer: failed };
   const fetch: Fetch = async () => ({ status: state.answer.status, text: async () => state.answer.body });
   /** A process: a fresh `HttpRail` over the same ledger and journal. */
-  const process = () => new HttpRail(BINDING, spec, { baseUrl: "https://rail.test", fetch, aborts: ledgerAborts(ledger, journal, clock) });
+  const process = () => new HttpRail(BINDING, spec, { baseUrl: "https://rail.test", fetch, reports: noReports, aborts: ledgerAborts(ledger, journal, clock) });
   const kinds = () => journal.entries().map((e) => e.kind);
   return { clock, ledger, journal, hold, state, process, kinds };
 }
@@ -63,7 +64,7 @@ function expectNotFinal(out: HoldOutcome, r: HttpRail, finalAt: number) {
 
 describe("HttpRail on a rail whose failures are not final at once (A1′)", () => {
   it("refuses to run without a place to keep the first failure report, naming the binding", () => {
-    expect(() => new HttpRail(BINDING, spec, { baseUrl: "https://rail.test" })).toThrow(/pkg::Momo.*aborts/);
+    expect(() => new HttpRail(BINDING, spec, { baseUrl: "https://rail.test", reports: noReports })).toThrow(/pkg::Momo.*aborts/);
   });
 
   it("is Unknown before abort_final_after, and Aborted from then on", async () => {

@@ -31,7 +31,9 @@ import {
   InMemoryDurable,
   InMemoryLedger,
   Journal,
+  finalFate,
   ledgerAborts,
+  ledgerReports,
   ManualClock,
   msisdn,
   none,
@@ -40,7 +42,7 @@ import {
   Pin,
   some,
 } from "../src/index.js";
-import type { AccountRef, DeferStore, DurableStore, Fetch, IdemKey, JournalEntry, JournalSink, JsonValue, Merchant, Runtime, SegmentTable } from "../src/index.js";
+import type { AccountRef, DeferStore, DurableStore, Fetch, IdemKey, JournalEntry, JournalSink, JsonValue, Merchant, ReportedFate, Runtime, SegmentTable } from "../src/index.js";
 import { migrate, pgliteDb, PostgresDeferStore, PostgresDurable, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
 import type { Db } from "../src/postgres/index.js";
 import type { TestLedger } from "./conformance.js";
@@ -195,7 +197,12 @@ function renamed(trace: unknown): unknown {
   const walk = (v: unknown): unknown => {
     if (typeof v === "string") return str(v);
     if (Array.isArray(v)) return v.map(walk);
-    if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    // In key order, as the simulator's canonical JSON has it, so both sides meet ids in the same
+    // order (an exception's context names its hold, ADR-0065).
+    if (typeof v === "object" && v !== null) {
+      const entries = Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      return Object.fromEntries(entries.map(([k, x]) => [k, walk(x)]));
+    }
     return v;
   };
   return walk(trace);
@@ -402,14 +409,34 @@ async function scenario(
       await ledger.recordDeposit(d.binding, d.railRef, Amount.of(BigInt(d.minor), d.currency, Number(d.scale)), d.key);
     }
   };
+  // The reports the rails made by themselves (ADR-0065), settled as the simulator's runtime
+  // settles them: one whose hold is still open is kept and tried again later.
+  const reportLog = ledgerReports(ledger, journal, clock);
+  let held: { binding: string; key: string; reported: ReportedFate }[] = [];
+  const settle = async (fresh: typeof held) => {
+    const all = [...held, ...fresh];
+    held = [];
+    for (const r of all) {
+      const k = await ledger.keyHold(r.binding, r.key);
+      if (k !== undefined && finalFate(k.state) === undefined && ["Reserved", "Pending", "Escalated"].includes(k.state)) {
+        held.push(r);
+        continue;
+      }
+      await reportLog.reported(r.binding, r.key, r.reported);
+    }
+  };
   const setNow = async (t: number) => {
     if (t > clock.now()) clock.advance(t - clock.now());
-    await record((await server.call("POST", "/clock", { now: clock.now() })).deposits);
+    const moved = await server.call("POST", "/clock", { now: clock.now() });
+    await record(moved.deposits);
+    await settle(moved.reports ?? []);
   };
   // The served rails: deposits are recorded before the answer is read; no answer is a timeout.
   const via: Fetch = async (url, init) => {
     const res = await fetch(url, { method: init.method, headers: init.headers, ...(init.body === undefined ? {} : { body: init.body }) });
     await record(JSON.parse(res.headers.get("x-sim-deposits") ?? "[]"));
+    // Kept for the next move of the clock, where the simulator's runtime reads them.
+    held.push(...(JSON.parse(res.headers.get("x-sim-reports") ?? "[]") as typeof held));
     if (res.headers.get("x-sim-no-answer") !== null) {
       await new Promise((_, reject) => {
         if (init.signal.aborted) reject(new Error("aborted"));
@@ -432,7 +459,7 @@ async function scenario(
     };
     // The first failure report of each key, on the scenario's store (A1′, ADR-0064).
     const aborts = ledgerAborts(ledger, journal, clock);
-    rails[binding] = mod.connect(binding, { baseUrl: `${server.base}/rail/${encodeURIComponent(binding)}`, fetch: via, timeoutMs: 25, aborts });
+    rails[binding] = mod.connect(binding, { baseUrl: `${server.base}/rail/${encodeURIComponent(binding)}`, fetch: via, timeoutMs: 25, aborts, reports: reportLog });
   }
   const index = (await import(`${ROOT}${program.out}/index.js`)) as Record<string, { segments?: SegmentTable<never> }>;
   const segments: SegmentTable<never> = Object.assign({}, ...Object.values(index).map((m) => m.segments ?? {}));

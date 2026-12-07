@@ -22,7 +22,7 @@ The pilot runs GSMA (`GsmaMM_v1_2`) for merchant payment and P2P, XAF only, one 
 | P1.1 | User adapters from `nolos.toml` `[rails]` | M | — |
 | P1.2 | `aborts_final = false` enforced in `HttpRail`, then N0917 lifted | M | — |
 | P1.3 | Callbacks in the generated clients | L | P1.1 (the pilot's own GSMA file declares its callback) |
-| P1.4 | Journal and escalate a rail that contradicts a final answer | M | P1.2, P1.3 |
+| P1.4 | Journal and escalate a rail that contradicts a final answer (**done**, prompt 52, ADR-0065) | M | P1.2, P1.3 (built first: callbacks will call the same `ReportLog`) |
 | P1.5 | Corpus entry 2 with real callbacks | S | P1.3 |
 | ~~P1.6~~ | FX `rate_source`: moved to the Post-M5 backlog, under M6 (D20; M6 approved in prompt 51) | S | — |
 
@@ -112,8 +112,8 @@ its doc says why.
   - the same holds across a crash (the failure time survives a restart).
 - Conformance on memory, PGlite and Postgres for the stored failure time.
 - Simulator: `late_success_after_abort(after < D)` on an `aborts_final = false` adapter
-  settles correctly and reports no A1 break. With `after > D` it breaks A1′ (until P1.4
-  journals it).
+  settles correctly and reports no A1 break. With `after > D` it breaks A1′, and P1.4
+  journals and escalates it (ADR-0065).
 - Differential: a fixture adapter with `aborts_final = false` runs every fault.
 - The soundness generator draws such a binding.
 - N0917's failing loader case becomes a passing one.
@@ -231,6 +231,11 @@ callbacks.
   - Nothing is ever delivered to a program outside a segment.
 
 ## P1.4 Journal and escalate a rail that contradicts a final answer (M)
+
+**Done** (prompt 52, ADR-0065). Built before P1.3: the check is `ledgerReports(...)`, a
+`ReportLog` that `HttpRail.status()` calls on every final answer and that P1.3's callback
+handler will call. The TypeScript tests cover a report and a lookup; "from a callback" waits
+for P1.3.
 
 **What.** A report whose key's hold is already `Posted` or `Voided` with the other fate, or a
 commit more than `abort_final_after` after a failure report (A1′), is journaled and escalated

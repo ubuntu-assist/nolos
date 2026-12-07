@@ -699,6 +699,10 @@ static CHECKED: Mutex<BTreeMap<&'static str, usize>> = Mutex::new(BTreeMap::new(
 /// have run some, or A1′ passed without being exercised.
 static NON_FINAL_REACHED: Mutex<usize> = Mutex::new(0);
 
+/// Runs whose runtime journaled and escalated a rail contradiction (P1.4, ADR-0065): the property
+/// must have run some, or `contradiction escalated` passed without being exercised.
+static CONTRADICTIONS: Mutex<usize> = Mutex::new(0);
+
 fn count(w: &World, only: Option<&str>) {
     let mut all = CHECKED.lock().unwrap();
     for (point, n) in &w.witness.checked {
@@ -763,6 +767,9 @@ fn run(case: &Case, source: &str) -> Result<bool, String> {
         {
             *NON_FINAL_REACHED.lock().unwrap() += 1;
         }
+        if w.journal.iter().any(|e| e.kind == "rail_contradiction") {
+            *CONTRADICTIONS.lock().unwrap() += 1;
+        }
     }
     let Some(threshold) = case.resolve else {
         return Ok(true);
@@ -790,7 +797,9 @@ fn run(case: &Case, source: &str) -> Result<bool, String> {
 }
 
 /// ADR-0049 decisions 1 and 3: the run ended, and broke nothing; with
-/// `late_success_after_abort` on a binding a request reached, it broke A1 and nothing else.
+/// `late_success_after_abort` on a binding a request reached, the rail broke A1 and nothing else
+/// broke. Where that contradicted a final answer, the runtime journaled and escalated it once:
+/// `after` reports `contradiction escalated` otherwise (P1.4, ADR-0065).
 fn verdict(case: &Case, r: &TestRun) -> Result<(), String> {
     if let Err(e) = &r.result {
         return Err(format!("the run did not end: {e}"));
@@ -899,6 +908,9 @@ fn random_well_typed_flows_hold_every_invariant_under_random_faults() {
     let non_final = *NON_FINAL_REACHED.lock().unwrap();
     println!("soundness: {non_final} runs reached a non-final Momo binding (ADR-0064)");
     assert!(non_final > 0, "no run reached a non-final Momo binding");
+    let contradictions = *CONTRADICTIONS.lock().unwrap();
+    println!("soundness: {contradictions} runs journaled and escalated a rail contradiction");
+    assert!(contradictions > 0, "no run escalated a rail contradiction");
 }
 
 // --- regressions --------------------------------------------------------------------------------

@@ -179,6 +179,70 @@ fn late_success_after_abort_is_reported_as_the_rail_breaking_a1() {
         r.violations
     );
     assert_eq!(hold(&r), HoldState::Voided);
+    // P1.4 (ADR-0065): the runtime journaled the contradiction once and opened one exception
+    // for it, and moved no money: the hold stays voided and the sender keeps the refund.
+    let w = world(&r);
+    let entries: Vec<_> = w
+        .journal
+        .iter()
+        .filter(|e| e.kind == "rail_contradiction")
+        .collect();
+    assert_eq!(entries.len(), 1, "{:?}", kinds(&r));
+    let p = &entries[0].payload;
+    assert!(
+        p.contains(r#""final":"Aborted""#) && p.contains(r#""reported":"Committed""#),
+        "{p}"
+    );
+    let id = w.ledger.order.first().expect("a hold");
+    assert!(p.contains(&format!(r#""holdId":"{id}""#)), "{p}");
+    let exceptions: Vec<_> = w
+        .ledger
+        .escalations
+        .iter()
+        .filter(|e| e.kind == "exception" && e.context.contains("rail_contradiction"))
+        .collect();
+    assert_eq!(exceptions.len(), 1, "{:?}", w.ledger.escalations);
+    assert_eq!(exceptions[0].hold.as_deref(), Some(id.as_str()));
+    // Its ledger is the ledger of a plain failure: the contradiction moved nothing.
+    let legs = |w: &World| -> Vec<(String, String, i128)> {
+        w.ledger
+            .entries
+            .iter()
+            .map(|e| (e.account.clone(), e.currency.clone(), e.delta))
+            .collect()
+    };
+    let failed = with(P2P, "fail", &[Value::Str("declined".into())]);
+    assert_eq!(legs(w), legs(world(&failed)));
+}
+
+/// The check of P1.4 (ADR-0065) fails a runtime that never escalated the contradiction, and one
+/// that escalated a contradiction the rail never made.
+#[test]
+fn contradiction_escalated_fails_when_the_runtime_misses_or_invents_one() {
+    let r = with(P2P, "late_success_after_abort", &[ms(30)]);
+    let mut w = world(&r).clone();
+    w.journal.retain(|e| e.kind != "rail_contradiction");
+    w.ledger
+        .escalations
+        .retain(|e| !e.context.contains("rail_contradiction"));
+    let v = nolos_sim::check::after(&w);
+    assert!(
+        v.iter().any(|v| v.invariant == "contradiction escalated"),
+        "{v:?}"
+    );
+
+    let ok = with(P2P, "ok", &[]);
+    let mut w = world(&ok).clone();
+    let (binding, key) = w.rails.requests.keys().next().cloned().expect("a request");
+    w.emit(
+        "rail_contradiction",
+        format!(r#"{{"binding":"{binding}","key":"{key}"}}"#),
+    );
+    let v = nolos_sim::check::after(&w);
+    assert!(
+        v.iter().any(|v| v.invariant == "contradiction escalated"),
+        "{v:?}"
+    );
 }
 
 #[test]

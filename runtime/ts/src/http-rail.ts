@@ -12,6 +12,7 @@ import { Abort, HoldProbe, Probe, Receipt, Reason } from "./evidence.js";
 import { Collection, Hold } from "./hold.js";
 import { issueAbort, issueHoldProbe, issueReceipt } from "./internal.js";
 import type { AbortLog } from "./aborts.js";
+import type { ReportLog } from "./contradictions.js";
 import { aborted, committed, Outcome, unknown } from "./outcome.js";
 import type { Unknown } from "./outcome.js";
 import { RailClient } from "./runtime.js";
@@ -96,6 +97,11 @@ export interface HttpRailOptions {
    * `aborts_final = false` (ADR-0064), e.g. `ledgerAborts(ledger, journal, clock)`.
    */
   readonly aborts?: AbortLog;
+  /**
+   * Where a lookup's final answer is checked against the final answer the ledger holds for the
+   * key (P1.4, ADR-0065), e.g. `ledgerReports(ledger, journal, clock, page)`.
+   */
+  readonly reports: ReportLog;
 }
 
 /** A hold-bound outcome. */
@@ -172,7 +178,12 @@ export class HttpRail implements RailClient {
     }
     invariant(probe.binding === this.binding, `a probe of \`${probe.binding}\` asked \`${this.binding}\``);
     const o = this.op(probe.op);
-    return this.send(probe.op, o, o.lookup, probe.key, probe.holdId, probe.amount, undefined, probe.reference);
+    const out = await this.send(probe.op, o, o.lookup, probe.key, probe.holdId, probe.amount, undefined, probe.reference);
+    // A rail's report about a key whose hold is already final may contradict it (ADR-0065).
+    if (out.tag !== "Unknown") {
+      await this.options.reports.reported(this.binding, probe.key, out.tag);
+    }
+    return out;
   }
 
   /** The adapter's operations, for resolving an escalation (ADR-0058). */

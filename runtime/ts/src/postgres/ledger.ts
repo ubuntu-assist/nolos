@@ -379,6 +379,10 @@ export class PostgresLedger implements Ledger, ResolutionStore {
     return this.run((_, sql) => aborts.abortReported(sql, binding, key, at));
   }
 
+  async keyHold(binding: string, key: string): Promise<{ holdId: string; state: HoldState } | undefined> {
+    return this.run((_, sql) => aborts.keyHold(sql, binding, key));
+  }
+
   async firstAbortAt(binding: string, key: string): Promise<number | undefined> {
     return this.run((_, sql) => aborts.firstAbortAt(sql, binding, key));
   }

@@ -18,6 +18,7 @@ import {
   msisdn,
 } from "../src/index.js";
 import type { Fetch } from "../src/index.js";
+import { noReports } from "./no-reports.js";
 
 const xaf = (n: bigint) => Amount.of(n, "XAF");
 
@@ -33,7 +34,7 @@ function setup(answer: (path: string, body: unknown) => { status: number; body: 
     return { status: a.status, text: async () => JSON.stringify(a.body) };
   };
   // The generated client is what the generated module's `Rails` asks for.
-  const rails: Rails = { "p2p::Switch": connect("p2p::Switch", { baseUrl: "https://switch.test", fetch }) };
+  const rails: Rails = { "p2p::Switch": connect("p2p::Switch", { baseUrl: "https://switch.test", fetch, reports: noReports }) };
   const rt = createRuntime({
     ledger,
     journal: new Journal(clock),

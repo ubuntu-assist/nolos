@@ -3744,6 +3744,91 @@ assumed away by refusing such adapters. Agreement holds on a rail that undoes a 
   memory, PGlite and Postgres; simulator tests; the soundness generator drawing such a
   binding.
 
+## ADR-0065 — A rail that contradicts a final answer: one `rail_contradiction` exception, journaled and paged, no money moved (P1.4)
+**Status:** Accepted (prompt 52; implements ADR-0062 decisions D16 and D17)
+**Context:** A rail that breaks A1 (or A1′ past `abort_final_after`) reports a fate for a key
+whose hold the ledger already holds as final with the other one. Until now only the simulator
+saw it, as the rail's fault `rail honesty (A1)`. The pilot plan §7 relies on the runtime
+journaling and escalating it, and on each one paging the pilot owner. Callbacks (P1.3) are not
+built yet, and after a hold is final nothing looks its key up again. So the check needs an
+entry point that callbacks, lookups and the host can all reach.
+
+**Decision:**
+1. **One entry point: the report log.**
+   - `ledgerReports(ledger, journal, clock, page?)` returns a `ReportLog`. Its method
+     `reported(binding, key, fate)` checks a report against the ledger.
+   - `HttpRail` takes it as `reports`, which is required for every binding, like `aborts` for
+     non-final ones. `status()` passes every final answer through it. That covers the
+     scheduler's polls, `p.status()` and a resolution's `final_status` lookup.
+   - P1.3's callback handler will call the same method. A host that reads statements can call
+     it too.
+2. **What contradicts.**
+   - `Posted` and `Delivered` are a final commit. `Voided` and `Refunded` are a final failure
+     (`finalFate`).
+   - A report of the other fate is a contradiction.
+   - A key no write-ahead bound, a hold in any other state, or a report that agrees records
+     nothing.
+   - A report on a hold that is not final yet is the normal answer, and the program's own
+     reconciliation reads it.
+3. **What it records (D16).**
+   - It records, in one transaction:
+     - the key's row is locked (`Ledger.keyHold`);
+     - a reconciliation exception opens, `kind = "exception"`, with context
+       `{ cause: "rail_contradiction", holdId, detail: { binding, key, final, reported, at } }`;
+     - a journal entry is written: `rail_contradiction { binding, key, holdId, final, reported, at }`.
+   - No money moves, and the hold keeps its state. A person resolves the exception through
+     ADR-0058 (it closes once its hold is terminal), with the rail's statement line as
+     evidence.
+4. **Dedupe (D17).**
+   - The exception is deduplicated on `(hold, cause)`, as every reconciliation exception is
+     (ADR-0044 decision 6).
+   - A hold has one key, and a final state contradicts exactly one fate. So this is the same
+     as one per `(binding, key, reported fate)`.
+   - A second report returns `undefined`, and writes no entry and no page.
+5. **Paging.**
+   - `page(contradiction)` is called after the transaction commits, and only by the call that
+     recorded it.
+   - A crash between the commit and the page loses that page, not the entry or the open
+     exception. The pilot's alerting also pages on `rail_contradiction` journal entries,
+     which are durable.
+   - A crash before the commit records nothing. The next report, a retried callback or
+     another lookup, records it once.
+6. **The simulator does the same.**
+   - A rail that commits what it reported aborted queues a `RailReport`.
+   - The simulator's runtime settles the queue each time the rails move. A report whose hold
+     is still open is kept and tried again, as a recorded callback is (D15).
+   - `nolos sim serve` delivers the reports in `POST /clock`'s `reports` and in the
+     `x-sim-reports` header. The differential harness settles them with `ledgerReports`, at the
+     same points.
+   - A new check, `contradiction escalated`, holds that for a request the rail flipped, if the
+     hold is `Voided` or `Refunded`, there is exactly one `rail_contradiction` exception and
+     one entry, and that no entry names a rail that kept its answer.
+   - `rail honesty (A1)` is still reported, as the rail's fault.
+   - The simulated team closes such an exception with a statement line.
+   - The crash-equivalence snapshot leaves out `rail_contradiction`, which records when the
+     runtime next read the rails, not what the program did.
+
+**Guarantees affected:** none weakened. A1 is still an assumption. Its breach is now recorded,
+escalated and paged by the runtime instead of only being seen by the simulator.
+
+**Consequences:**
+- Runtime:
+  - `contradictions.ts`;
+  - `Ledger.keyHold` on all three stores;
+  - `HttpRailOptions.reports`, which is required.
+- Simulator: `contradiction.rs`, `Rails::reports`, the `contradiction escalated` check, and
+  the resolution's evidence.
+- CLI: `nolos sim serve` reports.
+- Tests:
+  - TS: `test/contradiction.ts` on memory, PGlite and Postgres, covering a report, a lookup,
+    dedupe, the crash before recording, and no money moved;
+  - simulator: a fault test, the non-final tests, and a negative test of the check;
+  - soundness: the property counts its contradiction runs and requires some;
+  - the differential suite.
+  - The differential harness now renames ids walking keys in sorted order, as the simulator's
+    canonical JSON has them. An exception context that names a hold had made the two sides
+    number holds differently.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

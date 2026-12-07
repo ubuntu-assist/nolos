@@ -13,6 +13,7 @@
 
 pub mod check;
 mod compare;
+pub mod contradiction;
 pub mod diff;
 pub mod faults;
 mod insts;

@@ -14,7 +14,9 @@
 //! - `GET /seen`: the requests and lookups the rails received.
 //!
 //! A rail answer that never comes is status 599 with `x-sim-no-answer`; the deposits a request
-//! made come in `x-sim-deposits`, so the host records them before it reads the answer.
+//! made come in `x-sim-deposits`, so the host records them before it reads the answer. The
+//! reports the rails made by themselves (ADR-0065) come the same way, in `reports` and
+//! `x-sim-reports`.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -372,6 +374,23 @@ fn deposits(sc: &mut Scenario) -> Json {
     )
 }
 
+/// The reports the rails made by themselves since the last answer (P1.4, ADR-0065), for the host
+/// to settle with its `ReportLog`: `[{ binding, key, reported }]`.
+fn reports(sc: &mut Scenario) -> Json {
+    Json::Arr(
+        std::mem::take(&mut sc.rails.reports)
+            .iter()
+            .map(|r| {
+                Json::Obj(vec![
+                    ("binding".into(), s(&r.binding)),
+                    ("key".into(), s(&r.key)),
+                    ("reported".into(), s(r.reported)),
+                ])
+            })
+            .collect(),
+    )
+}
+
 fn clock(state: &mut State, body: &str) -> Result<Reply, String> {
     let req = parse(body)?;
     let now: i128 = req
@@ -386,10 +405,10 @@ fn clock(state: &mut State, body: &str) -> Result<Reply, String> {
     sc.rails
         .advance(&mut sc.ledger, now)
         .map_err(|e| e.to_string())?;
-    Ok(json_reply(&Json::Obj(vec![(
-        "deposits".into(),
-        deposits(sc),
-    )])))
+    Ok(json_reply(&Json::Obj(vec![
+        ("deposits".into(), deposits(sc)),
+        ("reports".into(), reports(sc)),
+    ])))
 }
 
 fn next(state: &mut State) -> Json {
@@ -582,7 +601,10 @@ fn request(
 }
 
 fn answer(sc: &mut Scenario, served: Served) -> Reply {
-    let deposits = vec![("x-sim-deposits".to_owned(), deposits(sc).canonical())];
+    let deposits = vec![
+        ("x-sim-deposits".to_owned(), deposits(sc).canonical()),
+        ("x-sim-reports".to_owned(), reports(sc).canonical()),
+    ];
     match served {
         Served::NoAnswer => {
             let mut h = deposits;

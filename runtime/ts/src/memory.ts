@@ -548,6 +548,13 @@ export class InMemoryLedger implements Ledger, ResolutionStore {
     return this.run(() => firstReport(this.st.s.keys.get(`${binding}|${key}`), at));
   }
 
+  async keyHold(binding: string, key: string): Promise<{ holdId: string; state: HoldState } | undefined> {
+    await this.gate();
+    const k = this.st.s.keys.get(`${binding}|${key}`);
+    const h = k === undefined ? undefined : this.st.s.holds.get(k.hold);
+    return k === undefined || h === undefined ? undefined : { holdId: k.hold, state: h.state };
+  }
+
   async firstAbortAt(binding: string, key: string): Promise<number | undefined> {
     await this.gate();
     return this.st.s.keys.get(`${binding}|${key}`)?.firstAbortAt;

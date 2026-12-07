@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { Abort, Amount, HoldProbe, HttpRail, Receipt } from "../src/index.js";
 import type { Collection, Fetch, Hold, HoldOutcome, RailSpec } from "../src/index.js";
+import { noReports } from "./no-reports.js";
 
 const spec: RailSpec = {
   adapter: "Test_Rail",
@@ -60,7 +61,7 @@ function rail(answer: (s: Sent) => Promise<{ status: number; body: string }> | {
     const a = await answer(s);
     return { status: a.status, text: async () => a.body };
   };
-  const r = new HttpRail("pkg::Bank", spec, { baseUrl: "https://rail.test/v1/", fetch, headers: { authorization: "Bearer t" } });
+  const r = new HttpRail("pkg::Bank", spec, { baseUrl: "https://rail.test/v1/", fetch, reports: noReports, headers: { authorization: "Bearer t" } });
   return { r, sent };
 }
 
@@ -197,7 +198,7 @@ describe("HttpRail answers", () => {
   it("is Unknown on a timeout (the adapter's `timeout`, 50ms here)", async () => {
     const hangs: Fetch = (_url, init) =>
       new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
-    const timed = new HttpRail("pkg::Bank", spec, { baseUrl: "https://rail.test", fetch: hangs });
+    const timed = new HttpRail("pkg::Bank", spec, { baseUrl: "https://rail.test", fetch: hangs, reports: noReports });
     expectUnknown(await credit(timed), timed, "timeout");
   });
 
@@ -254,7 +255,7 @@ describe("HttpRail status", () => {
   it("refuses a probe of another binding", async () => {
     const { r } = rail(ok({ status: "pending" }));
     const p = (await credit(r)).value as HoldProbe;
-    const other = new HttpRail("pkg::Other", spec, { baseUrl: "https://x" });
+    const other = new HttpRail("pkg::Other", spec, { baseUrl: "https://x", reports: noReports });
     await expect(other.status(p)).rejects.toThrow("asked");
   });
 });
@@ -271,7 +272,7 @@ describe("HttpRail answers about another request", () => {
       const a = answer();
       return { status: a.status, text: async () => a.body };
     };
-    return new HttpRail("pkg::Bank", keyed, { baseUrl: "https://rail.test", fetch });
+    return new HttpRail("pkg::Bank", keyed, { baseUrl: "https://rail.test", fetch, reports: noReports });
   };
   const pendingProbe = async (r: HttpRail) => (await credit(r)).value as HoldProbe;
 
@@ -369,7 +370,7 @@ describe("HttpRail recovery: one lookup, never a second POST", () => {
       sent.push({ method: init.method, path: new URL(url).pathname });
       return answer(init.method === "POST" ? post : lookup, init);
     };
-    const r = new HttpRail("pkg::Bank", s, { baseUrl: "https://rail.test", fetch });
+    const r = new HttpRail("pkg::Bank", s, { baseUrl: "https://rail.test", fetch, reports: noReports });
     const posts = () => sent.filter((x) => x.method === "POST").length;
     const lookups = () => sent.filter((x) => x.method === "GET");
     return { r, posts, lookups };

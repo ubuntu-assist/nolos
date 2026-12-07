@@ -15,7 +15,8 @@ use crate::world::World;
 pub struct Violation {
     /// Which: `conservation`, `no orphan`, `agreement`, `crash equivalence`, `totality`,
     /// `request twice`, `segment twice`, `sms twice`, `deadline`, `owned-list mismatch` (ADR-0060), or `rail honesty (A1)` for a rail that
-    /// contradicted a final answer it gave (ADR-0047 decision 4).
+    /// contradicted a final answer it gave (ADR-0047 decision 4), or `contradiction escalated`
+    /// when the runtime did not open exactly one `rail_contradiction` for it (ADR-0065).
     pub invariant: &'static str,
     /// What was wrong.
     pub detail: String,
@@ -124,7 +125,22 @@ pub fn after(w: &World) -> Vec<Violation> {
             .get(&(binding.clone(), key.clone()))
             .is_some_and(|k| &k.hold == id);
         // A rail that broke A1 is reported as such, below, not as the program's disagreement.
+        // If the ledger held the failure as final, the runtime must have opened exactly one
+        // `rail_contradiction` exception and journaled it once (P1.4, ADR-0065).
         if req.is_some_and(|q| q.flipped) {
+            if bound_here && crate::contradiction::final_fate(r.state) == Some("Aborted") {
+                let (exceptions, entries) = contradictions(w, id);
+                if (exceptions, entries) != (1, 1) {
+                    v(
+                        "contradiction escalated",
+                        format!(
+                            "hold {id} is {:?} and its rail committed it: {exceptions} \
+                             rail_contradiction exceptions and {entries} entries, not one each",
+                            r.state
+                        ),
+                    );
+                }
+            }
             continue;
         }
         match r.state {
@@ -181,6 +197,32 @@ pub fn after(w: &World) -> Vec<Violation> {
     }
     for m in &w.rails.broken_a1 {
         v("rail honesty (A1)", m.clone());
+    }
+    // A contradiction is opened only for a rail that contradicted a final answer.
+    for e in w
+        .journal
+        .iter()
+        .filter(|e| e.kind == crate::contradiction::CAUSE)
+    {
+        let p = crate::json::parse(&e.payload).ok();
+        let field = |k: &str| match p.as_ref().and_then(|p| p.get(k)) {
+            Some(crate::json::Json::Str(s)) => s.clone(),
+            _ => String::new(),
+        };
+        let flipped = w
+            .rails
+            .requests
+            .get(&(field("binding"), field("key")))
+            .is_some_and(|q| q.flipped);
+        if !flipped {
+            v(
+                "contradiction escalated",
+                format!(
+                    "a rail_contradiction for a rail that kept its answer: {}",
+                    e.payload
+                ),
+            );
+        }
     }
     let mut posts: BTreeMap<&(String, String), usize> = BTreeMap::new();
     for p in &w.rails.posts {
@@ -251,6 +293,34 @@ pub fn resolution(w: &World) -> Vec<Violation> {
         }
     }
     out
+}
+
+/// The `rail_contradiction` exceptions of hold `id`, and its journal entries (ADR-0065).
+fn contradictions(w: &World, id: &str) -> (usize, usize) {
+    let exceptions = w
+        .ledger
+        .escalations
+        .iter()
+        .filter(|e| e.kind == "exception" && e.hold.as_deref() == Some(id))
+        .filter(|e| {
+            crate::json::parse(&e.context)
+                .ok()
+                .and_then(|c| c.get("cause").cloned())
+                == Some(crate::json::Json::Str(crate::contradiction::CAUSE.into()))
+        })
+        .count();
+    let entries = w
+        .journal
+        .iter()
+        .filter(|e| e.kind == crate::contradiction::CAUSE)
+        .filter(|e| {
+            crate::json::parse(&e.payload)
+                .ok()
+                .and_then(|p| p.get("holdId").cloned())
+                == Some(crate::json::Json::Str(id.into()))
+        })
+        .count();
+    (exceptions, entries)
 }
 
 /// No orphan after resolution (ADR-0058): once the rails have settled and the team has resolved,
@@ -405,14 +475,18 @@ pub fn snapshot(w: &World) -> Snapshot {
     // A4's `never_received` is evidence of when a lookup happened, not of what the program did:
     // a retry's later lookup may record it where the run without the crash did not. So are
     // A1′'s `abort_reported` and `until_before_abort_final` (ADR-0064), which follow from when
-    // the first failure report was.
+    // the first failure report was. So is P1.4's `rail_contradiction` (ADR-0065), which follows
+    // from when the runtime next reads the rails' reports.
     let journal = w
         .journal
         .iter()
         .filter(|e| {
             !matches!(
                 e.kind.as_str(),
-                "never_received" | "abort_reported" | "until_before_abort_final"
+                "never_received"
+                    | "abort_reported"
+                    | "until_before_abort_final"
+                    | "rail_contradiction"
             )
         })
         .map(|e| (e.kind.clone(), r(&e.payload)))

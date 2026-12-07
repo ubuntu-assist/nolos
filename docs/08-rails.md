@@ -262,6 +262,21 @@ rail's reports agree with one fate that never changes once final. An adapter dec
     `until_before_abort_final { defer, deferId, binding, key, until, abortFinalAt }` when it
     does, so a pilot can tune its `until`s.
 
+**A rail that contradicts a final answer (P1.4, ADR-0065).** `connect()` also needs `reports`,
+where every final answer a rail gives about a key is checked against the ledger
+(`ledgerReports(ledger, journal, clock, page)`). `p.status()`, the scheduler's polls and a
+resolution's `final_status` lookup go through it, and callbacks (P1.3) will too.
+- A report of `Committed` for a key whose hold is `Voided` or `Refunded`, or of `Aborted` for
+  one whose hold is `Posted` or `Delivered`, opens a reconciliation exception with
+  `cause = "rail_contradiction"` and detail `{ binding, key, final, reported, at }`. In the
+  same transaction it is journaled as
+  `rail_contradiction { binding, key, holdId, final, reported, at }`.
+- No money moves. A person resolves it (ADR-0058), with the rail's statement line as
+  evidence.
+- It is recorded once per `(binding, key, reported fate)`, and `page` is called once, after
+  the commit.
+- A report on a hold that is not final yet is the normal answer, and records nothing.
+
 **Callbacks (pilot precondition P1.3; designed in ADR-0062 D8–D15, not built yet).**
 - **Endpoint.** The runtime exports the handler `rt.callbacks.handle(binding, req)`.
   `@nolos/runtime` ships a `node:http` adapter that mounts it at
@@ -432,7 +447,7 @@ a `Sender` a USD wallet, and with FX rates fund the FX desk, so `remit` reaches 
 | `not_found(after=D)` | the request is lost before the rail: lookup answers "not found"; past `not_found_final_after` it is final as never received; the program escalates and the hold can only be refunded (ADR-0025) |
 | `duplicate_rejected` | the rail rejects a request as a duplicate key: delivered as `Unknown`, resolved by lookup (ADR-0025) |
 | `deposit_mismatch(n)` | the rail reports a commit but deposits `n` (short, long or none), or deposits for an aborted collection: never `Committed`, reconciliation exception, excess to `U(K)` (ADR-0025) |
-| `late_success_after_abort(after=D)` | the rail reports a failure, then commits after D. With `aborts_final = false` and D within `abort_final_after`, the program reconciles and settles correctly. Otherwise (`aborts_final = true`, or D past `abort_final_after`), A1 or A1′ is broken: the runtime must journal and escalate the contradiction (ADR-0022, ADR-0023). The runtime delivers the failure as `Unknown` until `abort_final_after` after its first report (ADR-0064), so a commit within it settles. The simulator reports a later commit as the rail breaking A1 or A1′ (the `rail honesty (A1)` invariant), not as the program's disagreement, and the runtime's journal entry and escalation come with callbacks (ADR-0047, P1.4) |
+| `late_success_after_abort(after=D)` | the rail reports a failure, then commits after D. With `aborts_final = false` and D within `abort_final_after`, the program reconciles and settles correctly. Otherwise (`aborts_final = true`, or D past `abort_final_after`), A1 or A1′ is broken: the runtime must journal and escalate the contradiction (ADR-0022, ADR-0023). The runtime delivers the failure as `Unknown` until `abort_final_after` after its first report (ADR-0064), so a commit within it settles. The simulator reports a later commit as the rail breaking A1 or A1′ (the `rail honesty (A1)` invariant), not as the program's disagreement. The rail's report of it reaches the runtime, which opens one `rail_contradiction` exception and journals it once (the `contradiction escalated` invariant, ADR-0065) |
 | `commit_amount(n)` | the rail commits, but for amount n instead of the hold's: delivered as `Unknown`, journaled, reconciliation exception (ADR-0023) |
 
 The simulator checks the **soundness invariants** of `03-type-system.md` §9 after every
@@ -455,5 +470,7 @@ Also exposed as an HTTP server, `nolos sim serve <files> [--port N]` (ADR-0050),
 code can be tested against the same scripted rails (differential testing). Each binding is
 served at `/rail/<binding>` as its adapter describes it; `POST /scenario`, `POST /clock`,
 `GET /next`, `GET /flows` and `GET /seen` load a scenario (with the simulator's own trace of
-it), move the shared clock, and report what the rails saw. TypeScript only until the Kotlin
+it), move the shared clock, and report what the rails saw. The deposits the rails make and the
+reports they make by themselves (ADR-0065) come back in `POST /clock`'s `deposits` and
+`reports`, and on rail answers in `x-sim-deposits` and `x-sim-reports`. TypeScript only until the Kotlin
 and Go backends (M6, M7).

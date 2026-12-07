@@ -70,6 +70,11 @@ export interface Ledger {
   ): Promise<{ readonly holdId: string; readonly firstAt: number; readonly recorded: boolean } | undefined>;
   /** When `binding` first reported a failure under `key`, if it did (ADR-0064). */
   firstAbortAt(binding: string, key: string): Promise<number | undefined>;
+  /**
+   * The hold a write-ahead bound `key` on `binding` to, and its state, for checking a rail's
+   * report against the final answer (P1.4, ADR-0065). In a transaction, the key's row is locked.
+   */
+  keyHold(binding: string, key: string): Promise<{ readonly holdId: string; readonly state: HoldState } | undefined>;
   /** When `key` was bound on `binding` by a write-ahead, if it was (ADR-0044 decision 7). */
   writeAheadAt(binding: string, key: string): Promise<number | undefined>;
   /** `Pending` → `Posted`. A hold's funds leave to the rail; a collection yields its recorded deposit. */

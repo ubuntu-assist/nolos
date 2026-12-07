@@ -1,5 +1,7 @@
-// A1′ (ADR-0064) on Postgres: the first failure report of each key, on `idem_keys.first_abort_at`.
+// A1′ (ADR-0064) on Postgres: the first failure report of each key, on `idem_keys.first_abort_at`;
+// and a key's hold and its state, for checking a rail's report against it (P1.4, ADR-0065).
 
+import type { HoldState } from "../hold.js";
 import type { Sql } from "./db.js";
 
 /** Records the first failure report under `key` at `at`, once; see `Ledger.abortReported`. */
@@ -30,4 +32,14 @@ export async function firstAbortAt(sql: Sql, binding: string, key: string): Prom
     [binding, key],
   );
   return r?.first == null ? undefined : Number(r.first);
+}
+
+/** The hold a write-ahead bound `key` to, and its state; the key's row is locked. */
+export async function keyHold(sql: Sql, binding: string, key: string): Promise<{ holdId: string; state: HoldState } | undefined> {
+  const [r] = await sql.query<{ hold_id: string; state: HoldState }>(
+    `SELECT k.hold_id, h.state FROM idem_keys k JOIN holds h ON h.id = k.hold_id
+     WHERE k.binding = $1 AND k.key = $2 FOR UPDATE OF k`,
+    [binding, key],
+  );
+  return r === undefined ? undefined : { holdId: r.hold_id, state: r.state };
 }
