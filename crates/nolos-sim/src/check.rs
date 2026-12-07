@@ -16,7 +16,8 @@ pub struct Violation {
     /// Which: `conservation`, `no orphan`, `agreement`, `crash equivalence`, `totality`,
     /// `request twice`, `segment twice`, `sms twice`, `deadline`, `owned-list mismatch` (ADR-0060), or `rail honesty (A1)` for a rail that
     /// contradicted a final answer it gave (ADR-0047 decision 4), or `contradiction escalated`
-    /// when the runtime did not open exactly one `rail_contradiction` for it (ADR-0065).
+    /// when the runtime did not open exactly one `rail_contradiction` for it, or `page once` when
+    /// its page was not written and sent exactly once (ADR-0065).
     pub invariant: &'static str,
     /// What was wrong.
     pub detail: String,
@@ -197,6 +198,27 @@ pub fn after(w: &World) -> Vec<Violation> {
     }
     for m in &w.rails.broken_a1 {
         v("rail honesty (A1)", m.clone());
+    }
+    // Each contradiction's page was written with it and sent exactly once (ADR-0065).
+    for e in w
+        .ledger
+        .escalations
+        .iter()
+        .filter(|e| e.kind == "exception" && e.context.contains(crate::contradiction::CAUSE))
+    {
+        let id = format!("page:{}", e.id);
+        let written = w.pages.iter().filter(|p| p.id == id).count();
+        let sent = w
+            .sent
+            .iter()
+            .filter(|s| s.split('|').next() == Some(id.as_str()))
+            .count();
+        if (written, sent) != (1, 1) {
+            v(
+                "page once",
+                format!("{id} was written {written} times and sent {sent} times, not once each"),
+            );
+        }
     }
     // A contradiction is opened only for a rail that contradicted a final answer.
     for e in w

@@ -42,7 +42,7 @@ import {
   Pin,
   some,
 } from "../src/index.js";
-import type { AccountRef, DeferStore, DurableStore, Fetch, IdemKey, JournalEntry, JournalSink, JsonValue, Merchant, ReportedFate, Runtime, SegmentTable } from "../src/index.js";
+import type { AccountRef, DeferStore, DurableStore, Fetch, IdemKey, JournalEntry, JournalSink, JsonValue, Merchant, Pager, ReportedFate, Runtime, SegmentTable } from "../src/index.js";
 import { migrate, pgliteDb, PostgresDeferStore, PostgresDurable, PostgresJournal, PostgresLedger } from "../src/postgres/index.js";
 import type { Db } from "../src/postgres/index.js";
 import type { TestLedger } from "./conformance.js";
@@ -187,6 +187,9 @@ function renamed(trace: unknown): unknown {
     return v;
   };
   const str = (s: string): string => {
+    // A page (ADR-0065): `page:<escalation>|<its JSON>`, both renamed.
+    const page = /^page:e(\d+)\|(.*)$/s.exec(s);
+    if (page !== null) return `page:${id("e", page[1] as string)}|${canonicalize(walk(JSON.parse(page[2] as string)) as JsonValue)}`;
     const whole = /^(hold:)?([hcde])(\d+)$/.exec(s);
     if (whole !== null) return `${whole[1] ?? ""}${id(whole[2] as string, whole[3] as string)}`;
     const derived = /^(.*\/)([0-9a-f]{32})$/.exec(s);
@@ -411,7 +414,14 @@ async function scenario(
   };
   // The reports the rails made by themselves (ADR-0065), settled as the simulator's runtime
   // settles them: one whose hold is still open is kept and tried again later.
-  const reportLog = ledgerReports(ledger, journal, clock);
+  // SMS and pages, as `id|text`; the pager dedupes on the id, as the simulator's does.
+  const sent: string[] = [];
+  const pager: Pager = {
+    page: async (id, text) => {
+      if (!sent.includes(`${id}|${text}`)) sent.push(`${id}|${text}`);
+    },
+  };
+  const reportLog = ledgerReports(ledger, journal, clock, pager);
   let held: { binding: string; key: string; reported: ReportedFate }[] = [];
   const settle = async (fresh: typeof held) => {
     const all = [...held, ...fresh];
@@ -463,7 +473,6 @@ async function scenario(
   }
   const index = (await import(`${ROOT}${program.out}/index.js`)) as Record<string, { segments?: SegmentTable<never> }>;
   const segments: SegmentTable<never> = Object.assign({}, ...Object.values(index).map((m) => m.segments ?? {}));
-  const sent: string[] = [];
   let rt: Runtime<never> | undefined;
   const worker = new DeferScheduler<never>({ store, segments, runtime: () => rt as Runtime<never>, workerId: "w", leaseMs: DEFER_LEASE });
   rt = createRuntime<never>({

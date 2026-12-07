@@ -58,5 +58,7 @@ export interface State {
   exceptions: Set<string>;
   /** `binding|key` → the hold it is bound to, and when the write-ahead bound it. */
   keys: Map<string, MemoryKey>;
+  /** The page outbox (ADR-0065). */
+  pages: { id: string; escalation: string; text: string; sent: boolean }[];
   next: number;
 }

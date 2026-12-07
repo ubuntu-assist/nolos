@@ -264,7 +264,7 @@ rail's reports agree with one fate that never changes once final. An adapter dec
 
 **A rail that contradicts a final answer (P1.4, ADR-0065).** `connect()` also needs `reports`,
 where every final answer a rail gives about a key is checked against the ledger
-(`ledgerReports(ledger, journal, clock, page)`). `p.status()`, the scheduler's polls and a
+(`ledgerReports(ledger, journal, clock, pager)`). `p.status()`, the scheduler's polls and a
 resolution's `final_status` lookup go through it, and callbacks (P1.3) will too.
 - A report of `Committed` for a key whose hold is `Voided` or `Refunded`, or of `Aborted` for
   one whose hold is `Posted` or `Delivered`, opens a reconciliation exception with
@@ -273,8 +273,10 @@ resolution's `final_status` lookup go through it, and callbacks (P1.3) will too.
   `rail_contradiction { binding, key, holdId, final, reported, at }`.
 - No money moves. A person resolves it (ADR-0058), with the rail's statement line as
   evidence.
-- It is recorded once per `(binding, key, reported fate)`, and `page` is called once, after
-  the commit.
+- It is recorded once per `(binding, key, reported fate)`. Its page is written to the outbox
+  in the same transaction and sent after commit under `page:<escalation id>`. The scheduler
+  sends a page a crashed process left, so the pager, which dedupes on the id, delivers it
+  exactly once.
 - A report on a hold that is not final yet is the normal answer, and records nothing.
 
 **Callbacks (pilot precondition P1.3; designed in ADR-0062 D8–D15, not built yet).**

@@ -79,8 +79,8 @@ export { formatMajor, parseMajor } from "./wire.js";
 export { HttpRail, toJson } from "./http-rail.js";
 export { ledgerAborts } from "./aborts.js";
 export type { AbortLog } from "./aborts.js";
-export { finalFate, ledgerReports, RAIL_CONTRADICTION } from "./contradictions.js";
-export type { RailContradiction, ReportedFate, ReportLog } from "./contradictions.js";
+export { finalFate, ledgerReports, pageId, RAIL_CONTRADICTION, sendPages } from "./contradictions.js";
+export type { Pager, RailContradiction, ReportedFate, ReportLog } from "./contradictions.js";
 export type {
   EndpointSpec,
   Fetch,

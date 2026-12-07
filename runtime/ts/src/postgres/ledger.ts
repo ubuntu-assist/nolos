@@ -4,7 +4,7 @@ import { invariant, NolosInternalError, SplitFailed } from "../errors.js";
 import { Abort, HoldProbe, Insufficient, Probe, Receipt, Reason, unuseEvidence, useEvidence } from "../evidence.js";
 import { AccountRef, Collection, Hold, HoldState, WalletRef } from "../hold.js";
 import { canonicalize, JsonValue } from "../jcs.js";
-import { DepositResult, Destination, Escalation, Ledger } from "../ledger.js";
+import { DepositResult, Destination, Escalation, Ledger, Page } from "../ledger.js";
 import type { Entry } from "../memory-state.js";
 import { ISSUE, Money, Remainder, spend, unspend } from "../money.js";
 import { err, ok, Result } from "../outcome.js";
@@ -24,6 +24,7 @@ import {
 import { Db, internal, Sql } from "./db.js";
 import * as res from "./resolution.js";
 import * as aborts from "./aborts.js";
+import * as pages from "./pages.js";
 import { accountKind, HOLD_COLUMNS, HoldRow } from "./rows.js";
 
 /**
@@ -377,6 +378,18 @@ export class PostgresLedger implements Ledger, ResolutionStore {
     at: number,
   ): Promise<{ holdId: string; firstAt: number; recorded: boolean } | undefined> {
     return this.run((_, sql) => aborts.abortReported(sql, binding, key, at));
+  }
+
+  async writePage(page: Page): Promise<void> {
+    return this.run((_, sql) => pages.writePage(sql, page));
+  }
+
+  async unsentPages(): Promise<Page[]> {
+    return this.run((_, sql) => pages.unsentPages(sql));
+  }
+
+  async markPageSent(id: string): Promise<void> {
+    return this.run((_, sql) => pages.markPageSent(sql, id, this.clock.now()));
   }
 
   async keyHold(binding: string, key: string): Promise<{ holdId: string; state: HoldState } | undefined> {

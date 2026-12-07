@@ -3,6 +3,18 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **Contradiction pages are delivered exactly once through the outbox (ADR-0065, amended).**
+  - The page is written to the outbox in the same transaction as the `rail_contradiction`
+    exception and entry: an `outbox` row owned by the exception, migration `0012`.
+  - It is sent after commit under `page:<escalation id>`.
+  - **Breaking:** `ledgerReports(ledger, journal, clock, pager)` takes a `Pager` that dedupes on
+    the id, instead of the optional `page` callback.
+  - A page a crashed process left is sent by the `DeferScheduler`'s next pass
+    (`SchedulerOptions.pager`).
+  - New on all three stores: `Ledger.writePage`, `unsentPages`, `markPageSent`.
+  - Tests cover a crash at every point (the entry, the page write, before and after delivery)
+    on memory, PGlite and Postgres, and a crash sweep in the simulator with the new `page once`
+    check. The differential suite compares pages.
 - **The verifier's key check is bounded (ADR-0066).** A fuzz input whose key read its own result
   (`%id = idem.derive %b, %id`) made rule 10's term fixpoint grow forever. CI hit a 1,522 s
   timeout on it.
@@ -26,14 +38,14 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
 - **A rail that contradicts a final answer is journaled, escalated and paged (pilot precondition
   P1.4, ADR-0065).**
   - **Breaking:** `connect()` and `HttpRail` require
-    `reports: ledgerReports(ledger, journal, clock, page)`.
+    `reports: ledgerReports(ledger, journal, clock, pager)`.
     `HttpRail.status()` passes every final answer through it, and callbacks (P1.3) will too.
   - A `Committed` report on a `Voided` or `Refunded` hold, or an `Aborted` one on a `Posted`
     or `Delivered` hold, does three things:
     - it opens one reconciliation exception with `cause = "rail_contradiction"` (once per
       binding, key and reported fate);
     - it journals `rail_contradiction` in the same transaction;
-    - it calls `page` once, after the commit.
+    - it pages the pilot owner (exactly once through the outbox since prompt 53).
   - No money moves; a person closes it with the statement line.
   - New `Ledger.keyHold` on all three stores.
   - In the simulator, the rails' reports reach the runtime, and the new `contradiction

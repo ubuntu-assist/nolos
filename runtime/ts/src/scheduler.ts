@@ -21,6 +21,8 @@ import { Aborted, Committed } from "./outcome.js";
 import type { Defers, JournalSink, RailClient, Runtime, StoredProbe } from "./runtime.js";
 import { mismatch } from "./segments.js";
 import type { ArmEnd, SegmentTable } from "./segments.js";
+import { sendPages } from "./contradictions.js";
+import type { Pager } from "./contradictions.js";
 
 /** What a status request found. */
 export type Status =
@@ -133,6 +135,11 @@ export interface SchedulerOptions<Rails> {
   readonly workerId: string;
   /** How long a lease lasts, 30 s by default. */
   readonly leaseMs?: number;
+  /**
+   * Where rail contradictions are paged (ADR-0065): each pass first sends the pages a crashed
+   * process left in the outbox. The same pager `ledgerReports` uses.
+   */
+  readonly pager?: Pager;
 }
 
 const isHeld = (v: unknown): v is Hold | Collection =>
@@ -404,6 +411,9 @@ export class DeferScheduler<Rails = never> implements Defers {
       stopped: 0,
       flushed: 0,
     };
+    if (this.o.pager !== undefined) {
+      await sendPages(this.o.runtime().ledger, this.o.pager);
+    }
     for (const row of await this.lease(limit)) {
       counts[await this.process(row)] += 1;
     }

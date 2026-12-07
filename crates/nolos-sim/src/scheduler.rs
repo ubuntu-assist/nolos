@@ -32,7 +32,7 @@ impl Sim<'_> {
         self.paused = false;
         let now = self.w.now;
         // What the rails decided by now: late fates, and a rail breaking A1.
-        crate::contradiction::advance(&mut self.w, now)?;
+        self.rails_moved(now)?;
         let ids: Vec<String> = self.w.defers.iter().map(|d| d.id.clone()).collect();
         for id in ids {
             let Some(row) = self.w.defers.iter().find(|d| d.id == id).cloned() else {
@@ -256,7 +256,7 @@ impl Sim<'_> {
         for _ in 0..10_000 {
             self.run_due()?;
             let now = self.w.now;
-            crate::contradiction::advance(&mut self.w, now)?;
+            self.rails_moved(now)?;
             let open = !self.p.sabotage.ignore_defers
                 && self
                     .w

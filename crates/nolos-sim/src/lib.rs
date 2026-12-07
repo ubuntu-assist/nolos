@@ -143,6 +143,9 @@ pub struct Sabotage {
     /// A resolution moves the money and closes the hold but records nothing: the owned-list
     /// check after a resolution (ADR-0060).
     pub resolve_unrecorded: bool,
+    /// A process does not send the pages its crashed predecessor left in the outbox: page once
+    /// (ADR-0065).
+    pub pages_not_resent: bool,
 }
 
 /// A program and what it runs with: house accounts and FX rates. Tariffs are functions of the

@@ -3785,14 +3785,31 @@ entry point that callbacks, lookups and the host can all reach.
    - A hold has one key, and a final state contradicts exactly one fate. So this is the same
      as one per `(binding, key, reported fate)`.
    - A second report returns `undefined`, and writes no entry and no page.
-5. **Paging.**
-   - `page(contradiction)` is called after the transaction commits, and only by the call that
-     recorded it.
-   - A crash between the commit and the page loses that page, not the entry or the open
-     exception. The pilot's alerting also pages on `rail_contradiction` journal entries,
-     which are durable.
-   - A crash before the commit records nothing. The next report, a retried callback or
-     another lookup, records it once.
+5. **Paging (amended in prompt 53: exactly-once delivery through the outbox).**
+   - The page is written to the outbox in the same transaction as the exception and the entry.
+     It is an `outbox` row whose owner is the exception (`escalation_id`, migration `0012`, a
+     third owner beside an invocation and a defer row), or the in-memory ledger's page list.
+     Its id is `page:<escalation id>`, and its text is the entry's payload as canonical JSON.
+   - After the commit, `sendPages(ledger, pager)` sends every unsent page through the host's
+     `Pager` (`page(id, text)`), then records each sent.
+   - The `DeferScheduler`, given the same `pager`, sends the unsent pages at the start of each
+     pass. So a page a crashed process left is sent by the next pass of any worker.
+   - **Exactly once, like an outbox SMS (ADR-0043 decision 4, ADR-0052).** The pager must
+     deduplicate on the id.
+     - A crash before the commit writes nothing; the next report records and pages it once.
+     - A crash after the commit and before delivery leaves the page unsent, and the next pass
+       sends it.
+     - A crash after delivery and before it is recorded sent sends it again, under the same id,
+       and the pager delivers it once.
+     - Two workers that both find a page unsent send it under the same id.
+   - `ledgerReports(ledger, journal, clock, pager)` takes the pager instead of the earlier
+     optional `page` callback. The entry is written last in the transaction, so a journal that
+     cannot join it (in memory) emits only once the page is written.
+   - In the simulator, the page is written with the exception and sent after the effect
+     `commit:contradiction`, a crash point. A restarted process sends what its predecessor
+     left. A new check, `page once`, holds that each contradiction's page is written once and
+     sent once. The sabotage `pages_not_resent` breaks it at exactly one crash point, which
+     shows the crash sweep reaches it.
 6. **The simulator does the same.**
    - A rail that commits what it reported aborted queues a `RailReport`.
    - The simulator's runtime settles the queue each time the rails move. A report whose hold
@@ -3815,7 +3832,9 @@ escalated and paged by the runtime instead of only being seen by the simulator.
 - Runtime:
   - `contradictions.ts`;
   - `Ledger.keyHold` on all three stores;
-  - `HttpRailOptions.reports`, which is required.
+  - `HttpRailOptions.reports`, which is required;
+  - the page outbox: `Ledger.writePage`, `unsentPages` and `markPageSent`, migration `0012`,
+    `sendPages`, `Pager`, and `SchedulerOptions.pager` (amendment, prompt 53).
 - Simulator: `contradiction.rs`, `Rails::reports`, the `contradiction escalated` check, and
   the resolution's evidence.
 - CLI: `nolos sim serve` reports.

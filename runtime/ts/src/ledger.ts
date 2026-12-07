@@ -8,6 +8,17 @@ import { Quote } from "./quote.js";
 import { Rounding } from "./rounding.js";
 
 /** Where funds can be credited. */
+
+/** A page to the pilot owner in the outbox (ADR-0065). */
+export interface Page {
+  /** `page:<escalation id>`: the id the pager dedupes on. */
+  readonly id: string;
+  /** The escalation it is about. */
+  readonly escalation: string;
+  /** What it says: the journal entry's payload, as canonical JSON. */
+  readonly text: string;
+}
+
 export type Destination = WalletRef | AccountRef;
 
 /** What a deposit on a collection account did (ADR-0025 decision 3). */
@@ -70,6 +81,15 @@ export interface Ledger {
   ): Promise<{ readonly holdId: string; readonly firstAt: number; readonly recorded: boolean } | undefined>;
   /** When `binding` first reported a failure under `key`, if it did (ADR-0064). */
   firstAbortAt(binding: string, key: string): Promise<number | undefined>;
+  /**
+   * Writes `page` to the outbox, in the caller's transaction (ADR-0065). A page with the same id
+   * is written once.
+   */
+  writePage(page: Page): Promise<void>;
+  /** The pages not sent yet, in the order they were written. */
+  unsentPages(): Promise<Page[]>;
+  /** Page `id` was sent. */
+  markPageSent(id: string): Promise<void>;
   /**
    * The hold a write-ahead bound `key` on `binding` to, and its state, for checking a rail's
    * report against the final answer (P1.4, ADR-0065). In a transaction, the key's row is locked.

@@ -3,7 +3,7 @@ import { Clock, systemClock } from "./clock.js";
 import { invariant, NolosInternalError, SplitFailed } from "./errors.js";
 import { Abort, HoldProbe, Insufficient, Probe, Receipt, Reason, unuseEvidence, useEvidence } from "./evidence.js";
 import { AccountRef, Collection, Hold, HoldState, WalletRef } from "./hold.js";
-import { DepositResult, Destination, Escalation, Ledger } from "./ledger.js";
+import { DepositResult, Destination, Escalation, Ledger, Page } from "./ledger.js";
 import { ISSUE, Money, Remainder, spend, unspend } from "./money.js";
 import { err, ok, Result } from "./outcome.js";
 import { Quote } from "./quote.js";
@@ -59,6 +59,7 @@ export class InMemoryLedger implements Ledger, ResolutionStore {
       exceptions: new Set(),
       escalationOf: new Map(),
       keys: new Map(),
+      pages: [],
       next: 1,
     },
     tx: undefined,
@@ -546,6 +547,28 @@ export class InMemoryLedger implements Ledger, ResolutionStore {
   ): Promise<{ holdId: string; firstAt: number; recorded: boolean } | undefined> {
     await this.gate();
     return this.run(() => firstReport(this.st.s.keys.get(`${binding}|${key}`), at));
+  }
+
+  async writePage(page: Page): Promise<void> {
+    await this.gate();
+    this.run(() => {
+      if (!this.st.s.pages.some((p) => p.id === page.id)) {
+        this.st.s.pages.push({ ...page, sent: false });
+      }
+    });
+  }
+
+  async unsentPages(): Promise<Page[]> {
+    await this.gate();
+    return this.st.s.pages.filter((p) => !p.sent).map(({ id, escalation, text }) => ({ id, escalation, text }));
+  }
+
+  async markPageSent(id: string): Promise<void> {
+    await this.gate();
+    this.run(() => {
+      const p = this.st.s.pages.find((x) => x.id === id);
+      if (p !== undefined) p.sent = true;
+    });
   }
 
   async keyHold(binding: string, key: string): Promise<{ holdId: string; state: HoldState } | undefined> {

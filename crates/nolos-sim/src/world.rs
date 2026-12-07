@@ -243,6 +243,17 @@ pub struct JournalEntry {
     pub payload: String,
 }
 
+/// A page to the pilot owner in the outbox, written with the exception it is about (ADR-0065).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Page {
+    /// `page:<escalation id>`: the id the pager dedupes on.
+    pub id: String,
+    /// What it says: the `rail_contradiction` entry's payload.
+    pub text: String,
+    /// Sent.
+    pub sent: bool,
+}
+
 /// Everything durable.
 #[derive(Clone, Debug, Default)]
 pub struct World {
@@ -256,8 +267,10 @@ pub struct World {
     pub invocations: BTreeMap<String, Invocation>,
     /// Defer rows, in order.
     pub defers: Vec<DeferRow>,
-    /// SMS sent, as `id|text`.
+    /// SMS and pages sent, as `id|text`.
     pub sent: Vec<String>,
+    /// The page outbox (ADR-0065).
+    pub pages: Vec<Page>,
     /// The rails.
     pub rails: Rails,
     /// Every segment committed: its owner and number. One more than once is a violation.
