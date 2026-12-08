@@ -1,8 +1,9 @@
-// The pilot's P2P transfer (docs/pilot-plan.md §2): `examples/p2p.nolos` on the operator's GSMA
-// endpoint instead of the switch, and a USSD session for it on the model of `PayMerchant`. The
-// subscriber pays from their wallet in our ledger, `customer.wallet` (ADR-0067).
-import rails::gsma_pilot
-rail MoMoP2P : GsmaMM_v1_2_Pilot { idempotency = reject, timeout = 1500ms }
+// The pilot's P2P transfer (docs/pilot-plan.md §2): `examples/p2p.nolos` on the MTN MoMo Open API's
+// Disbursement `transfer` (phase 1, ADR-0072) instead of the switch, and a USSD session for it on
+// the model of `PayMerchant`. The subscriber pays from their wallet in our ledger,
+// `customer.wallet` (ADR-0067), so this session keeps its PIN.
+import rails::mtn_momo
+rail MoMoP2P : MtnMomo_v1 { idempotency = reject, timeout = 1500ms }
 
 session ussd SendMoney(180s, 182 chars) {
   step ask_to within 20s screen "Send to (phone number):" -> Msisdn
@@ -22,7 +23,7 @@ session ussd SendMoney(180s, 182 chars) {
 /// Wallet-to-wallet transfer through the operator.
 flow p2p(from: Wallet, to: Msisdn, amt: Amount<XAF, 0>, key: IdemKey) -> Result<(), Insufficient> within 4s {
   let hold = from.reserve(amt, expires = 120s)?
-  match MoMoP2P::credit(hold, to, key) {
+  match MoMoP2P::transfer(hold, to, key) {
     Committed(r) => hold.post(r) // outbound custody: post returns ()
     Aborted(why) => hold.void(why)
     Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {

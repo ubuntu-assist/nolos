@@ -444,6 +444,8 @@ impl Sim<'_> {
                 // A session's inputs (ADR-0052): a PIN the directory accepts, a known code.
                 "Pin" => Value::Str("1234".to_owned()),
                 "MerchantCode" => Value::Str("M1".to_owned()),
+                // A menu choice: 1, the confirming answer (ADR-0072 §5).
+                "Int" => Value::Int(1),
                 "Amount" => {
                     let (Some(TyArg::Ty(Ty::Con(c, _))), Some(TyArg::Int(s))) =
                         (args.first(), args.get(1))

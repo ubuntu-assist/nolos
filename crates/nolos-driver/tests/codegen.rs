@@ -157,16 +157,24 @@ fn the_examples_generate_their_golden_files() {
 }
 
 /// The pilot package (`docs/pilot-plan.md` §2, ADR-0067): merchant payment and P2P with their
-/// USSD sessions, on the operator's own GSMA adapter file.
+/// USSD sessions, on the MTN MoMo Open API adapter file (ADR-0072).
 #[test]
 fn the_pilot_generates_its_golden_files() {
     let package = discover(&root().join("examples/pilot")).unwrap();
     let files = generate(&package.modules);
     let client = files
         .iter()
-        .find(|f| f.path == "rails/gsma_pilot.ts")
+        .find(|f| f.path == "rails/mtn_momo.ts")
         .expect("the pilot adapter's client");
-    assert!(client.text.contains("adapter: \"GsmaMM_v1_2_Pilot\""));
+    assert!(client.text.contains("adapter: \"MtnMomo_v1\""));
+    // ADR-0072: the UUID request id and the placeholders that keep production from starting.
+    assert!(client.text.contains("keyFormat: \"uuid_v4\""));
+    assert!(client
+        .text
+        .contains("undecided: [\"timeout\", \"aborts_final\""));
+    assert!(client
+        .text
+        .contains("callbackAuth: { scheme: \"url_token\" }"));
     golden(&out_dir().join("pilot"), &files);
 }
 

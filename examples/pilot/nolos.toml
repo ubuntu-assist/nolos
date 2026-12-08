@@ -1,7 +1,7 @@
 # The pilot package (docs/pilot-plan.md §2, ADR-0067): merchant payment and P2P over USSD on the
-# operator's GSMA endpoint, XAF only. House accounts are declared in source; this file maps them
-# to ledger ids. No credential lives here: the sandbox host reads them from the environment
-# (examples/pilot/host/sandbox.ts).
+# MTN MoMo Open API, used directly in phase 1 (ADR-0072), XAF only. House accounts are declared
+# in source; this file maps them to ledger ids. No credential lives here: the host reads them from
+# the environment (examples/pilot/host/mtn.ts).
 [package]
 name = "nolos-pilot"
 version = "0.1.0"
@@ -9,9 +9,10 @@ version = "0.1.0"
 [accounts]
 fees = "acct:fees"
 
-# The operator's endpoint, with its own timeouts and finality windows (ADR-0062).
+# MTN's API as our own adapter file (ADR-0062), its timing and finality `undecided` until MTN
+# answers (ADR-0072).
 [rails]
-adapters = ["rails/gsma_pilot.rail.nolos", "rails/mtn_momo.rail.nolos"]
+adapters = ["rails/mtn_momo.rail.nolos"]
 
 # Resolving escalations (ADR-0058): a second approver above 1,000,000 XAF, and where released
 # money goes.

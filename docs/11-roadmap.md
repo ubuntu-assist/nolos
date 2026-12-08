@@ -246,8 +246,16 @@ Pilot work (not a precondition, but no traffic moves without it):
       effect (`nolos-sim` `tests/pilot.rs`), and in the differential suite and the codegen goldens.
       The sandbox host reads its endpoint and credentials only from environment variables
       (`examples/pilot/host/sandbox.ts`)
-- [ ] The operator's real timeouts, finality windows and callback settings in
-      `examples/pilot/rails/gsma_pilot.rail.nolos` (open items for P1 in `docs/pilot-plan.md`)
+- [x] Phase 1 on the MTN MoMo Open API directly (prompt 56, ADR-0071, ADR-0072): the pilot's
+      adapter is `examples/pilot/rails/mtn_momo.rail.nolos` (`MtnMomo_v1`), with Disbursement
+      `transfer` for `p2p` and Collection `requesttopay` for `merchant_pay`, whose session asks
+      for a confirmation instead of a PIN. `X-Reference-Id` is a UUID v4 derived from the key,
+      callbacks use `url_token`, and the host (`examples/pilot/host/mtn.ts`) reads its
+      credentials only from environment variables. `gsma_pilot.rail.nolos` and `sandbox.ts`
+      are removed. Phase 2 (our own MTN aggregator) is planned in `docs/pilot-plan.md` §2
+- [ ] The operator's real timeouts and finality windows in
+      `examples/pilot/rails/mtn_momo.rail.nolos`, now `undecided(…)` (open questions for MTN in
+      `docs/pilot-plan.md` §2)
 
 Post-pilot candidates (decided only on pilot data, no ADR until then):
 

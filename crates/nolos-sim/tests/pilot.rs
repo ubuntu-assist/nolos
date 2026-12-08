@@ -1,8 +1,10 @@
 //! The pilot package on the simulator (`docs/pilot-plan.md` §2, ADR-0067): `examples/pilot`, on
-//! the operator's own GSMA adapter file. Each flow with a rail call, and both USSD sessions
-//! (`PayMerchant`, `SendMoney`), runs with no fault, with each fault of `08` §3 on every binding,
-//! and with a crash at every effect, and holds every invariant of ADR-0046.
-//! `late_success_after_abort` must be reported as the rail breaking A1, and nothing else.
+//! the MTN MoMo Open API adapter file (phase 1, ADR-0072). Each flow with a rail call, and both
+//! USSD sessions (`PayMerchant`, `SendMoney`), runs with no fault, with each fault of `08` §3 on
+//! every binding, and with a crash at every effect, and holds every invariant of ADR-0046. The
+//! adapter's provisional `aborts_final = false` lets MTN undo a failure for 24 hours (A1′): a
+//! `late_success_after_abort` within that breaks nothing, and one after it must be reported as
+//! the rail breaking A1, and nothing else.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -46,6 +48,8 @@ fn faults() -> Vec<(&'static str, Vec<Value>)> {
         ("duplicate_rejected", vec![]),
         ("deposit_mismatch", vec![common::xaf(10)]),
         ("late_success_after_abort", vec![ms(60)]),
+        // Past the adapter's provisional `abort_final_after = 24h`.
+        ("late_success_after_abort", vec![ms(25 * 3_600)]),
         ("commit_amount", vec![common::xaf(1)]),
         ("forged_callback", vec![Value::Str("other_binding".into())]),
     ];
@@ -64,9 +68,13 @@ fn set(fault: &str, args: &[Value]) -> FaultSet {
     set
 }
 
+/// `abort_final_after` of the pilot's adapter, provisional (ADR-0072): 24 hours.
+const ABORT_FINAL_AFTER: i128 = 24 * 3_600_000;
+
 /// A run's failure, if any: an error, a violation other than A1, or an A1 report that is missing
-/// (`late_success_after_abort` once a request was sent) or invented (any other fault).
-fn failure(r: &TestRun, fault: &str) -> Option<String> {
+/// (`late_success_after_abort` past `abort_final_after`, once a request was sent) or invented (any
+/// other fault, or one within the window, A1′).
+fn failure(r: &TestRun, fault: &str, args: &[Value]) -> Option<String> {
     let a1 = r
         .violations
         .iter()
@@ -81,7 +89,8 @@ fn failure(r: &TestRun, fault: &str) -> Option<String> {
         .world
         .as_deref()
         .is_some_and(|w| !w.rails.posts.is_empty());
-    let a1_ok = if fault == "late_success_after_abort" && sent {
+    let late = matches!(args, [Value::Int(d)] if *d >= ABORT_FINAL_AFTER);
+    let a1_ok = if fault == "late_success_after_abort" && late && sent {
         a1 > 0
     } else {
         a1 == 0
@@ -110,8 +119,8 @@ fn every_pilot_flow_passes_every_fault_and_every_crash_point() {
     );
     // A deposit fault on a payout (no collection) must fail loudly, not pass silently. The pilot
     // adapter calls back (ADR-0068), so `duplicate_callback` applies to payouts too: the rail's
-    // callback comes twice and is recorded once. Its `callback_auth` is `undecided`, so a forged
-    // callback cannot be told from the rail's (ADR-0069 decision 6): it fails loudly everywhere.
+    // callback comes twice and is recorded once. Its `callback_auth` is `url_token` (ADR-0071), so
+    // a forged callback is refused and journaled, and changes nothing.
     let deposit = ["excess_deposit", "deposit_mismatch"];
     let payouts = ["p2p::p2p", "p2p::SendMoney$execute"];
     let mut failed = Vec::new();
@@ -119,13 +128,11 @@ fn every_pilot_flow_passes_every_fault_and_every_crash_point() {
     for flow in &flows {
         for (fault, args) in faults() {
             let r = run_flow(&p, flow, &set(fault, &args), Some(fault));
-            if fault == "forged_callback"
-                || (payouts.contains(&flow.as_str()) && deposit.contains(&fault))
-            {
+            if payouts.contains(&flow.as_str()) && deposit.contains(&fault) {
                 if !did_not_apply(&r) {
                     failed.push(format!("{flow} with {fault}: should fail loudly"));
                 }
-            } else if let Some(why) = failure(&r, fault) {
+            } else if let Some(why) = failure(&r, fault, &args) {
                 failed.push(format!("{flow} with {fault}{args:?}: {why}"));
             }
         }
@@ -182,8 +189,9 @@ fn play(p: &Program, session: &str, inputs: &[&str], fault: Option<(&str, &[Valu
     r.run
 }
 
+/// The merchant session confirms with `1`: MTN asks for the MoMo PIN on the handset (ADR-0072).
 const SESSIONS: [(&str, &[&str]); 2] = [
-    ("merchant_pay::PayMerchant", &["M1", "5000", "1234"]),
+    ("merchant_pay::PayMerchant", &["M1", "5000", "1"]),
     ("p2p::SendMoney", &["+237670000099", "5000", "1234"]),
 ];
 
@@ -207,14 +215,13 @@ fn both_pilot_sessions_pay_once_and_hold_every_invariant_under_every_fault() {
         }
         for (fault, args) in all {
             let r = play(&p, session, inputs, Some((fault, &args)));
-            let deposit_on_payout = fault == "forged_callback"
-                || (session == "p2p::SendMoney"
-                    && ["excess_deposit", "deposit_mismatch"].contains(&fault));
+            let deposit_on_payout = session == "p2p::SendMoney"
+                && ["excess_deposit", "deposit_mismatch"].contains(&fault);
             if deposit_on_payout {
                 if !did_not_apply(&r) {
                     failed.push(format!("{session} with {fault}: should fail loudly"));
                 }
-            } else if let Some(why) = failure(&r, fault) {
+            } else if let Some(why) = failure(&r, fault, &args) {
                 failed.push(format!("{session} with {fault}{args:?}: {why}"));
             }
         }
@@ -227,20 +234,27 @@ fn both_pilot_sessions_pay_once_and_hold_every_invariant_under_every_fault() {
     );
 }
 
-/// A wrong PIN moves nothing in either session, and the P2P session's sender pays from their own
-/// wallet in our ledger (ADR-0067): a transfer larger than it is refused with nothing sent.
+/// A merchant payment not confirmed, or a P2P transfer with a wrong PIN, moves nothing, and the P2P
+/// session's sender pays from their own wallet in our ledger (ADR-0067): a transfer larger than
+/// it is refused with nothing sent.
 #[test]
-fn a_wrong_pin_or_too_little_in_the_wallet_moves_nothing() {
+fn a_cancelled_payment_a_wrong_pin_or_too_little_in_the_wallet_moves_nothing() {
     let p = program();
     for (session, inputs) in SESSIONS {
-        // The simulated directory refuses `0000` (ADR-0052).
-        let wrong = [inputs[0], inputs[1], "0000"];
+        // Anything but `1` cancels the merchant payment; the simulated directory refuses the PIN
+        // `0000` (ADR-0052).
+        let no = if session == "p2p::SendMoney" {
+            "0000"
+        } else {
+            "2"
+        };
+        let wrong = [inputs[0], inputs[1], no];
         let r = play(&p, session, &wrong, None);
         assert!(r.passed(), "{session}: {:?} {:?}", r.result, r.violations);
         let w = r.world.as_deref().unwrap();
         assert!(
             w.rails.posts.is_empty(),
-            "{session}: a wrong PIN sent a request"
+            "{session}: a cancelled or wrongly authorized payment sent a request"
         );
     }
     let r = play(

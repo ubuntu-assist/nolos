@@ -12,7 +12,7 @@
     { "name": "split_failure", "files": ["tests/codegen/ts/split_failure.nolos"], "out": "tests/codegen/ts/out/split_failure" },
     { "name": "user_adapter", "files": ["tests/packages/user_adapter/pay.nolos"], "out": "tests/codegen/ts/out/user_adapter" },
     { "name": "non_final_abort", "files": ["tests/packages/non_final_abort/pay.nolos"], "out": "tests/codegen/ts/out/non_final_abort" },
-    { "name": "pilot", "files": ["examples/pilot/merchant_pay.nolos", "examples/pilot/p2p.nolos"], "out": "tests/codegen/ts/out/pilot", "callbacks": true },
+    { "name": "pilot", "files": ["examples/pilot/merchant_pay.nolos", "examples/pilot/p2p.nolos"], "out": "tests/codegen/ts/out/pilot", "callbacks": true, "signed": true },
     { "name": "callbacks", "files": ["tests/packages/callbacks/pay.nolos"], "out": "tests/codegen/ts/out/callbacks", "callbacks": true, "signed": true }
   ],
   "faults": [

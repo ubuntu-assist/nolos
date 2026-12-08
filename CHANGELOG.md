@@ -3,6 +3,13 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **The pilot on MTN directly (phase 1).** `examples/pilot` now uses `MtnMomo_v1`: `p2p` on
+  `transfer`, `merchant_pay` on `requesttopay`. `PayMerchant` asks for a yes/no confirmation
+  instead of a PIN, because the customer approves with their PIN on the handset. The GSMA pilot
+  adapter, `host/sandbox.ts` and its test are removed. The simulator's flow runner has an `Int`
+  fixture (1). `nolos sim serve` records a `uuid_v4` lookup under our key even when a fault lost
+  the request. `docs/pilot-plan.md` covers phase 2 (our own MTN aggregator), compares phase 1
+  with legacy on customer outcomes only, and lists the open questions for MTN.
 - **The MTN MoMo Open API adapter (ADR-0072).** `examples/pilot/rails/mtn_momo.rail.nolos`
   (`MtnMomo_v1`) has a Disbursement `transfer` and a Collection `requesttopay`.
   - Adapters may write `key_format = uuid_v4`. The rail then sees a UUID v4 derived from our key

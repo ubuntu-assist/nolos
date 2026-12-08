@@ -11,7 +11,7 @@ are tracked as checkboxes under the pilot gate in `11-roadmap.md`.
 
 | # | Precondition | Why the pilot needs it |
 |---|---|---|
-| P1 | **Adapters:** callbacks in the generated clients (G5, ADR-0037); user adapters named in `nolos.toml` `[rails]`; `aborts_final = false` enforced in `HttpRail`, then N0917 lifted (ADR-0022, ADR-0045). With callbacks, the runtime journals and escalates a rail that contradicts a final answer (ADR-0047), and corpus entry 2 is revisited with real callbacks (ADR-0050). | The operator's GSMA endpoint answers by callback, and its real timeouts and finality windows must be configured in our own adapter file, not the built-in one. Without the contradiction journal, A1 cannot be monitored (§6). Plan: `docs/p1-plan.md` (prompt 49). Decisions answered and recorded in ADR-0062 (prompt 50); FX `rate_source` moved to the Post-M5 backlog. **P1.1 (user adapters) implemented** (prompt 50); **P1.2 (`aborts_final = false` enforced, N0917 retired) implemented** (prompt 51, ADR-0064); **P1.4 (a rail contradicting a final answer journaled, escalated and paged) implemented** (prompt 52, ADR-0065), reached today through lookups and the host's `ReportLog`; **P1.3 (callbacks in the generated clients) implemented** (prompt 54, ADR-0068), with the pilot adapter's `callback_auth` and `callback_header` left `undecided` until the operator answers the open items below: `connect()` refuses to start in production until they are set; **P1.5 (corpus entry 2 with real callbacks) done** (prompt 54). P1 is complete. |
+| P1 | **Adapters:** callbacks in the generated clients (G5, ADR-0037); user adapters named in `nolos.toml` `[rails]`; `aborts_final = false` enforced in `HttpRail`, then N0917 lifted (ADR-0022, ADR-0045). With callbacks, the runtime journals and escalates a rail that contradicts a final answer (ADR-0047), and corpus entry 2 is revisited with real callbacks (ADR-0050). | The operator's GSMA endpoint answers by callback, and its real timeouts and finality windows must be configured in our own adapter file, not the built-in one. Without the contradiction journal, A1 cannot be monitored (§6). Plan: `docs/p1-plan.md` (prompt 49). Decisions answered and recorded in ADR-0062 (prompt 50); FX `rate_source` moved to the Post-M5 backlog. **P1.1 (user adapters) implemented** (prompt 50); **P1.2 (`aborts_final = false` enforced, N0917 retired) implemented** (prompt 51, ADR-0064); **P1.4 (a rail contradicting a final answer journaled, escalated and paged) implemented** (prompt 52, ADR-0065), reached today through lookups and the host's `ReportLog`; **P1.3 (callbacks in the generated clients) implemented** (prompt 54, ADR-0068), with the pilot adapter's `callback_auth` and `callback_header` left `undecided` until the operator answers the open items below: `connect()` refuses to start in production until they are set; **P1.5 (corpus entry 2 with real callbacks) done** (prompt 54). P1 is complete. In prompt 56 the pilot moved to the MTN MoMo Open API, with `callback_auth = url_token` and `callback_header = "X-Callback-Url"` set (ADR-0071, ADR-0072). |
 | P2 | **Differential testing on PGlite and Postgres**, not only the in-memory ledger (M4 review R5). Implemented (prompt 47): `diff.test.ts` runs every program on the in-memory store, PGlite and Postgres 16 (CI job `differential`, with a Postgres service and `NOLOS_REQUIRE_PG`). It found three bugs in the Postgres stores, now fixed with regression tests on all three stores. **Done:** CI green on `ec0dc4d` (2026-12-05). | The pilot runs on `PostgresLedger`. The simulator and the generated code must agree on the store the pilot actually uses. |
 | P3 | **Independent owned-list check:** at every stop and checkpoint, `nolos-sim` compares the IR's `live` and `owned` lists with its own live-token tracking; any difference is a P0, and the soundness suite runs it (M4 review R5). Implemented (prompt 48, ADR-0060): an independent witness in `nolos-sim` compares after every commit and crash recovery, at every run's end and after each resolution; a difference is the invariant `owned-list mismatch`, in every simulator test and the soundness suite. **Done:** CI green on `a0cad3a` (2026-12-06). | A wrong `owned` list after a crash would lose or double a hold on restart. This is the check that the compiler's ownership bookkeeping, which recovery trusts, is right. |
 | P4 | **Escalation resolution:** the `EscalationQueue` resolve API, with evidence that names the key and the hold and is final under the finality rule, "never sent" and "internal origin" evidence, one resolution per piece of evidence, policy destinations, and per-record maker-checker (`01` §11, λ-Nolos R-Human-\*). ADR-0058, **accepted** (prompt 44): implemented on the three stores, in the simulator and its soundness suite, with `nolos escalations list\|show\|resolve\|approve` for operations. **Done:** CI and Nightly green on `0e627a3` (2026-12-05). | Every pilot escalation (M3) must be closed inside Nolos, with evidence, or the ledger Nolos guarantees is changed by hand. Without it `owed(K)` only grows and suspense money never leaves. Settlement bounds stay in M10. |
@@ -19,43 +19,73 @@ are tracked as checkboxes under the pilot gate in `11-roadmap.md`.
 Also required before the first transaction, though not new work: M5 accepted (the user's
 manual LSP check in VS Code), and the full CI green on the commit that is deployed.
 
-**Open items for P1** (ADR-0062), to settle with the operator before P1.3 (callbacks):
-- **GSMA callback authentication:** does the operator's GSMA endpoint sign its callbacks
-  (HMAC or JWS), authenticate them by mutual TLS, or neither? This decides the pilot adapter's
-  `callback_auth`. With neither, the pilot cannot use `none` in production (D11), so callbacks
-  must be authenticated some other way or not used. Deposits then wait for the statement
-  import (D12).
-- **`X-Callback-URL` or registration:** does the operator take the callback URL in an
-  `X-Callback-URL` header on each request, or does it need a URL registered in advance? This
-  decides whether the pilot adapter declares `callback_header` (D9).
+**Open items for P1** (ADR-0062) were answered in prompt 56 by the choice of operator API
+(§2): MTN's callbacks are unsigned and not retried, so the pilot adapter uses
+`callback_auth = url_token` (ADR-0071), where a callback only wakes the status lookup and is
+never evidence (D12). The callback URL goes in `X-Callback-Url` on each request
+(`callback_header`), on a host registered in advance with MTN.
 
 ## 2. What is piloted
 
 | Flow | Source | Rail binding | Channel |
 |---|---|---|---|
-| Merchant payment | `examples/pilot/merchant_pay.nolos`: the `PayMerchant` USSD session and the `pay` flow (1% fee to the `fees` house account) | GSMA Mobile Money API v1.2, the operator's own adapter file (`GsmaMM_v1_2_Pilot`) | USSD, 182 characters, 180 s session |
-| P2P transfer | `examples/pilot/p2p.nolos`: the `SendMoney` USSD session and the `p2p` flow, from the subscriber's wallet | GSMA (`GsmaMM_v1_2_Pilot::credit`) instead of the Mojaloop switch | USSD, 182 characters, 180 s session |
+| Merchant payment | `examples/pilot/merchant_pay.nolos`: the `PayMerchant` USSD session and the `pay` flow (1% fee to the `fees` house account) | MTN MoMo Open API, Collection `requesttopay` (`MtnMomo_v1::requesttopay`): the customer approves on their handset | USSD, 182 characters, 180 s session |
+| P2P transfer | `examples/pilot/p2p.nolos`: the `SendMoney` USSD session and the `p2p` flow, from the subscriber's wallet in our ledger to an MTN number | MTN MoMo Open API, Disbursement `transfer` (`MtnMomo_v1::transfer`) | USSD, 182 characters, 180 s session |
 
-**Pilot work, built in prompt 53 (ADR-0067)** (it is not a precondition, but no traffic moves
-without it). The pilot program is `examples/pilot/`, its own package:
-- `rails/gsma_pilot.rail.nolos` is the operator's adapter, `GsmaMM_v1_2_Pilot`, named in the
-  package's `nolos.toml` `[rails]`. It is a copy of `GsmaMM_v1_2`, with the built-in's timeouts
-  and finality windows until the operator gives the real ones.
-- `merchant_pay.nolos` is `examples/merchant_pay.nolos` (the `PayMerchant` session and the `pay`
-  flow) on that adapter.
-- `p2p.nolos` is the `p2p` flow on GSMA `credit` instead of the Mojaloop switch, with a USSD
-  session for it, `SendMoney`, on the model of `PayMerchant`. It asks for the recipient, the
-  amount and the PIN, then its `execute` step calls `p2p(customer.wallet, …)`. A `Customer`
-  now has a wallet in our ledger (ADR-0067). Both sessions' budgets pass N0601 and N0602.
+### Phases
+
+- **Phase 1: MTN directly** (prompt 56, ADR-0072). The pilot calls the MTN MoMo Open API
+  itself, through the adapter `examples/pilot/rails/mtn_momo.rail.nolos`.
+- **Phase 2: our own MTN aggregator**, later. The adapter then points at the aggregator, which
+  must:
+  - pass our key through to MTN as `X-Reference-Id`, unchanged;
+  - look up by our key against MTN;
+  - report an MTN timeout or 5xx as pending, never as failed;
+  - sign its callbacks with HMAC (`callback_auth = hmac_sha256`), so they become evidence.
+
+**Comparison with legacy in phase 1.** Legacy runs through the aggregator, and the Nolos arm
+does not, so the two arms do not see the same rail. In phase 1 they are compared on customer
+outcomes only: M2 and M4, with M1 and M3 reported for each arm but not compared. The full
+comparison (§4) starts with phase 2.
+
+**Pilot work, built in prompts 53 and 56 (ADR-0067, ADR-0071, ADR-0072)** (it is not a
+precondition, but no traffic moves without it). The pilot program is `examples/pilot/`, its own
+package:
+- `rails/mtn_momo.rail.nolos` is the operator's adapter, `MtnMomo_v1`, named in the package's
+  `nolos.toml` `[rails]`:
+  - `X-Reference-Id` is a UUID v4 derived from our key (`key_format = uuid_v4`, ADR-0072):
+    the same key always gives the same UUID, and the body carries our key as `externalId`;
+  - status comes from `GET …/transfer/{id}` and `GET …/requesttopay/{id}` (`PENDING`,
+    `SUCCESSFUL`, `FAILED`);
+  - callbacks use `url_token` (ADR-0071);
+  - `timeout`, `aborts_final`, `abort_final_after`, `not_found_final_after` and
+    `idempotency_retention` are `undecided(…)` with `TODO(operator)`. A production `connect()`
+    refuses to start until each is set.
+- `merchant_pay.nolos` is `examples/merchant_pay.nolos` on `requesttopay`. The session asks
+  for a yes/no confirmation instead of a PIN, because MTN asks the customer for their PIN on
+  the handset (ADR-0072 §5).
+- `p2p.nolos` is the `p2p` flow on `transfer`, with a USSD session for it, `SendMoney`, on
+  the model of `PayMerchant`. It asks for the recipient, the amount and the PIN (it pays from
+  our ledger wallet, so the PIN stays), then its `execute` step calls `p2p(customer.wallet, …)`.
+  A `Customer` has a wallet in our ledger (ADR-0067). Both sessions' budgets pass N0601 and
+  N0602.
 - The house account `fees` is mapped in the package's `nolos.toml`.
 - Checks:
   - it is built under `tsc --strict` (`scripts/tsc-examples.sh`);
   - it is simulated with every fault and a crash at every effect (`nolos-sim` `tests/pilot.rs`);
   - it is in the differential suite (`tests/diff/scenarios.json`) and the codegen goldens
     (`tests/codegen/ts/out/pilot`).
-- `host/sandbox.ts` reads the sandbox endpoint and credentials only from environment variables
-  (`NOLOS_GSMA_SANDBOX_URL`, `NOLOS_GSMA_SANDBOX_API_KEY`, optional `NOLOS_GSMA_SANDBOX_TOKEN`).
-  None is committed.
+- `host/mtn.ts` reads the base URL, the target environment, the subscription key, API user and
+  API key for each product (Collection, Disbursement), the callback base URL and the callback
+  secret only from environment variables (`NOLOS_MTN_*`). None is committed. It fetches a
+  Bearer token per product with Basic(api_user:api_key) and refreshes it before it expires.
+
+**Open questions for MTN** (phase 1):
+- the real timeouts, and the finality windows (`abort_final_after`, `not_found_final_after`,
+  `idempotency_retention`);
+- whether `FAILED` is final (`aborts_final`);
+- whether production can use a second API user under our existing MTN contract;
+- whether `partyId` takes the MSISDN with or without its leading `+`.
 
 Currency: XAF only, scale 0. Market: Cameroon, one operator.
 

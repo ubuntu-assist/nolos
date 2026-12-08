@@ -2,4 +2,4 @@
 
 export * as merchant_pay from "./merchant_pay.js";
 export * as p2p from "./p2p.js";
-export * as rails_gsma_pilot from "./rails/gsma_pilot.js";
+export * as rails_mtn_momo from "./rails/mtn_momo.js";

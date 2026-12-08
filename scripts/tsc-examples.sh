@@ -55,7 +55,7 @@ for src in "${pilot[@]}"; do
   name=$(basename "$src" .nolos)
   test -f "$OUT/pilot/$name.ts" || { echo "no pilot $name.ts was written" >&2; exit 1; }
 done
-test -f "$OUT/pilot/rails/gsma_pilot.ts" || { echo "no pilot adapter client was written" >&2; exit 1; }
+test -f "$OUT/pilot/rails/mtn_momo.ts" || { echo "no pilot adapter client was written" >&2; exit 1; }
 built=$((built + ${#pilot[@]}))
 
 echo "tsc --strict --noEmit on $built examples"

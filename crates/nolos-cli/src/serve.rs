@@ -51,6 +51,9 @@ struct Scenario {
     rails: Rails,
     ledger: Ledger,
     now: i128,
+    /// ADR-0072: the key each `uuid_v4` request id was sent for, by binding and id, kept even
+    /// when a fault loses the request, so a lookup by the id is recorded under our key.
+    reference_ids: BTreeMap<(String, String), String>,
 }
 
 /// The FX rate `nolos sim serve` quotes at: from, to, units of `to` per unit of `from`.
@@ -324,6 +327,7 @@ fn scenario(state: &mut State, body: &str) -> Result<Reply, String> {
         rails,
         ledger: Ledger::new(),
         now: 1_000,
+        reference_ids: BTreeMap::new(),
     });
     let shown = bindings
         .iter()
@@ -563,11 +567,10 @@ fn rail(state: &mut State, req: &Http, rest: &str) -> Result<Reply, String> {
         let key = match adapter.key_format {
             KeyFormat::AsIs => wire,
             KeyFormat::UuidV4 => sc
-                .rails
-                .requests
-                .keys()
-                .find(|(b, k)| *b == binding && reference_id(k) == wire)
-                .map_or(wire, |(_, k)| k.clone()),
+                .reference_ids
+                .get(&(binding.clone(), wire.clone()))
+                .cloned()
+                .unwrap_or(wire),
         };
         // Several operations may share one lookup: answer as the one sent under the key.
         let op = sc
@@ -611,6 +614,8 @@ fn request(
                     "the request id {sent:?} is not the UUID of its key `{key}` (ADR-0072)"
                 ));
             }
+            sc.reference_ids
+                .insert((binding.to_owned(), reference_id(&key)), key.clone());
             Some(key)
         }
         (Some(h), KeyFormat::AsIs) => req.headers.get(&h.to_ascii_lowercase()).cloned(),
