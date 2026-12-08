@@ -1,7 +1,9 @@
 // The MTN MoMo Open API support (ADR-0072): the UUID request id derived from our key and its
 // shared vectors, per-operation credentials with a client-credentials bearer token, provisional
 // settings refused in production, and the pilot host's settings from the environment only.
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -9,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { Amount, bearerToken, BearerTokenError, HttpRail, ManualClock, referenceId } from "../src/index.js";
 import type { Fetch, Hold, RailSpec } from "../src/index.js";
 import { MTN_ENV, MtnConfigError, mtnRail, productEnv } from "../../../examples/pilot/host/mtn.js";
+import { EnvFileError, parseEnvFile, withSandboxEnvFile } from "../../../examples/pilot/host/env-file.js";
 
 const VECTORS = fileURLToPath(new URL("../../../tests/vectors/reference_id.json", import.meta.url));
 const reports = { reported: async () => undefined };
@@ -230,5 +233,48 @@ describe("the pilot's MTN host settings (examples/pilot/host/mtn.ts)", () => {
       expect(msg, name).toContain(name);
       expect(msg, name).not.toMatch(/secret-pass|short-secret|subscription-secret|api-secret|master-secret/);
     }
+  });
+});
+
+describe("the sandbox env file (examples/pilot/host/env-file.ts)", () => {
+  const file = (text: string, mode = 0o600): string => {
+    const f = join(mkdtempSync(join(tmpdir(), "nolos-mtn-")), ".env.mtn-sandbox");
+    writeFileSync(f, text, { mode });
+    chmodSync(f, mode);
+    return f;
+  };
+  const sandbox = "# a comment\nexport NOLOS_MTN_TARGET_ENVIRONMENT=sandbox\nNOLOS_MTN_BASE_URL=\"https://sandbox.mtn.test\"\nNOLOS_MTN_CALLBACK_SECRET='file-secret'\nOTHER=x\n";
+
+  it("parses KEY=VALUE lines, skipping comments and blanks, and unquoting values", () => {
+    expect(parseEnvFile(sandbox)).toEqual({
+      NOLOS_MTN_TARGET_ENVIRONMENT: "sandbox",
+      NOLOS_MTN_BASE_URL: "https://sandbox.mtn.test",
+      NOLOS_MTN_CALLBACK_SECRET: "file-secret",
+      OTHER: "x",
+    });
+  });
+
+  it("fills only the NOLOS_MTN_* variables the environment leaves unset", () => {
+    const env = withSandboxEnvFile({ NOLOS_MTN_CALLBACK_SECRET: "from-env", NOLOS_MTN_BASE_URL: " " }, file(sandbox));
+    expect(env["NOLOS_MTN_CALLBACK_SECRET"]).toBe("from-env");
+    expect(env["NOLOS_MTN_BASE_URL"]).toBe("https://sandbox.mtn.test");
+    expect(env["NOLOS_MTN_TARGET_ENVIRONMENT"]).toBe("sandbox");
+    expect(env["OTHER"]).toBeUndefined();
+  });
+
+  it("is ignored outside the sandbox: a file not for it, or a process with another target", () => {
+    const prod = { NOLOS_MTN_TARGET_ENVIRONMENT: "mtncameroon" };
+    expect(withSandboxEnvFile(prod, file(sandbox))).toBe(prod);
+    const notSandbox = file(sandbox.replace("=sandbox", "=mtncameroon"));
+    expect(withSandboxEnvFile({}, notSandbox)["NOLOS_MTN_BASE_URL"]).toBeUndefined();
+  });
+
+  it("changes nothing when the file is missing, and refuses one others can read without naming a value", () => {
+    const env = {};
+    expect(withSandboxEnvFile(env, join(tmpdir(), "nolos-no-such-file"))).toBe(env);
+    if (process.platform === "win32") return;
+    const f = file(sandbox, 0o644);
+    expect(() => withSandboxEnvFile({}, f)).toThrow(EnvFileError);
+    expect(() => withSandboxEnvFile({}, f)).not.toThrow(/file-secret/);
   });
 });

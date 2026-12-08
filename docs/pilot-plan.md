@@ -80,6 +80,29 @@ package:
   secret only from environment variables (`NOLOS_MTN_*`). None is committed. It fetches a
   Bearer token per product with Basic(api_user:api_key) and refreshes it before it expires.
 
+**MTN sandbox setup** (phase 1). Credentials live only in `.env.mtn-sandbox` at the repository
+root. It is gitignored (`.env.*`), must be mode 600, and is never committed or printed:
+1. Subscribe to the Collection and Disbursement products on the MTN MoMo developer portal, and
+   put the two subscription keys in the file as `NOLOS_MTN_COLLECTION_SUBSCRIPTION_KEY` and
+   `NOLOS_MTN_DISBURSEMENT_SUBSCRIPTION_KEY`. Then run `chmod 600 .env.mtn-sandbox`.
+2. Run `node scripts/mtn-sandbox.mjs provision`. For each product it creates a sandbox API user
+   (a UUID v4, `providerCallbackHost = sendsasa.com`) with `POST /v1_0/apiuser`, and its API key
+   with `POST /v1_0/apiuser/{id}/apikey`. It appends `NOLOS_MTN_<PRODUCT>_API_USER` and
+   `NOLOS_MTN_<PRODUCT>_API_KEY`, and fills `NOLOS_MTN_TARGET_ENVIRONMENT=sandbox`,
+   `NOLOS_MTN_BASE_URL`, `NOLOS_MTN_CALLBACK_BASE_URL` and a random `NOLOS_MTN_CALLBACK_SECRET`
+   when missing. It skips what is already set and prints only names and lengths.
+3. Run `node scripts/mtn-sandbox.mjs check`. It fetches one token per product and reads that
+   product's account balance. It prints statuses and MTN's errors with every secret redacted.
+4. The pilot host's `mtnRail()` (`examples/pilot/host/mtn.ts`) loads the file by itself
+   (`env-file.ts`): the file named by `NOLOS_MTN_ENV_FILE`, or the nearest `.env.mtn-sandbox`
+   in or above the working directory. The file only fills variables the environment leaves
+   unset. It is ignored unless it says `NOLOS_MTN_TARGET_ENVIRONMENT=sandbox` and the process
+   names no other target, and it is refused if group or others can read it. A production host
+   therefore never picks up a sandbox credential.
+
+The sandbox's callback host is `sendsasa.com`; production registers its host on the MTN
+merchant portal.
+
 **Open questions for MTN** (phase 1):
 - the real timeouts, and the finality windows (`abort_final_after`, `not_found_final_after`,
   `idempotency_retention`);

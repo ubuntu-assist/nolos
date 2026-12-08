@@ -1,6 +1,7 @@
 // The pilot's MTN MoMo Open API host settings (pilot phase 1, ADR-0072). Every credential comes
 // only from environment variables. None is in this repository, and none may be committed: set
-// them in the shell or the deployment's secret store.
+// them in the shell or the deployment's secret store. For the sandbox, `mtnRail` also reads the
+// gitignored `.env.mtn-sandbox` (`env-file.ts`), which fills only what the environment leaves unset.
 //
 //   NOLOS_MTN_BASE_URL                       https only, e.g. https://sandbox.momodeveloper.mtn.com
 //   NOLOS_MTN_TARGET_ENVIRONMENT             `sandbox`, or the production one (e.g. `mtncameroon`)
@@ -24,6 +25,8 @@ import { createHmac } from "node:crypto";
 
 import { bearerToken, systemClock } from "@nolos/runtime";
 import type { BearerToken, Clock, Fetch, HttpRailOptions } from "@nolos/runtime";
+
+import { withSandboxEnvFile } from "./env-file.js";
 
 /** The environment variables the MTN host reads. */
 export const MTN_ENV = {
@@ -76,11 +79,12 @@ const httpsUrl = (name: string, raw: string): URL => {
 const trimmed = (u: URL): string => u.toString().replace(/\/+$/, "");
 
 /**
- * The settings of `binding` from `env` (by default `process.env`). Throws `MtnConfigError` naming
+ * The settings of `binding` from `env` (by default `process.env`, with the sandbox env file filling
+ * its gaps: `withSandboxEnvFile`). Throws `MtnConfigError` naming
  * the first variable that is missing or unsafe. Token sources are made here, one per product, and
  * fetch nothing until a request needs them.
  */
-export function mtnRail(binding: string, env: Readonly<Record<string, string | undefined>> = process.env, deps: MtnDeps = {}): MtnRail {
+export function mtnRail(binding: string, env: Readonly<Record<string, string | undefined>> = withSandboxEnvFile(), deps: MtnDeps = {}): MtnRail {
   const need = (name: string): string => {
     const v = env[name]?.trim();
     if (!v) throw new MtnConfigError(`${name} is not set`);

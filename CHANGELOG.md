@@ -3,6 +3,11 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **The MTN sandbox setup.** `scripts/mtn-sandbox.mjs provision` creates the sandbox API users
+  and keys for Collection and Disbursement, and fills the gitignored `.env.mtn-sandbox`;
+  `check` fetches a token and reads the balance for each product. The pilot host's `mtnRail()`
+  loads that file for the sandbox only (`examples/pilot/host/env-file.ts`), filling what the
+  environment leaves unset. No value is ever printed. Steps are in `docs/pilot-plan.md` §2.
 - **The pilot on MTN directly (phase 1).** `examples/pilot` now uses `MtnMomo_v1`: `p2p` on
   `transfer`, `merchant_pay` on `requesttopay`. `PayMerchant` asks for a yes/no confirmation
   instead of a PIN, because the customer approves with their PIN on the handset. The GSMA pilot
