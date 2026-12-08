@@ -236,6 +236,15 @@ pub fn client(b: &RailFile, version: &str) -> File {
     if let Some(h) = &a.key_header {
         let _ = writeln!(out, "  keyHeader: {},", json(h));
     }
+    // ADR-0072: the rail sees a UUID derived from the key.
+    if a.key_format == nolos_rails::KeyFormat::UuidV4 {
+        out.push_str("  keyFormat: \"uuid_v4\",\n");
+    }
+    // ADR-0072 decision 2: provisional settings, refused by a production `connect()`.
+    if !a.undecided.is_empty() {
+        let names: Vec<String> = a.undecided.iter().map(|n| json(n)).collect();
+        let _ = writeln!(out, "  undecided: [{}],", names.join(", "));
+    }
     out.push_str(&callback_settings(a));
     out.push_str("  ops: {\n");
     for o in &a.ops {

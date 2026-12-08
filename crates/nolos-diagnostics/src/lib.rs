@@ -227,6 +227,9 @@ pub mod codes {
     /// A `callback` clause without `key` or `status`, with an unknown field, or that disagrees
     /// with another operation's (ADR-0068).
     pub const N0924: Code = Code::new(924);
+    /// An unknown `key_format`, or `key_format = uuid_v4` with an operation whose `request` does
+    /// not carry `key` (ADR-0072).
+    pub const N0925: Code = Code::new(925);
 }
 
 /// A diagnostic code such as `N0102`. Codes are registered in `docs/09-diagnostics.md` §3 and

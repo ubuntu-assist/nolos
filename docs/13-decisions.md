@@ -4194,6 +4194,85 @@ one thing such a rail can carry.
 **Guarantees affected:** none weakened. A `url_token` callback can cause at most the lookups any
 callback can (D12). It never records a deposit, and production still refuses `none`.
 
+## ADR-0072 — The MTN MoMo Open API adapter: `key_format`, placeholder settings, per-operation credentials
+**Status:** Accepted (prompt 56)
+**Context:** Phase 1 of the pilot talks to the MTN MoMo Open API directly (pilot plan §1). Per MTN's
+public documentation:
+- every request names itself with `X-Reference-Id`, which must be a UUID v4;
+- the result is read with `GET /collection/v1_0/requesttopay/{id}` or
+  `GET /disbursement/v1_0/transfer/{id}`, whose `status` is `PENDING`, `SUCCESSFUL` or `FAILED`;
+- the request itself is answered `202 Accepted` with no body;
+- each product (Collection, Disbursement) has its own subscription key
+  (`Ocp-Apim-Subscription-Key`) and API user. A bearer token comes from
+  `POST /<product>/token/` with `Basic(api_user:api_key)`, and it expires;
+- callbacks are not signed and not retried (ADR-0071).
+The operator has not yet given its timeouts, or said whether `FAILED` is final. Three things
+were missing from the adapter language and runtime: a rail-side id derived from our key, a way to
+mark a setting provisional, and credentials that differ by operation.
+
+**Decision:**
+1. **`key_format = uuid_v4`.** The id the rail sees is a UUID derived from our key, wherever the
+   adapter names the key on the wire: in `key_header` and in `{key}` in `http`, `status` and
+   `lookup` paths.
+   - The UUID is the first 16 bytes of SHA-256(`"nolos-reference-id" NUL key`), with the version
+     nibble set to 4 and the variant bits to `10`, written lowercase and hyphenated (8-4-4-4-12).
+     The same key always gives the same UUID, so a lookup after a restart finds the request.
+     It is a valid v4 UUID, derived rather than random.
+   - Vectors are in `tests/vectors/reference_id.json`. The runtime and the simulator must agree
+     on every one.
+   - In request, response and `callback` bodies, `key` is still our key. That is how the rail
+     echoes it (MTN's `externalId`), and how a callback or a lookup names its request.
+   - The loader requires every operation's `request` to carry `key` under `key_format = uuid_v4`
+     (N0925), since nothing else on the wire names our key. Any other `key_format` value is also
+     N0925. Without the setting, `key_format` is `as_is`, today's behaviour.
+2. **`undecided(<value>)`.** `timeout`, `aborts_final`, `abort_final_after`,
+   `not_found_final_after` and `idempotency_retention` may be written `undecided(<value>)`.
+   - The value is a provisional answer. The checker, the simulator and the generated client use
+     it exactly as if it were written plainly.
+   - The adapter's spec lists the settings as `undecided`. A production `connect()` throws,
+     naming the binding and every undecided setting, together with an `undecided`
+     `callback_auth` or `callback_header`. Tests and simulator hosts pass `testing: true`.
+   - Any other setting written `undecided(…)` is an error (N0913, a malformed adapter).
+   - The bare `undecided` of `callback_auth` and `callback_header` (ADR-0068) is unchanged.
+   - Provisional values must be conservative, and the MTN adapter's are:
+     - `aborts_final = undecided(false)`: a failure may still be undone until
+       `abort_final_after`;
+     - `abort_final_after = undecided(24h)`;
+     - `not_found_final_after = undecided(15m)`;
+     - `idempotency_retention = undecided(7d)`;
+     - `timeout = undecided(5s)`. The pilot bindings set their own `timeout = 1500ms`, which
+       the deadline checks use.
+3. **Per-operation credentials.** `HttpRailOptions.auth(op)` is called for every request and
+   every lookup, with the operation's name. It returns headers to merge into the request.
+   - A host maps each operation to its product's credentials.
+   - The runtime's `bearerToken({ url, user, password, headers, fetch, clock })` fetches a
+     client-credentials token with `Basic(user:password)` and caches it. It fetches a new one
+     60 seconds before `expires_in` runs out, and one fetch serves every caller waiting for it.
+   - A token is never logged or journaled.
+   - A request answered 401 is not sent again (ADR-0039). It is `Unknown`, and the program's
+     reconciliation looks it up with a fresh token.
+4. **The MTN adapter**, `examples/pilot/rails/mtn_momo.rail.nolos`, is `MtnMomo_v1`:
+   - `transfer` (Disbursement, `custody = outbound`) for P2P;
+   - `requesttopay` (Collection, `custody = internal`) for merchant payment;
+   - `key_header = "X-Reference-Id"`, `key_format = uuid_v4`, `externalId: key`;
+   - `callback_auth = url_token` and `callback_header = "X-Callback-Url"`;
+   - `map_state { "SUCCESSFUL" => Committed, "FAILED" => Aborted, "PENDING" => Unknown,
+     _ => Unknown }`.
+   The 202 with no body is `Unknown`, as any unreadable answer is, so every request is settled
+   by its callback or by `defer reconcile`.
+   The pilot host reads every credential from environment variables. None is committed.
+5. **Merchant payment confirms instead of asking for our PIN.** With `requesttopay`, the
+   customer approves the debit on their handset with their MoMo PIN. That is the authorization
+   of a debit from their MTN wallet, so `PayMerchant`'s own PIN step was redundant. It becomes
+   a yes/no confirmation (`1` to pay), as the user decided (prompt 56). P2P keeps its PIN,
+   because it pays from the customer's wallet in our ledger.
+
+**Guarantees affected:** none weakened.
+- A `uuid_v4` key is a function of our key, so idempotency and lookups after a restart hold
+  (A3, ADR-0039).
+- Provisional settings are conservative and refused in production.
+- A 401 or a 202 without a body is `Unknown`, never `Aborted`.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

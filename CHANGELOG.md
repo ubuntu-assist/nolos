@@ -3,6 +3,18 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **The MTN MoMo Open API adapter (ADR-0072).** `examples/pilot/rails/mtn_momo.rail.nolos`
+  (`MtnMomo_v1`) has a Disbursement `transfer` and a Collection `requesttopay`.
+  - Adapters may write `key_format = uuid_v4`. The rail then sees a UUID v4 derived from our key
+    (`X-Reference-Id`), with shared vectors, and our key travels in the body. A missing key in a
+    request, or an unknown format, is N0925.
+  - `timeout`, `aborts_final`, `abort_final_after`, `not_found_final_after` and
+    `idempotency_retention` may be written `undecided(<value>)`. That is a provisional value,
+    used as written, which a production `connect()` refuses.
+  - `connect()` takes `auth(op)` for per-operation credentials, and the runtime has
+    `bearerToken` for client-credentials tokens.
+  - The pilot host `examples/pilot/host/mtn.ts` reads every MTN credential from the
+    environment.
 - **`callback_auth = url_token` (ADR-0071).** For rails that sign nothing but call back on the
   URL they were given (MTN MoMo Open API). Each request's callback URL ends with a token derived
   from `callbackSecret`, the binding and the key, secret per transaction and stable across

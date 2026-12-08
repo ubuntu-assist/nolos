@@ -11,7 +11,7 @@ fees = "acct:fees"
 
 # The operator's endpoint, with its own timeouts and finality windows (ADR-0062).
 [rails]
-adapters = ["rails/gsma_pilot.rail.nolos"]
+adapters = ["rails/gsma_pilot.rail.nolos", "rails/mtn_momo.rail.nolos"]
 
 # Resolving escalations (ADR-0058): a second approver above 1,000,000 XAF, and where released
 # money goes.

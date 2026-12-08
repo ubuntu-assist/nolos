@@ -366,6 +366,7 @@ not interpolation, and `//` starts a comment. A string's only escapes are `\"`, 
 rail_file  = "adapter" IDENT "{" { setting | op } "}" EOF ;
 setting    = IDENT "=" setting_v ;
 setting_v  = IDENT { "|" IDENT } | DURATION | INT | STRING | "true" | "false"
+           | "undecided" "(" ( DURATION | INT | "true" | "false" ) ")"
            | IDENT "(" [ IDENT "=" STRING { "," IDENT "=" STRING } [ "," ] ] ")" ;
 op         = "op" IDENT "(" param { "," param } ")" "->" "Outcome" "<" IDENT ">" { clause } ;
 param      = IDENT ":" IDENT [ "<" IDENT { "," IDENT } ">" ] ;
@@ -391,7 +392,11 @@ DURATION   = DIGIT { DIGIT | "_" } ( "ms" | "s" | "m" | "h" | "d" ) ;
 - **Settings:** `idempotency` (`replay` or `reject`), `async` (`callback`, `poll`, or both with
   `|`), `timeout`, `max_status_polls`, `aborts_final` (`true` by default),
   `abort_final_after`, `not_found_final_after`, `idempotency_retention`, `key_header`,
-  `callback_auth`, `callback_header`. Any other name, or one given twice, is N0913. `idempotency` and `async` are required (N0913).
+  `key_format` (`as_is` or `uuid_v4`, N0925), `callback_auth`, `callback_header`. Any other
+  name, or one given twice, is N0913. `timeout`, `aborts_final`, `abort_final_after`,
+  `not_found_final_after` and `idempotency_retention` may be written `undecided(<value>)`: a
+  provisional value, used as written, that a production `connect()` refuses; any other setting
+  written so is N0913 (ADR-0072). `idempotency` and `async` are required (N0913).
   `aborts_final = false` needs `abort_final_after` (N0904); `not_found_final_after` and
   `idempotency_retention` are required (N0906).
 - **Parameters:** `Hold<C, h>`, `Collection<R, C, h>`, `Msisdn`, `IdemKey`, `String`, `Int`,

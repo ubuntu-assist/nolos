@@ -279,6 +279,39 @@ resolution's `final_status` lookup go through it, and callbacks (P1.3) will too.
   exactly once.
 - A report on a hold that is not final yet is the normal answer, and records nothing.
 
+**Request ids, placeholders and credentials (ADR-0072).**
+- **`key_format = uuid_v4`.** The rail sees a UUID v4 derived from our key in `key_header` and
+  in `{key}` in paths: the first 16 bytes of SHA-256(`"nolos-reference-id"` NUL key), version 4,
+  variant `10` (`referenceId` in the runtime; vectors in `tests/vectors/reference_id.json`).
+  The same key gives the same UUID, so a retry and a lookup after a restart name the same
+  request. In bodies, `key` is still our key, which the rail echoes (MTN's `externalId`). Every
+  operation's `request` must send it (N0925).
+- **`undecided(<value>)`.** `timeout`, `aborts_final`, `abort_final_after`,
+  `not_found_final_after` and `idempotency_retention` may hold a provisional value until the
+  operator answers. The checker, the simulator and the client use it as written. The spec
+  lists the settings as `undecided`, and a production `connect()` throws, naming the binding
+  and each of them. Provisional values must be conservative.
+- **Credentials per operation.** `connect()` takes `auth(op)`, called for every request and
+  lookup, whose headers are merged over `headers`. A failure there sends nothing and is
+  `Unknown` (`network`). `bearerToken({ url, user, password, headers, clock })` fetches a
+  client-credentials token with `Basic(user:password)`, caches it until 60 s before
+  `expires_in`, and shares one fetch between callers. A token is never logged. A 401 is not
+  sent again (ADR-0039): it is `Unknown`, and the reconciliation looks the request up with a
+  fresh token.
+- **MTN MoMo Open API** (pilot phase 1): `examples/pilot/rails/mtn_momo.rail.nolos`,
+  `MtnMomo_v1`.
+  - Operations: `transfer` (Disbursement, `outbound`) and `requesttopay` (Collection,
+    `internal`).
+  - Request ids: `key_header = "X-Reference-Id"`, `key_format = uuid_v4`, and `externalId: key`
+    in every request.
+  - Callbacks: `callback_auth = url_token`, with `callback_header = "X-Callback-Url"`.
+  - Answers: `SUCCESSFUL`, `FAILED` and `PENDING` map to `Committed`, `Aborted` and `Unknown`.
+    The request's `202` with no body is `Unknown`.
+  - Its timing and finality settings are `undecided` until MTN answers.
+  - `examples/pilot/host/mtn.ts` reads the credentials from environment variables: one
+    subscription key, API user and API key per product, the target environment, the callback
+    host and a callback secret. Each binding's secret is derived from that one.
+
 **Callbacks (pilot precondition P1.3; ADR-0062 D8–D15, ADR-0068).**
 - **Endpoint.** The runtime exports the handler `rt.callbacks.handle(binding, req)`.
   `@nolos/runtime` ships a `node:http` adapter, `callbackListener`, that mounts it at

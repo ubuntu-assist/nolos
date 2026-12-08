@@ -110,6 +110,9 @@ export type { SessionEnd, SessionSpec, SessionStepSpec, StepCall, StepInput, Uss
 export { callbackHandler, CALLBACK_REJECTED, CALLBACK_REPEATED, CALLBACK_UNKNOWN_KEY } from "./callbacks.js";
 export type { CallbackAnswer, CallbackHandler, CallbackOptions } from "./callbacks.js";
 export { checkCallback, DEFAULT_SKEW_MS, hmacSign, urlToken } from "./callback-auth.js";
+export { referenceId } from "./reference-id.js";
+export { bearerToken, BearerTokenError } from "./bearer-token.js";
+export type { BearerToken, BearerTokenOptions } from "./bearer-token.js";
 export type { CallbackAuthSpec, CallbackCredentials, CallbackRejection, CallbackRequest, TokenContext } from "./callback-auth.js";
 export { CALLBACK_PATH, callbackListener } from "./callback-http.js";
 export type { CallbackReader, CallbackSpec, CallbackUrlSpec, ReadCallback } from "./http-rail.js";

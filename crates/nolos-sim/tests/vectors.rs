@@ -85,3 +85,28 @@ fn idem_keys_match_the_shared_vectors() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// ADR-0072 decision 1: the request id a `key_format = uuid_v4` rail sees, as the runtime's
+/// `referenceId` computes it (`tests/vectors/reference_id.json`).
+#[test]
+fn reference_ids_match_the_shared_vectors() {
+    let text = fs::read_to_string(root().join("tests/vectors/reference_id.json")).unwrap();
+    let file = parse(&text).unwrap();
+    let vectors = file.get("vectors").unwrap().as_arr().unwrap();
+    assert!(vectors.len() >= 5);
+    for v in vectors {
+        let name = v.get("name").unwrap().as_str().unwrap();
+        let key = v.get("key").unwrap().as_str().unwrap();
+        let want = v.get("referenceId").unwrap().as_str().unwrap();
+        let got = nolos_rails::reference_id(key);
+        assert_eq!(got, want, "{name}");
+        // A UUID v4: version nibble 4, variant 10.
+        let b = got.as_bytes();
+        assert_eq!(
+            (got.len(), b[14], b[8], b[13]),
+            (36, b'4', b'-', b'-'),
+            "{name}"
+        );
+        assert!(matches!(b[19], b'8' | b'9' | b'a' | b'b'), "{name}");
+    }
+}

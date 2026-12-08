@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 nolos-diagnostics = { version = "0.0.0", path = "../nolos-diagnostics" }
 nolos-span = { version = "0.0.0", path = "../nolos-span" }
+sha2 = "=0.10.9"
 
 [dev-dependencies]
 nolos-hir = { path = "../nolos-hir" }

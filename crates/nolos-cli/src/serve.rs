@@ -29,7 +29,10 @@ use std::path::PathBuf;
 use nolos_currency::CurrencyTable;
 use std::sync::Arc;
 
-use nolos_rails::{parse_major, Adapter, Custody, Field, Json as Template, Method, OpDef, ParamTy};
+use nolos_rails::{
+    parse_major, reference_id, Adapter, Custody, Field, Json as Template, KeyFormat, Method, OpDef,
+    ParamTy,
+};
 use nolos_sim::diff::{trace, typed, typed_args};
 use nolos_sim::faults::FaultSet;
 use nolos_sim::json::{parse, Json};
@@ -554,7 +557,18 @@ fn rail(state: &mut State, req: &Http, rest: &str) -> Result<Reply, String> {
         let Some(vars) = matches(&o.lookup.path, &path) else {
             continue;
         };
-        let key = vars.get("key").ok_or("a lookup path has no {key}")?.clone();
+        let wire = vars.get("key").ok_or("a lookup path has no {key}")?.clone();
+        // ADR-0072: a `uuid_v4` rail is asked by the id it was sent; the request it names is
+        // kept under our key.
+        let key = match adapter.key_format {
+            KeyFormat::AsIs => wire,
+            KeyFormat::UuidV4 => sc
+                .rails
+                .requests
+                .keys()
+                .find(|(b, k)| *b == binding && reference_id(k) == wire)
+                .map_or(wire, |(_, k)| k.clone()),
+        };
         // Several operations may share one lookup: answer as the one sent under the key.
         let op = sc
             .rails
@@ -579,11 +593,28 @@ fn request(
     now: i128,
 ) -> Result<Reply, String> {
     let body = parse(&req.body)?;
-    let key = match &adapter.key_header {
-        Some(h) => req.headers.get(&h.to_ascii_lowercase()).cloned(),
-        None => param(&o.request, &body, o.key_index(), Field::Whole)
+    let in_body = || {
+        param(&o.request, &body, o.key_index(), Field::Whole)
             .and_then(Json::as_str)
-            .map(str::to_owned),
+            .map(str::to_owned)
+    };
+    let key = match (&adapter.key_header, adapter.key_format) {
+        // ADR-0072: the header has the UUID; our key is in the body (N0925 makes it so).
+        (header, KeyFormat::UuidV4) => {
+            let key = in_body().ok_or("the request carries no key")?;
+            let sent = match header {
+                Some(h) => req.headers.get(&h.to_ascii_lowercase()).cloned(),
+                None => Some(reference_id(&key)),
+            };
+            if sent.as_deref() != Some(reference_id(&key).as_str()) {
+                return Err(format!(
+                    "the request id {sent:?} is not the UUID of its key `{key}` (ADR-0072)"
+                ));
+            }
+            Some(key)
+        }
+        (Some(h), KeyFormat::AsIs) => req.headers.get(&h.to_ascii_lowercase()).cloned(),
+        (None, KeyFormat::AsIs) => in_body(),
     }
     .ok_or("the request carries no key")?;
     let currency = param(&o.request, &body, 0, Field::Currency)

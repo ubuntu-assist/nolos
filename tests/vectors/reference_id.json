@@ -1,0 +1,40 @@
+{
+  "about": "X-Reference-Id under key_format = uuid_v4 (ADR-0072 decision 1): the first 16 bytes of sha256(\"nolos-reference-id\" NUL utf8(key)), version nibble 4, variant 10, lowercase 8-4-4-4-12. The runtime (referenceId) and the simulator must agree on every vector.",
+  "vectors": [
+    {
+      "name": "a key from a value",
+      "key": "k:d10a4bc9e0c1fa4e8f3d7ce2512b8756",
+      "referenceId": "facef42c-1648-465f-bb13-d1bca72e23af"
+    },
+    {
+      "name": "a derived key",
+      "key": "k:d10a4bc9e0c1fa4e8f3d7ce2512b8756/46c987aab81d972e92f8aa5bfae6e16d",
+      "referenceId": "a613cf7d-b1a5-4162-a162-8c7d952133c5"
+    },
+    {
+      "name": "a session key, derived twice",
+      "key": "ussd:s-1/a1b2c3/0f0e0d0c0b0a09080706050403020100",
+      "referenceId": "8fb20482-ef8d-4061-8911-3c9423736ed9"
+    },
+    {
+      "name": "a short literal",
+      "key": "k-cb",
+      "referenceId": "d70b5ade-6ad4-4189-b428-f641f7a536ff"
+    },
+    {
+      "name": "the empty key",
+      "key": "",
+      "referenceId": "87c371ca-b7ff-4749-9230-069669dc0ba9"
+    },
+    {
+      "name": "non-ASCII text",
+      "key": "clé-ü-€",
+      "referenceId": "5c5c09a1-1902-49fc-a870-674c9c83d30d"
+    },
+    {
+      "name": "a key that is already a UUID",
+      "key": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "referenceId": "04bcf26c-5c5f-4a6a-b14e-d9708704f3f9"
+    }
+  ]
+}

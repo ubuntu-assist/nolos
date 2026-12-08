@@ -108,7 +108,7 @@ fn loader_codes_are_covered() {
         .map(|p| stem(p))
         .collect();
     let registry = fs::read_to_string(root().join("docs/09-diagnostics.md")).unwrap();
-    for n in [902, 903, 904, 905, 906, 911, 912, 913, 914, 923, 924] {
+    for n in [902, 903, 904, 905, 906, 911, 912, 913, 914, 923, 924, 925] {
         let code = format!("N{n:04}");
         assert!(
             names.iter().any(|c| codes_in(c).contains(&code)),
@@ -142,6 +142,35 @@ fn aborts_not_final_loads_and_n0917_is_retired() {
         .find(|l| l.starts_with("| N0917 |"))
         .expect("09 keeps N0917's row, so the code is never reused");
     assert!(row.contains("retired (ADR-0064)"), "{row}");
+}
+
+/// ADR-0072: provisional settings load with their values, listed as undecided, and a
+/// `uuid_v4` adapter keeps its key format.
+#[test]
+fn provisional_settings_load_and_are_listed() {
+    let path = root().join("tests/rails/pass/provisional.rail.nolos");
+    let text = fs::read_to_string(&path).unwrap();
+    let mut sources = SourceMap::new();
+    let file = sources
+        .add(path.display().to_string(), text.clone())
+        .unwrap();
+    let a = nolos_rails::load(file, &text).expect("it loads");
+    assert_eq!(a.timeout_ms, Some(5_000));
+    assert!(!a.aborts_final);
+    assert_eq!(a.abort_final_after_ms, Some(86_400_000));
+    assert_eq!(a.not_found_final_after_ms, 900_000);
+    assert_eq!(a.idempotency_retention_ms, 7 * 86_400_000);
+    assert_eq!(
+        a.undecided,
+        [
+            "timeout",
+            "aborts_final",
+            "abort_final_after",
+            "not_found_final_after",
+            "idempotency_retention"
+        ]
+    );
+    assert_eq!(a.key_format, nolos_rails::KeyFormat::UuidV4);
 }
 
 /// The resolver's adapter names (`nolos_hir::BUILTIN_PACKAGES`) are exactly the loaded built-ins

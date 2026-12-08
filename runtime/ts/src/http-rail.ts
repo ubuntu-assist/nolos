@@ -14,6 +14,7 @@ import { Collection, Hold } from "./hold.js";
 import { issueAbort, issueHoldProbe, issueReceipt } from "./internal.js";
 import type { AbortLog } from "./aborts.js";
 import { checkCallback, header, urlToken } from "./callback-auth.js";
+import { referenceId } from "./reference-id.js";
 import type { CallbackAuthSpec, CallbackCredentials, CallbackRejection, CallbackRequest } from "./callback-auth.js";
 import type { ReportLog } from "./contradictions.js";
 import { aborted, committed, Outcome, unknown } from "./outcome.js";
@@ -117,6 +118,10 @@ export interface RailSpec {
    */
   readonly abortFinalAfterMs?: number;
   readonly keyHeader?: string;
+  /** `key_format = uuid_v4`: the rail sees `referenceId(key)` in `keyHeader` and `{key}` (ADR-0072). */
+  readonly keyFormat?: "uuid_v4";
+  /** The settings written `undecided(<value>)`: production `connect()` refuses them (ADR-0072). */
+  readonly undecided?: readonly string[];
   /** `callback_auth` and `callback_header`, for an adapter with callbacks (ADR-0068). */
   readonly callbackAuth?: CallbackAuthSpec;
   readonly callbackUrl?: CallbackUrlSpec;
@@ -148,6 +153,11 @@ export interface HttpRailOptions extends CallbackCredentials {
   readonly timeoutMs?: number;
   /** Sent with every request, e.g. credentials. */
   readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * Headers for one request or lookup of operation `op`, e.g. its product's bearer token
+   * (ADR-0072 decision 3). Merged over `headers`. A failure here is a network failure: `Unknown`.
+   */
+  readonly auth?: (op: string) => Promise<Readonly<Record<string, string>>>;
   /**
    * Where the first failure report of each key is kept: required by an adapter with
    * `aborts_final = false` (ADR-0064), e.g. `ledgerAborts(ledger, journal, clock)`.
@@ -204,6 +214,7 @@ export class HttpRail implements RailClient {
           "where the first failure report of each key is kept (ADR-0064)",
       );
     }
+    checkUndecided(binding, spec, options);
     checkCallbackOptions(binding, spec, options);
   }
 
@@ -336,11 +347,21 @@ export class HttpRail implements RailClient {
       return cause === "not_found" ? { ...out, notFound: true } : out;
     };
     const headers: Record<string, string> = { accept: "application/json", ...this.options.headers };
+    if (this.options.auth !== undefined) {
+      try {
+        Object.assign(headers, await this.options.auth(opName));
+      } catch {
+        // No credentials, so nothing was sent: as unknown as a network failure, never an abort.
+        return probe("network");
+      }
+    }
     if (body !== undefined) {
       headers["content-type"] = "application/json";
     }
+    // ADR-0072 decision 1: the id the rail sees.
+    const wire = this.spec.keyFormat === "uuid_v4" ? referenceId(key) : key;
     if (this.spec.keyHeader !== undefined) {
-      headers[this.spec.keyHeader] = key;
+      headers[this.spec.keyHeader] = wire;
     }
     // ADR-0062 D9: where the rail calls back, on every request.
     const cb = this.spec.callbackUrl;
@@ -352,7 +373,7 @@ export class HttpRail implements RailClient {
     while (base.endsWith("/")) {
       base = base.slice(0, -1);
     }
-    const url = base + e.path.replaceAll("{key}", encodeURIComponent(key));
+    const url = base + e.path.replaceAll("{key}", encodeURIComponent(wire));
     const timeoutMs = this.options.timeoutMs ?? this.spec.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -457,6 +478,31 @@ export class HttpRail implements RailClient {
   }
 }
 
+/** `a`, `a and b`, `a, b and c`. */
+function listed(names: readonly string[]): string {
+  const q = names.map((s) => `\`${s}\``);
+  return q.length <= 1 ? (q[0] ?? "") : `${q.slice(0, -1).join(", ")} and ${q.at(-1) ?? ""}`;
+}
+
+/**
+ * ADR-0068 decision 4, ADR-0072 decision 2: in production, a binding whose adapter still has a
+ * placeholder does not start. Throws, naming the binding and every `undecided` setting.
+ */
+function checkUndecided(binding: string, spec: RailSpec, o: HttpRailOptions): void {
+  if (o.testing === true) return;
+  const undecided = [
+    ...(spec.undecided ?? []),
+    ...(spec.callbackAuth?.scheme === "undecided" ? ["callback_auth"] : []),
+    ...(spec.callbackUrl?.mode === "undecided" ? ["callback_header"] : []),
+  ];
+  if (undecided.length > 0) {
+    throw new NolosInternalError(
+      `rail binding \`${binding}\` (\`${spec.adapter}\`): ${listed(undecided)} ${undecided.length === 1 ? "is" : "are"} \`undecided\` in the adapter file: ` +
+        "set them to the operator's answer before production (ADR-0068, ADR-0072)",
+    );
+  }
+}
+
 /**
  * ADR-0068 decision 4: a binding whose callbacks could not be checked does not start. In
  * production, an `undecided` setting, `none`, a scheme without its credentials, or a
@@ -472,16 +518,6 @@ function checkCallbackOptions(binding: string, spec: RailSpec, o: HttpRailOption
     throw new NolosInternalError(`${who}: ${why}`);
   };
   if (o.testing !== true) {
-    const undecided = [
-      ...(auth.scheme === "undecided" ? ["callback_auth"] : []),
-      ...(spec.callbackUrl?.mode === "undecided" ? ["callback_header"] : []),
-    ];
-    if (undecided.length > 0) {
-      refuse(
-        `${undecided.map((s) => `\`${s}\``).join(" and ")} ${undecided.length === 1 ? "is" : "are"} \`undecided\` in the adapter file: ` +
-          "set them to the operator's answer before production (ADR-0068)",
-      );
-    }
     if (auth.scheme === "none") {
       refuse("`callback_auth = none` is accepted only under @test and the simulator (ADR-0062 D11)");
     }

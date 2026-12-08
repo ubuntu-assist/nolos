@@ -1,0 +1,19 @@
+// Provisional settings and a UUID request id (ADR-0072): loads, and production refuses it.
+adapter Test_Provisional {
+  idempotency = reject
+  async = callback | poll
+  key_header = "X-Reference-Id"
+  key_format = uuid_v4
+  timeout = undecided(5s)
+  aborts_final = undecided(false)
+  abort_final_after = undecided(24h)
+  not_found_final_after = undecided(15m)
+  idempotency_retention = undecided(7d)
+  op transfer(hold: Hold<C, h>, payee: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = outbound
+    http POST "/transfers"
+    lookup GET "/transfers/{key}"
+    request { externalId: key, amount: hold.amount, currency: hold.amount.currency, payee: { id: payee } }
+    response { status = $.state, reference = $.id, key = $.externalId }
+    map_state { "DONE" => Committed, "FAILED" => Aborted, _ => Unknown }
+}

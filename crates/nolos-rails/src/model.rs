@@ -26,6 +26,12 @@ pub struct Adapter {
     pub idempotency_retention_ms: u64,
     /// The header that carries the idempotency key, for a rail that takes it there.
     pub key_header: Option<String>,
+    /// How the key is written where the rail sees it: `key_header` and `{key}` in paths
+    /// (ADR-0072).
+    pub key_format: KeyFormat,
+    /// The settings written `undecided(<value>)`: provisional, refused by a production
+    /// `connect()` (ADR-0072 decision 2). In file order.
+    pub undecided: Vec<String>,
     /// How callbacks are authenticated, when an operation has a `callback` clause (ADR-0068).
     pub callback_auth: Option<CallbackAuth>,
     /// How the rail learns our callback URL (ADR-0062 D9, ADR-0068).
@@ -39,6 +45,50 @@ impl Adapter {
     pub fn op(&self, name: &str) -> Option<&OpDef> {
         self.ops.iter().find(|o| o.name == name)
     }
+}
+
+/// `key_format = …` (ADR-0072 decision 1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeyFormat {
+    /// The key as it is (the default).
+    #[default]
+    AsIs,
+    /// A UUID v4 derived from the key: [`reference_id`].
+    UuidV4,
+}
+
+impl KeyFormat {
+    /// The id the rail sees for `key`.
+    pub fn wire(self, key: &str) -> String {
+        match self {
+            KeyFormat::AsIs => key.to_owned(),
+            KeyFormat::UuidV4 => reference_id(key),
+        }
+    }
+}
+
+/// The UUID v4 a `key_format = uuid_v4` rail sees for `key` (ADR-0072 decision 1): the first 16
+/// bytes of SHA-256(`"nolos-reference-id"` NUL `key`), version 4, variant `10`, lowercase
+/// 8-4-4-4-12. Vectors: `tests/vectors/reference_id.json`.
+pub fn reference_id(key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"nolos-reference-id\0");
+    h.update(key.as_bytes());
+    let d = h.finalize();
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&d[..16]);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
 }
 
 /// `idempotency = …`.

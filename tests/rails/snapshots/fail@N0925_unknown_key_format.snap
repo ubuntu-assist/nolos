@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0925]: `key_format` is `as_is` or `uuid_v4`
+  --> tests/rails/fail/N0925_unknown_key_format.rail.nolos:5:16
+  |
+5 |   key_format = uuid_v7
+  |                ^^^^^^^ not a key format
+  |
+  = help: write `key_format = uuid_v4` for a rail that wants a UUID v4 request id (ADR-0072)

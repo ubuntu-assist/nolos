@@ -8,8 +8,8 @@ use nolos_span::Span;
 
 use crate::lex::malformed;
 use crate::model::{
-    Adapter, AsyncMode, Custody, Endpoint, Field, Idempotency, Json, OpDef, Param, ParamTy,
-    Response, Variant,
+    Adapter, AsyncMode, Custody, Endpoint, Field, Idempotency, Json, KeyFormat, OpDef, Param,
+    ParamTy, Response, Variant,
 };
 use crate::parse::{EndpointKind, RawClause, RawFile, RawJson, RawOp, SettingV, Spanned};
 
@@ -41,6 +41,43 @@ impl Cx {
     }
 }
 
+/// The settings that may be written `undecided(<value>)` (ADR-0072 decision 2).
+pub(crate) const PROVISIONAL: [&str; 5] = [
+    "timeout",
+    "aborts_final",
+    "abort_final_after",
+    "not_found_final_after",
+    "idempotency_retention",
+];
+
+/// Under `key_format = uuid_v4`, every operation's `request` carries `key`: nothing else on the
+/// wire names our key, and the rail echoes it to lookups and callbacks (N0925, ADR-0072).
+fn key_in_requests(cx: &mut Cx, ops: &[(OpDef, Span)]) {
+    fn has(j: &Json, index: usize) -> bool {
+        match j {
+            Json::Object(m) => m.iter().any(|(_, v)| has(v, index)),
+            Json::Array(v) => v.iter().any(|v| has(v, index)),
+            Json::Param { index: i, .. } => *i == index,
+            _ => false,
+        }
+    }
+    for (o, span) in ops {
+        if !has(&o.request, o.key_index()) {
+            cx.err(
+                codes::N0925,
+                *span,
+                format!(
+                    "operation `{}` does not send `key`, and `key_format = uuid_v4`",
+                    o.name
+                ),
+                "its request carries no `key`",
+                "add the key to the request (e.g. `externalId: key`): the rail sees only its \
+                 UUID, and echoes our key to lookups and callbacks (ADR-0072)",
+            );
+        }
+    }
+}
+
 /// Checks a parsed file.
 pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
     let mut cx = Cx { diags: Vec::new() };
@@ -55,6 +92,8 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
     let mut not_found_final_after_ms = None;
     let mut idempotency_retention_ms = None;
     let mut key_header = None;
+    let mut key_format = KeyFormat::AsIs;
+    let mut undecided = Vec::new();
     let mut callback_auth = None;
     let mut callback_url = None;
     for s in &raw.settings {
@@ -67,7 +106,27 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
         let wrong = |cx: &mut Cx, what: &str| {
             cx.bad(vspan, format!("`{n}` takes {what}"), "wrong kind of value");
         };
-        match (n, &s.value.v) {
+        // ADR-0072 decision 2: a provisional value, used as written and refused in production.
+        let value = match &s.value.v {
+            SettingV::Undecided(inner) => {
+                if !PROVISIONAL.contains(&n) {
+                    cx.bad(
+                        vspan,
+                        format!(
+                            "`{n}` cannot be `undecided(…)`: only `{}` or `{}` can",
+                            PROVISIONAL[..PROVISIONAL.len() - 1].join("`, `"),
+                            PROVISIONAL[PROVISIONAL.len() - 1]
+                        ),
+                        "not a provisional setting",
+                    );
+                    continue;
+                }
+                undecided.push(n.to_owned());
+                &**inner
+            }
+            v => v,
+        };
+        match (n, value) {
             ("idempotency", SettingV::Idents(v)) if v.len() == 1 => match v[0].as_str() {
                 "replay" => idempotency = Some(Idempotency::Replay),
                 "reject" => idempotency = Some(Idempotency::Reject),
@@ -116,6 +175,20 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
             ("max_status_polls", _) => wrong(&mut cx, "an integer"),
             ("aborts_final", _) => wrong(&mut cx, "`true` or `false`"),
             ("key_header", _) => wrong(&mut cx, "a string"),
+            ("key_format", SettingV::Idents(v)) if v.len() == 1 && v[0] == "uuid_v4" => {
+                key_format = KeyFormat::UuidV4;
+            }
+            ("key_format", SettingV::Idents(v)) if v.len() == 1 && v[0] == "as_is" => {
+                key_format = KeyFormat::AsIs;
+            }
+            ("key_format", _) => cx.err(
+                codes::N0925,
+                vspan,
+                format!("`{n}` is `as_is` or `uuid_v4`"),
+                "not a key format",
+                "write `key_format = uuid_v4` for a rail that wants a UUID v4 request id \
+                 (ADR-0072)",
+            ),
             ("callback_auth", v) => callback_auth = callback::auth(&mut cx, vspan, v),
             ("callback_header", v) => callback_url = callback::url(&mut cx, vspan, v),
             _ => cx.bad(
@@ -186,6 +259,9 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
         callback_auth.is_some(),
         &ops,
     );
+    if key_format == KeyFormat::UuidV4 {
+        key_in_requests(&mut cx, &ops);
+    }
     callback::url_token_needs_header(
         &mut cx,
         &raw.settings,
@@ -214,6 +290,8 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
             not_found_final_after_ms: nf,
             idempotency_retention_ms: ret,
             key_header,
+            key_format,
+            undecided,
             callback_auth,
             callback_url: callback_url.unwrap_or_default(),
             ops,

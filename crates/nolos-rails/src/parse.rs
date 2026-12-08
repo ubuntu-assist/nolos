@@ -39,6 +39,8 @@ pub(crate) enum SettingV {
     Bool(bool),
     /// `scheme(name = "value", …)` (ADR-0068).
     Call(String, Vec<(Spanned<String>, String)>),
+    /// `undecided(<value>)`: a provisional value (ADR-0072 decision 2).
+    Undecided(Box<SettingV>),
 }
 
 /// Where a `callback` mapping reads from.
@@ -247,6 +249,21 @@ impl Parser<'_> {
         let v = match t.tok {
             Tok::Ident(s) if s == "true" => SettingV::Bool(true),
             Tok::Ident(s) if s == "false" => SettingV::Bool(false),
+            Tok::Ident(s) if s == "undecided" && self.at_punct('(') => {
+                self.pos += 1;
+                let inner = match self.next().tok {
+                    Tok::Duration(ms) => SettingV::Duration(ms),
+                    Tok::Int(n) => SettingV::Int(n),
+                    Tok::Ident(s) if s == "true" => SettingV::Bool(true),
+                    Tok::Ident(s) if s == "false" => SettingV::Bool(false),
+                    _ => {
+                        self.pos -= 1;
+                        return Err(self.unexpected("a provisional value"));
+                    }
+                };
+                self.punct(')')?;
+                SettingV::Undecided(Box::new(inner))
+            }
             Tok::Ident(s) if self.at_punct('(') => {
                 self.pos += 1;
                 SettingV::Call(

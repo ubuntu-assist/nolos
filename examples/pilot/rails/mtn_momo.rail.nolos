@@ -1,0 +1,87 @@
+/// The MTN MoMo Open API, used directly (pilot phase 1, ADR-0072): `import rails::mtn_momo`.
+/// Disbursement `transfer` pays out to an MTN number (P2P); Collection `requesttopay` asks a
+/// customer to approve a debit on their handset (merchant payment). Each request names itself with
+/// `X-Reference-Id`, a UUID v4 derived from our key, and carries our key as `externalId`, which MTN
+/// echoes in lookups and callbacks. Each product has its own subscription key and bearer token:
+/// the host gives them per operation from environment variables (`examples/pilot/host/mtn.ts`).
+/// The request itself is answered `202 Accepted` with no body, which is `Unknown`: the callback or
+/// the reconciliation's lookup decides.
+adapter MtnMomo_v1 {
+  idempotency = reject // a repeated X-Reference-Id is refused (409): delivered as Unknown
+  async = callback | poll
+  max_status_polls = 20
+  key_header = "X-Reference-Id"
+  key_format = uuid_v4 // MTN wants a UUID v4; ours is derived from the key (ADR-0072)
+  // PLACEHOLDERS until the operator answers (pilot plan §1, ADR-0072 decision 2): conservative
+  // values the checker and the simulator use. `connect()` refuses to start this binding in
+  // production while any of them is `undecided`.
+  timeout = undecided(5s) // TODO(operator): MTN's worst-case synchronous latency
+  aborts_final = undecided(false) // TODO(operator): is FAILED final?
+  abort_final_after = undecided(24h) // TODO(operator): if not, how long may MTN still commit after it?
+  not_found_final_after = undecided(15m) // TODO(operator): after how long is a 404 lookup final?
+  idempotency_retention = undecided(7d) // TODO(operator): how long MTN remembers a reference id
+  // MTN signs nothing and does not retry; the callback URL goes with each request, on a host
+  // registered in advance (sandbox: providerCallbackHost; production: the merchant portal).
+  callback_auth = url_token // ADR-0071: a secret token per transaction in the URL; never evidence
+  callback_header = "X-Callback-Url"
+
+  op transfer(hold: Hold<C, h>, to: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = outbound // Committed: the funds have left our disbursement account
+    http POST "/disbursement/v1_0/transfer"
+    status GET "/disbursement/v1_0/transfer/{key}"
+    lookup GET "/disbursement/v1_0/transfer/{key}"
+    request {
+      amount: hold.amount,
+      currency: hold.amount.currency,
+      externalId: key,
+      // TODO(operator): our Msisdn is E.164 with `+`; MTN's examples have none.
+      payee: { partyIdType: "MSISDN", partyId: to },
+      payerMessage: "Nolos transfer",
+      payeeNote: "Nolos transfer",
+    }
+    response {
+      status = $.status,
+      reference = $.financialTransactionId,
+      key = $.externalId,
+      amount = $.amount,
+      reason = $.reason,
+    }
+    map_state { "SUCCESSFUL" => Committed, "FAILED" => Aborted, "PENDING" => Unknown, _ => Unknown }
+    // MTN's PUT to our callback URL carries the same body as the lookup.
+    callback {
+      key = $.externalId,
+      status = $.status,
+      reference = $.financialTransactionId,
+      amount = $.amount,
+      reason = $.reason,
+    }
+
+  op requesttopay(c: Collection<R, C, h>, payer: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = internal // Committed: the customer approved, and the funds are in our collection account
+    http POST "/collection/v1_0/requesttopay"
+    status GET "/collection/v1_0/requesttopay/{key}"
+    lookup GET "/collection/v1_0/requesttopay/{key}"
+    request {
+      amount: c.amount,
+      currency: c.amount.currency,
+      externalId: key,
+      payer: { partyIdType: "MSISDN", partyId: payer },
+      payerMessage: "Nolos merchant payment",
+      payeeNote: "Nolos merchant payment",
+    }
+    response {
+      status = $.status,
+      reference = $.financialTransactionId,
+      key = $.externalId,
+      amount = $.amount,
+      reason = $.reason,
+    }
+    map_state { "SUCCESSFUL" => Committed, "FAILED" => Aborted, "PENDING" => Unknown, _ => Unknown }
+    callback {
+      key = $.externalId,
+      status = $.status,
+      reference = $.financialTransactionId,
+      amount = $.amount,
+      reason = $.reason,
+    }
+}

@@ -135,6 +135,7 @@ prints the long-form entry from `docs/diagnostics/N0102.md`.
 | N0922 | cannot read adapter file `{path}` named in `nolos.toml` `[rails] adapters` (ADR-0062) | driver (rails) |
 | N0923 | callback settings of adapter `{a}`: a `callback` clause without `async = callback` or without `callback_auth`, `callback_auth` or `callback_header` with no `callback` clause, an unknown or malformed scheme, or `url_token` without `callback_header` (ADR-0068, ADR-0071) | rails loader |
 | N0924 | the callback of `{op}`: no `key` or `status`, an unknown field, a field other than `key` read from a header, or a block that disagrees with another operation's (ADR-0068) | rails loader |
+| N0925 | `key_format` of adapter `{a}`: not `as_is` or `uuid_v4`, or `uuid_v4` with an operation whose `request` does not send `key` (ADR-0072) | rails loader |
 
 ## 4. Rules for adding a code
 

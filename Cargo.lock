@@ -959,6 +959,7 @@ dependencies = [
  "nolos-hir",
  "nolos-span",
  "proptest",
+ "sha2",
 ]
 
 [[package]]
