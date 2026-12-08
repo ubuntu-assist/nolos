@@ -253,6 +253,15 @@ Pilot work (not a precondition, but no traffic moves without it):
       callbacks use `url_token`, and the host (`examples/pilot/host/mtn.ts`) reads its
       credentials only from environment variables. `gsma_pilot.rail.nolos` and `sandbox.ts`
       are removed. Phase 2 (our own MTN aggregator) is planned in `docs/pilot-plan.md` §2
+- [x] Pilot readiness, phase 1 (prompt 43, adapted to MTN direct; `docs/pilot-readiness.md`):
+      the pilot 1,000 times on the simulator under random faults, crashes and callbacks of
+      every kind (`nolos-sim` `tests/pilot_campaign.rs`, 0 failed), and 60 runs of its EUR
+      sandbox-only copy (`examples/pilot-sandbox`, never deployed) against the MTN sandbox
+      (`runtime/ts/test/mtn-sandbox.test.ts`): every hold Posted, Voided or Escalated,
+      conservation, no request sent twice. Not ready for traffic: collections have no deposit
+      source (R1) and every MTN failure escalates under the provisional finality (R2)
+- [ ] A deposit source for MTN collections, or an ADR on what MTN evidence counts as a deposit
+      (`docs/pilot-readiness.md` R1)
 - [ ] The operator's real timeouts and finality windows in
       `examples/pilot/rails/mtn_momo.rail.nolos`, now `undecided(…)` (open questions for MTN in
       `docs/pilot-plan.md` §2)

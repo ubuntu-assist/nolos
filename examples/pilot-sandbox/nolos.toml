@@ -1,0 +1,29 @@
+# SANDBOX-ONLY: NEVER DEPLOYED. A copy of examples/pilot for the MTN MoMo sandbox, which
+# SANDBOX-ONLY: only takes EUR: XAF (scale 0) is replaced by EUR (scale 2) and nothing else
+# SANDBOX-ONLY: changed (crates/nolos-sim/tests/pilot_sandbox.rs checks it). The pilot itself
+# SANDBOX-ONLY: is examples/pilot, in XAF. See docs/pilot-readiness.md.
+# The pilot package (docs/pilot-plan.md §2, ADR-0067): merchant payment and P2P over USSD on the
+# MTN MoMo Open API, used directly in phase 1 (ADR-0072), EUR only. House accounts are declared
+# in source; this file maps them to ledger ids. No credential lives here: the host reads them from
+# the environment (examples/pilot/host/mtn.ts).
+[package]
+name = "nolos-pilot-sandbox"
+version = "0.1.0"
+
+[accounts]
+fees = "acct:fees"
+
+# MTN's API as our own adapter file (ADR-0062), its timing and finality `undecided` until MTN
+# answers (ADR-0072).
+[rails]
+adapters = ["rails/mtn_momo.rail.nolos"]
+
+# Resolving escalations (ADR-0058): a second approver above 1,000,000 EUR, and where released
+# money goes.
+[escalation]
+second_approver_above = { EUR = "1000000 EUR" }
+
+[escalation.destinations]
+suspense = { EUR = "acct:suspense-release" }
+unattributed = { EUR = "acct:unattributed-release" }
+collection_received = { EUR = "acct:collections" }

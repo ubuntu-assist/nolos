@@ -3,6 +3,15 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **Pilot readiness, phase 1 (prompt 43; `docs/pilot-readiness.md`).** The pilot runs 1,000
+  times on the simulator under random faults, crashes and callbacks of every kind
+  (`tests/pilot_campaign.rs`): 0 failed. `examples/pilot-sandbox` is the pilot in EUR for the
+  MTN sandbox, never deployed, checked to differ only in currency (`tests/pilot_sandbox.rs`),
+  with goldens and `tsc --strict`. `runtime/ts/test/mtn-sandbox.test.ts` drives it against the
+  MTN sandbox (only with `NOLOS_MTN_SANDBOX=1`): 60 runs, every hold final, conservation, no
+  request sent twice; the record is in `docs/pilot-readiness/`. Found: collections have no
+  deposit source, every MTN failure escalates under the provisional finality, and the sandbox
+  recognizes its test numbers only without `+`.
 - **The MTN sandbox setup.** `scripts/mtn-sandbox.mjs provision` creates the sandbox API users
   and keys for Collection and Disbursement, and fills the gitignored `.env.mtn-sandbox`;
   `check` fetches a token and reads the balance for each product. The pilot host's `mtnRail()`

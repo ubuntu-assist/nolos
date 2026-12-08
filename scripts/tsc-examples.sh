@@ -58,6 +58,19 @@ done
 test -f "$OUT/pilot/rails/mtn_momo.ts" || { echo "no pilot adapter client was written" >&2; exit 1; }
 built=$((built + ${#pilot[@]}))
 
+# The pilot's sandbox-only copy in EUR (docs/pilot-readiness.md), never deployed: built the same way.
+sandbox=(examples/pilot-sandbox/merchant_pay.nolos examples/pilot-sandbox/p2p.nolos)
+for src in examples/pilot-sandbox/*.nolos; do
+  case " ${sandbox[*]} " in
+    *" $src "*) ;;
+    *) echo "$src is not in the pilot-sandbox list" >&2; exit 1 ;;
+  esac
+done
+echo "nolos build ${sandbox[*]} --target ts --out $OUT/pilot-sandbox"
+target/debug/nolos build "${sandbox[@]}" --target ts --out "$OUT/pilot-sandbox"
+test -f "$OUT/pilot-sandbox/rails/mtn_momo.ts" || { echo "no pilot-sandbox adapter client was written" >&2; exit 1; }
+built=$((built + ${#sandbox[@]}))
+
 echo "tsc --strict --noEmit on $built examples"
 (cd runtime/ts && npx tsc -p tsconfig.examples.json --strict --noEmit)
 echo "ok"

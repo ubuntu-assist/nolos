@@ -1,0 +1,40 @@
+// SANDBOX-ONLY: NEVER DEPLOYED. A copy of examples/pilot for the MTN MoMo sandbox, which
+// SANDBOX-ONLY: only takes EUR: XAF (scale 0) is replaced by EUR (scale 2) and nothing else
+// SANDBOX-ONLY: changed (crates/nolos-sim/tests/pilot_sandbox.rs checks it). The pilot itself
+// SANDBOX-ONLY: is examples/pilot, in XAF. See docs/pilot-readiness.md.
+// The pilot's P2P transfer (docs/pilot-plan.md §2): `examples/p2p.nolos` on the MTN MoMo Open API's
+// Disbursement `transfer` (phase 1, ADR-0072) instead of the switch, and a USSD session for it on
+// the model of `PayMerchant`. The subscriber pays from their wallet in our ledger,
+// `customer.wallet` (ADR-0067), so this session keeps its PIN.
+import rails::mtn_momo
+rail MoMoP2P : MtnMomo_v1 { idempotency = reject, timeout = 1500ms }
+
+session ussd SendMoney(180s, 182 chars) {
+  step ask_to within 20s screen "Send to (phone number):" -> Msisdn
+  step ask_amount within 20s screen "Amount to send to {ask_to}:" -> Amount<EUR, 2>
+  step confirm within 30s screen "Send {ask_amount} to {ask_to}? PIN:" -> Pin
+  step execute within 4s screen "Request received. You will get an SMS." {
+    match customer.verify_pin(confirm) {
+      Ok(_) => match p2p(customer.wallet, ask_to, ask_amount, key) {
+        Ok(_) => sms(customer.msisdn, "Sending {ask_amount} to {ask_to}")
+        Err(_) => sms(customer.msisdn, "Not enough funds, nothing was sent")
+      }
+      Err(_) => sms(customer.msisdn, "Wrong PIN, nothing was sent")
+    }
+  }
+}
+
+/// Wallet-to-wallet transfer through the operator.
+flow p2p(from: Wallet, to: Msisdn, amt: Amount<EUR, 2>, key: IdemKey) -> Result<(), Insufficient> within 4s {
+  let hold = from.reserve(amt, expires = 120s)?
+  match MoMoP2P::transfer(hold, to, key) {
+    Committed(r) => hold.post(r) // outbound custody: post returns ()
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => hold.post(r)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+  Ok(())
+}

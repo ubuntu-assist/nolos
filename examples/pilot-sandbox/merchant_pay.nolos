@@ -1,0 +1,50 @@
+// SANDBOX-ONLY: NEVER DEPLOYED. A copy of examples/pilot for the MTN MoMo sandbox, which
+// SANDBOX-ONLY: only takes EUR: XAF (scale 0) is replaced by EUR (scale 2) and nothing else
+// SANDBOX-ONLY: changed (crates/nolos-sim/tests/pilot_sandbox.rs checks it). The pilot itself
+// SANDBOX-ONLY: is examples/pilot, in XAF. See docs/pilot-readiness.md.
+// The pilot's merchant payment (docs/pilot-plan.md §2): `examples/merchant_pay.nolos` on the MTN
+// MoMo Open API (phase 1, ADR-0072). MTN asks the customer to approve the debit on their handset
+// with their MoMo PIN, so the session confirms with `1` instead of asking for our PIN.
+import rails::mtn_momo
+rail MoMo : MtnMomo_v1 { idempotency = reject, timeout = 1500ms }
+account fees: Account<EUR>
+
+session ussd PayMerchant(180s, 182 chars) {
+  step ask_code within 20s screen "Merchant code:" -> MerchantCode
+  step ask_amount within 20s screen "Amount to pay merchant {ask_code}:" -> Amount<EUR, 2>
+  step confirm within 30s screen "Pay {ask_amount} + 1% fee to {ask_code}? 1 to confirm:" -> Int
+  step execute within 4s screen "Approve the payment on your phone. You will get an SMS." {
+    if confirm == 1 {
+      match Merchant::find(ask_code) {
+        Some(m) => pay(customer, m, ask_amount, key)
+        None => sms(customer.msisdn, "Unknown merchant {ask_code}")
+      }
+    } else {
+      sms(customer.msisdn, "Cancelled, nothing was paid")
+    }
+  }
+}
+
+flow pay(c: Customer, m: Merchant, amt: Amount<EUR, 2>, key: IdemKey) within 4s {
+  let fee = amt.percent(1%, round = up)
+  let hold = MoMo::expect(amt + fee, expires = 120s)
+
+  match MoMo::requesttopay(hold, c.msisdn, key) {
+    Committed(r) => {
+      pay_out(hold.post(r), m, amt)
+      sms(c.msisdn, "Paid {amt} to {m.name}")
+    }
+    Aborted(why) => hold.void(why)
+    Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
+      Committed(r) => pay_out(hold.post(r), m, amt)
+      Aborted(r) => hold.void(r)
+      Timeout => escalate(hold)
+    }
+  }
+}
+
+fn pay_out(funds: Money<EUR, 2>, m: Merchant, amt: Amount<EUR, 2>) {
+  let (to_m, fee) = split(funds, [amt])
+  m.wallet.credit(to_m)
+  fees.credit(fee)
+}

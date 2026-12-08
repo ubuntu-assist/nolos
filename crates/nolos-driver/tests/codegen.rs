@@ -178,6 +178,16 @@ fn the_pilot_generates_its_golden_files() {
     golden(&out_dir().join("pilot"), &files);
 }
 
+/// The sandbox-only copy of the pilot in EUR (`docs/pilot-readiness.md`), never deployed: the
+/// MTN sandbox runner (`runtime/ts/test/mtn-sandbox.test.ts`) drives its generated code.
+#[test]
+fn the_pilot_sandbox_copy_generates_its_golden_files() {
+    let package = discover(&root().join("examples/pilot-sandbox")).unwrap();
+    let files = generate(&package.modules);
+    assert!(files.iter().any(|f| f.path == "rails/mtn_momo.ts"));
+    golden(&out_dir().join("pilot-sandbox"), &files);
+}
+
 /// A package whose adapters call back (P1.3, ADR-0068): each client's spec carries its scheme and
 /// its operations' `callback` clauses, and `connect()` hands the runtime its callback reader.
 #[test]
