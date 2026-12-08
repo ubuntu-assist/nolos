@@ -117,18 +117,19 @@ fn every_pilot_flow_passes_every_fault_and_every_crash_point() {
             "p2p::p2p"
         ]
     );
-    // A deposit fault on a payout (no collection) must fail loudly, not pass silently. The pilot
-    // adapter calls back (ADR-0068), so `duplicate_callback` applies to payouts too: the rail's
+    // A deposit fault must fail loudly, not pass silently: on a payout there is no collection,
+    // and MTN's Collection reports no deposit by itself, our own lookup is its deposit
+    // (`deposit_evidence = lookup`, ADR-0073), so no deposit fault applies to any pilot flow. The
+    // pilot adapter calls back (ADR-0068), so `duplicate_callback` applies to payouts too: the rail's
     // callback comes twice and is recorded once. Its `callback_auth` is `url_token` (ADR-0071), so
     // a forged callback is refused and journaled, and changes nothing.
     let deposit = ["excess_deposit", "deposit_mismatch"];
-    let payouts = ["p2p::p2p", "p2p::SendMoney$execute"];
     let mut failed = Vec::new();
     let mut rows = Vec::new();
     for flow in &flows {
         for (fault, args) in faults() {
             let r = run_flow(&p, flow, &set(fault, &args), Some(fault));
-            if payouts.contains(&flow.as_str()) && deposit.contains(&fault) {
+            if deposit.contains(&fault) {
                 if !did_not_apply(&r) {
                     failed.push(format!("{flow} with {fault}: should fail loudly"));
                 }
@@ -215,8 +216,8 @@ fn both_pilot_sessions_pay_once_and_hold_every_invariant_under_every_fault() {
         }
         for (fault, args) in all {
             let r = play(&p, session, inputs, Some((fault, &args)));
-            let deposit_on_payout = session == "p2p::SendMoney"
-                && ["excess_deposit", "deposit_mismatch"].contains(&fault);
+            // As above: no deposit fault applies to the pilot (ADR-0073).
+            let deposit_on_payout = ["excess_deposit", "deposit_mismatch"].contains(&fault);
             if deposit_on_payout {
                 if !did_not_apply(&r) {
                     failed.push(format!("{session} with {fault}: should fail loudly"));
@@ -273,4 +274,59 @@ fn a_cancelled_payment_a_wrong_pin_or_too_little_in_the_wallet_moves_nothing() {
         w.ledger.order.is_empty(),
         "an unfunded transfer made a hold"
     );
+}
+
+/// ADR-0073: a merchant payment posts on our own lookup alone, whether MTN's answer comes on the
+/// first lookup or a later one, and its deposit is recorded once, for the whole amount, under the
+/// rail's reference; nothing escalates. A SUCCESSFUL after a final FAILED (A1) is reported as the
+/// rail breaking A1, and the voided collection is not posted.
+#[test]
+fn a_merchant_payment_posts_on_our_own_lookup_and_a_later_contradiction_is_reported() {
+    use nolos_sim::ledger::HoldState;
+    use nolos_sim::value::HoldKind;
+    let p = program();
+    let (session, inputs) = SESSIONS[0];
+    for fault in [None, Some(("late_success", &[ms(30)][..]))] {
+        let r = play(&p, session, inputs, fault);
+        assert!(r.passed(), "{fault:?}: {:?} {:?}", r.result, r.violations);
+        let w = r.world.as_deref().unwrap();
+        let colls: Vec<_> = w
+            .ledger
+            .holds
+            .values()
+            .filter(|h| h.kind == HoldKind::Collection)
+            .collect();
+        assert_eq!(colls.len(), 1, "{fault:?}");
+        let c = colls[0];
+        assert_eq!(c.state, HoldState::Posted, "{fault:?}");
+        assert_eq!(c.deposited, c.amount.minor, "{fault:?}");
+        assert!(
+            w.ledger.escalations.is_empty(),
+            "{fault:?}: {:?}",
+            w.ledger.escalations
+        );
+        assert_eq!(w.rails.posts.len(), 1, "{fault:?}");
+    }
+    let late = [ms(25 * 3_600)];
+    let r = play(
+        &p,
+        session,
+        inputs,
+        Some(("late_success_after_abort", &late)),
+    );
+    assert!(r.result.is_ok(), "{:?}", r.result);
+    assert!(
+        r.violations
+            .iter()
+            .all(|v| v.invariant == "rail honesty (A1)"),
+        "{:?}",
+        r.violations
+    );
+    let w = r.world.as_deref().unwrap();
+    assert!(w
+        .ledger
+        .holds
+        .values()
+        .filter(|h| h.kind == HoldKind::Collection)
+        .all(|h| h.state != HoldState::Posted && h.deposited == 0));
 }

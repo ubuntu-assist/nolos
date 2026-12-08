@@ -159,8 +159,10 @@ impl Target {
             Target::Session(s, _) => format!("{s} (session)"),
         }
     }
+    /// Whether a deposit fault applies: never on the pilot, whose collections take our own
+    /// lookup as their deposit (`deposit_evidence = lookup`, ADR-0073), and whose payouts have none.
     fn collection(&self) -> bool {
-        self.name().starts_with("merchant_pay")
+        false
     }
     fn run(&self, p: &Program, faults: &FaultSet, label: Option<&str>) -> TestRun {
         match self {
@@ -395,8 +397,11 @@ fn the_pilot_holds_every_invariant_over_a_thousand_random_runs() {
                 m
             },
         );
+        // The deposit faults apply to no pilot flow (ADR-0073); the pilot tests check they fail
+        // loudly.
         for name in nolos_sim::faults::ALL {
-            assert!(all.contains_key(name), "`{name}` never ran");
+            let deposit = ["excess_deposit", "deposit_mismatch"].contains(name);
+            assert!(deposit || all.contains_key(name), "`{name}` never ran");
         }
         let kinds: Vec<&str> = tallies
             .values()

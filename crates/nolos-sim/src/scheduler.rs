@@ -168,6 +168,18 @@ impl Sim<'_> {
             }
             return Ok(());
         }
+        // ADR-0073: our own lookup's `Committed`, on a rail whose deposit evidence it is, records
+        // the collection's deposit, bound to its key and hold, before the check below.
+        if let (
+            "committed",
+            Some(Value::Receipt { reference, .. }),
+            Value::HoldProbe {
+                hold, binding, key, ..
+            },
+        ) = (arm, &payload, &row.probe)
+        {
+            self.deposit_from_lookup(hold, binding, key, reference)?;
+        }
         // ADR-0044 decision 6: a collection's report against its deposit.
         if let Value::HoldProbe { hold, .. } = &row.probe {
             if let Some((expected, deposited)) = self.w.ledger.collection_deposit(hold) {
@@ -288,5 +300,34 @@ impl Sim<'_> {
             self.w.now = next.max(now + 1);
         }
         Err(SimError::Termination("the scheduler did not settle".into()))
+    }
+
+    /// ADR-0073, as the runtime's scheduler: on a `deposit_evidence = lookup` rail, records the
+    /// whole amount of the collection `hold` under the rail's reference (or `lookup:<key>`), for
+    /// `key`, once, while nothing is deposited yet.
+    fn deposit_from_lookup(
+        &mut self,
+        hold: &str,
+        binding: &str,
+        key: &str,
+        reference: &str,
+    ) -> Result<(), SimError> {
+        if !self.w.rails.deposit_by_lookup(binding) {
+            return Ok(());
+        }
+        let Some((_, 0)) = self.w.ledger.collection_deposit(hold) else {
+            return Ok(());
+        };
+        let Some(amount) = self.w.ledger.holds.get(hold).map(|h| h.amount.clone()) else {
+            return Ok(());
+        };
+        let reference = if reference.is_empty() {
+            format!("lookup:{key}")
+        } else {
+            reference.to_owned()
+        };
+        self.w
+            .ledger
+            .record_deposit(binding, &reference, &amount, Some(key))
     }
 }

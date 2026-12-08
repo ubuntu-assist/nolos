@@ -118,3 +118,6 @@ export { CALLBACK_PATH, callbackListener } from "./callback-http.js";
 export type { CallbackReader, CallbackSpec, CallbackUrlSpec, ReadCallback } from "./http-rail.js";
 export type { CallbackEvent, StoredCallback } from "./scheduler.js";
 export type { KeyHold } from "./ledger.js";
+export { COLLECTION_RECONCILIATION, reconcileCollections } from "./collections-reconcile.js";
+export type { CollectionRecord, ReconcileCollectionsOptions, ReconcileCollectionsReport } from "./collections-reconcile.js";
+export type { SettledCollection } from "./ledger.js";

@@ -1,0 +1,15 @@
+// `deposit_evidence` is `deposit` or `lookup` (ADR-0073).
+adapter Test_Rail {
+  idempotency = reject
+  async = poll
+  not_found_final_after = 60s
+  idempotency_retention = 7d
+  deposit_evidence = callback
+  op take(c: Collection<R, C, h>, from: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = internal
+    http POST "/take/{key}"
+    lookup GET "/take/{key}"
+    request { from: from }
+    response { status = $.status, reference = $.ref }
+    map_state { "done" => Committed, "failed" => Aborted, _ => Unknown }
+}

@@ -260,8 +260,10 @@ Pilot work (not a precondition, but no traffic moves without it):
       (`runtime/ts/test/mtn-sandbox.test.ts`): every hold Posted, Voided or Escalated,
       conservation, no request sent twice. Not ready for traffic: collections have no deposit
       source (R1) and every MTN failure escalates under the provisional finality (R2)
-- [ ] A deposit source for MTN collections, or an ADR on what MTN evidence counts as a deposit
-      (`docs/pilot-readiness.md` R1)
+- [x] A deposit source for MTN collections, or an ADR on what MTN evidence counts as a deposit
+      (`docs/pilot-readiness.md` R1): ADR-0073, `deposit_evidence = lookup` (our own
+      authenticated lookup of the `X-Reference-Id` is the deposit), with a daily
+      `reconcileCollections` against MTN's records
 - [ ] The operator's real timeouts and finality windows in
       `examples/pilot/rails/mtn_momo.rail.nolos`, now `undecided(…)` (open questions for MTN in
       `docs/pilot-plan.md` §2)

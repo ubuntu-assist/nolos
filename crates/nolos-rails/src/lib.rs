@@ -25,8 +25,8 @@ pub use amount::{format_major, parse_major};
 pub use check::RESERVED_OPS;
 pub use model::{
     reference_id, Adapter, AsyncMode, CallbackAuth, CallbackDef, CallbackKey, CallbackUrl, Custody,
-    Endpoint, Field, Idempotency, Json, KeyFormat, Method, OpDef, Param, ParamTy, Response,
-    Variant,
+    DepositEvidence, Endpoint, Field, Idempotency, Json, KeyFormat, Method, OpDef, Param, ParamTy,
+    Response, Variant,
 };
 pub use registry::{declaration, intern, RailFile, Rails};
 

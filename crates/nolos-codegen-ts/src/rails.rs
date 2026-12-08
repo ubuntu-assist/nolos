@@ -290,6 +290,10 @@ pub fn client(b: &RailFile, version: &str) -> File {
             adapter_order.join(", ")
         );
     }
+    if a.deposit_evidence == nolos_rails::DepositEvidence::Lookup {
+        // ADR-0073: our own lookup's `Committed` is a collection's deposit.
+        out.push_str("    depositEvidence: \"lookup\",\n");
+    }
     if a.callback_auth.is_some() {
         // How the runtime's callback handler reads and checks this binding (ADR-0068).
         out.push_str("    callbacks: rail.callbackReader(),\n");

@@ -8,8 +8,8 @@ use nolos_span::Span;
 
 use crate::lex::malformed;
 use crate::model::{
-    Adapter, AsyncMode, Custody, Endpoint, Field, Idempotency, Json, KeyFormat, OpDef, Param,
-    ParamTy, Response, Variant,
+    Adapter, AsyncMode, Custody, DepositEvidence, Endpoint, Field, Idempotency, Json, KeyFormat,
+    OpDef, Param, ParamTy, Response, Variant,
 };
 use crate::parse::{EndpointKind, RawClause, RawFile, RawJson, RawOp, SettingV, Spanned};
 
@@ -93,6 +93,7 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
     let mut idempotency_retention_ms = None;
     let mut key_header = None;
     let mut key_format = KeyFormat::AsIs;
+    let mut deposit_evidence = DepositEvidence::Deposit;
     let mut undecided = Vec::new();
     let mut callback_auth = None;
     let mut callback_url = None;
@@ -189,6 +190,13 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
                 "write `key_format = uuid_v4` for a rail that wants a UUID v4 request id \
                  (ADR-0072)",
             ),
+            ("deposit_evidence", SettingV::Idents(v)) if v.len() == 1 && v[0] == "lookup" => {
+                deposit_evidence = DepositEvidence::Lookup;
+            }
+            ("deposit_evidence", SettingV::Idents(v)) if v.len() == 1 && v[0] == "deposit" => {
+                deposit_evidence = DepositEvidence::Deposit;
+            }
+            ("deposit_evidence", _) => wrong(&mut cx, "`deposit` or `lookup`"),
             ("callback_auth", v) => callback_auth = callback::auth(&mut cx, vspan, v),
             ("callback_header", v) => callback_url = callback::url(&mut cx, vspan, v),
             _ => cx.bad(
@@ -262,6 +270,20 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
     if key_format == KeyFormat::UuidV4 {
         key_in_requests(&mut cx, &ops);
     }
+    if deposit_evidence == DepositEvidence::Lookup
+        && !ops.iter().any(|(o, _)| o.custody == Custody::Internal)
+    {
+        if let Some(s) = raw.settings.iter().find(|s| s.name.v == "deposit_evidence") {
+            cx.bad(
+                s.value.span,
+                format!(
+                    "`deposit_evidence = lookup` on adapter `{name}`, which has no collection \
+                     (`custody = internal`)"
+                ),
+                "nothing for it to apply to",
+            );
+        }
+    }
     callback::url_token_needs_header(
         &mut cx,
         &raw.settings,
@@ -291,6 +313,7 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
             idempotency_retention_ms: ret,
             key_header,
             key_format,
+            deposit_evidence,
             undecided,
             callback_auth,
             callback_url: callback_url.unwrap_or_default(),

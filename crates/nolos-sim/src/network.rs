@@ -268,9 +268,14 @@ pub(crate) fn reconcile(w: &mut World, d: &Delivered, outcome: Value) -> Result<
     let Some(cause) = cause else {
         return Ok(outcome);
     };
-    let detail = w.ledger.deposit_detail(&d.hold, tag);
-    if w.ledger.exception(&d.hold, cause, detail.clone()).is_some() {
-        w.emit("deposit_mismatch", mismatch_payload(&d.hold, cause, detail));
+    // ADR-0073: on a `deposit_evidence = lookup` rail, nothing deposited yet is no exception;
+    // the lookup that confirms the commit records the deposit.
+    let by_lookup = cause == "committed_without_deposit" && w.rails.deposit_by_lookup(&d.binding);
+    if !by_lookup {
+        let detail = w.ledger.deposit_detail(&d.hold, tag);
+        if w.ledger.exception(&d.hold, cause, detail.clone()).is_some() {
+            w.emit("deposit_mismatch", mismatch_payload(&d.hold, cause, detail));
+        }
     }
     if tag == "Aborted" {
         return Ok(outcome);

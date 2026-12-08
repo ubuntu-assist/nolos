@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0913]: `deposit_evidence = lookup` on adapter `Test_Rail`, which has no collection (`custody = internal`)
+  --> tests/rails/fail/N0913_deposit_evidence_without_collection.rail.nolos:7:22
+  |
+7 |   deposit_evidence = lookup
+  |                      ^^^^^^ nothing for it to apply to
+  |
+  = help: see the adapter grammar in `docs/02-grammar.md` §7.2 (ADR-0037)

@@ -7,6 +7,14 @@ use crate::value::{HoldRef, Value};
 use super::{Marks, Rails};
 
 impl Rails {
+    /// Whether `binding`'s adapter takes our own lookup's `Committed` as a collection's deposit
+    /// (`deposit_evidence = lookup`, ADR-0073): its rail then reports no deposit by itself.
+    pub fn deposit_by_lookup(&self, binding: &str) -> bool {
+        self.adapters
+            .get(binding)
+            .is_some_and(|a| a.deposit_evidence == nolos_rails::DepositEvidence::Lookup)
+    }
+
     /// The adapter's `abort_final_after`, in milliseconds, when its failures are not final at once
     /// (`aborts_final = false`, A1′).
     pub fn abort_final_after(&self, binding: &str) -> Option<i128> {

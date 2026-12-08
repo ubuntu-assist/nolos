@@ -3,6 +3,14 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **MTN collections post on our own lookup (ADR-0073, R1).** An adapter may set
+  `deposit_evidence = lookup`. A `Committed` answer to our own authenticated lookup is then the
+  collection's deposit, recorded for the whole amount under the rail's reference. The request's
+  answer and callbacks are never evidence. `Ledger.settledCollections` (all three stores) and
+  `reconcileCollections` compare each day's settled collections with the rail's record, opening
+  a `collection_reconciliation` exception on any mismatch. The pilot's MTN adapter sets it, and
+  `examples/pilot/host/reconcile.ts` runs the daily check. The simulator records the deposit the
+  same way.
 - **Pilot readiness, phase 1 (prompt 43; `docs/pilot-readiness.md`).** The pilot runs 1,000
   times on the simulator under random faults, crashes and callbacks of every kind
   (`tests/pilot_campaign.rs`): 0 failed. `examples/pilot-sandbox` is the pilot in EUR for the

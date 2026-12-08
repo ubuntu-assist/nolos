@@ -2,8 +2,8 @@
 // hand-written segment tables here; the generated ones are exercised in `durable.ts`.
 import { describe, expect, it } from "vitest";
 
-import { Amount, createRuntime, Decimal, DeferScheduler, EscalationQueue, ManualClock, Percent } from "../src/index.js";
-import type { DeferStore, ResolvingLedger, Hold, JournalEntry, JournalSink, Receipt, Runtime, SegmentTable, Status, Step, StoredProbe } from "../src/index.js";
+import { Amount, COLLECTION_RECONCILIATION, createRuntime, Decimal, DeferScheduler, EscalationQueue, ledgerReports, ManualClock, Percent, reconcileCollections } from "../src/index.js";
+import type { Collection, CollectionRecord, DeferStore, ResolvingLedger, Hold, JournalEntry, JournalSink, Money, Receipt, Runtime, SegmentTable, Status, Step, StoredProbe } from "../src/index.js";
 import { issueReceipt } from "../src/internal.js";
 import { migrate } from "../src/postgres/index.js";
 import type { Db } from "../src/postgres/index.js";
@@ -552,6 +552,103 @@ export function schedulerSuite(name: string, make: (clock: ManualClock) => Promi
       await expect(
         a.schedule(ledger, { deferId: "nope", probe: { binding: "b", key: "k" }, captured: [], everyMs: 1, until: 2 }),
       ).rejects.toThrow("no arms for defer nope");
+    });
+
+    // ADR-0073: a collection on a rail whose deposit evidence is our own lookup.
+    async function collectionSetup(byLookup: boolean) {
+      const clock = new ManualClock(1_000);
+      const s = await make(clock);
+      const status = new FakeStatus();
+      const merchant = await s.ledger.openWallet("merchant", []);
+      const segments: SegmentTable<never> = {
+        "pay_0$committed": one(async (rt, [coll, receipt]) => {
+          const money = await rt.ledger.post(coll as Collection, receipt as Receipt);
+          await rt.ledger.credit(merchant, money as Money);
+        }),
+        "pay_0$aborted": one(async (rt, [coll, why]) => {
+          await rt.ledger.void(coll as Collection, why as never);
+        }),
+        "pay_0$timeout": one(async (rt, [coll]) => {
+          await rt.ledger.escalate(coll as Collection);
+        }),
+      };
+      const lookups: Status[] = [];
+      const rails = {
+        mtn: {
+          status: async () => lookups.shift() ?? { tag: "Unknown" },
+          operations: () => ["requesttopay"],
+          ...(byLookup ? { depositEvidence: "lookup" as const } : {}),
+        },
+      };
+      let rt: Runtime<never> | undefined;
+      const w = new DeferScheduler<never>({ store: s.store, segments, runtime: () => rt as Runtime<never>, status, workerId: "w", leaseMs: 1_000 });
+      rt = createRuntime<never>({ ledger: s.ledger, journal: s.journal, rails: rails as never, defers: w, clock, segments, notify: { sms: async () => undefined } }) as Runtime<never>;
+      const coll = await s.ledger.expect("mtn", xaf(300n), { expiresAt: 1_200_000 });
+      await s.ledger.transaction(async (tx) => {
+        await tx.markPending(coll, { binding: "mtn", key: "k1", requestHash: "h" });
+        return w.schedule(tx, { deferId: "pay_0", probe: { binding: "mtn", key: "k1", holdId: coll.id }, captured: [coll], everyMs: 30_000, until: 1_200_000 });
+      });
+      return { clock, s, status, merchant, w, coll, rails, lookups };
+    }
+
+    it("posts a collection on our own committed lookup when that is its deposit evidence (ADR-0073)", async () => {
+      const { clock, s, status, merchant, w, coll } = await collectionSetup(true);
+      clock.advance(30_000);
+      status.answers.push({ tag: "Committed", value: issueReceipt(coll.id, "fin-1", xaf(300n)) });
+      expect(await w.runDue()).toMatchObject({ done: 1 });
+      expect(await s.ledger.state(coll)).toBe("Posted");
+      expect(await s.ledger.collectionDeposit(coll.id)).toEqual({ expected: xaf(300n), deposited: xaf(300n) });
+      expect((await s.ledger.balance(merchant, "XAF")).minor).toBe(300n);
+      // Bound to the key and its hold: listed settled, under the rail's reference.
+      expect(await s.ledger.settledCollections("mtn", 0, clock.now() + 1)).toEqual([
+        { holdId: coll.id, key: "k1", railRef: "fin-1", amount: xaf(300n), receivedAt: clock.now() },
+      ]);
+      expect(await s.ledger.settledCollections("mtn", clock.now() + 1, clock.now() + 2)).toEqual([]);
+      expect(await s.ledger.settledCollections("other", 0, clock.now() + 1)).toEqual([]);
+      // A second identical lookup answer would record nothing twice: the deposit is per reference.
+      expect((await s.entries()).filter((e) => e.kind === "deposit_mismatch")).toHaveLength(0);
+    });
+
+    it("waits for a deposit when the lookup is not deposit evidence (ADR-0044 decision 6)", async () => {
+      const { clock, s, status, w, coll } = await collectionSetup(false);
+      clock.advance(30_000);
+      status.answers.push({ tag: "Committed", value: issueReceipt(coll.id, "fin-1", xaf(300n)) });
+      expect(await w.runDue()).toMatchObject({ rescheduled: 1 });
+      expect(await s.ledger.state(coll)).toBe("Pending");
+      expect(await s.ledger.collectionDeposit(coll.id)).toEqual({ expected: xaf(300n), deposited: xaf(0n) });
+      expect(await s.ledger.settledCollections("mtn", 0, clock.now() + 1)).toEqual([]);
+      expect((await s.entries()).filter((e) => e.kind === "deposit_mismatch").map((e) => (e.payload as { cause: string }).cause)).toEqual(["committed_without_deposit"]);
+    });
+
+    it("reconciles settled collections daily: a match changes nothing, a contradiction opens one exception, and the A1 report one more (ADR-0073, ADR-0065)", async () => {
+      const { clock, s, status, w, coll, rails, lookups } = await collectionSetup(true);
+      clock.advance(30_000);
+      status.answers.push({ tag: "Committed", value: issueReceipt(coll.id, "fin-1", xaf(300n)) });
+      await w.runDue();
+      const day = { ledger: s.ledger, journal: s.journal, rails, binding: "mtn", from: 0, to: clock.now() + 1 };
+      // The rail's own lookup, asked again: it agrees.
+      lookups.push({ tag: "Committed", value: issueReceipt(coll.id, "fin-1", xaf(300n)) });
+      expect(await reconcileCollections(day)).toEqual({ checked: 1, matched: 1, mismatched: [], unconfirmed: [] });
+      // It says nothing (a 5xx): unconfirmed, no exception.
+      expect(await reconcileCollections(day)).toMatchObject({ checked: 1, matched: 0, unconfirmed: [{ holdId: coll.id, key: "k1" }] });
+      // The rail's report now says it failed: one exception, journaled once, however often it runs.
+      const failed = async (): Promise<CollectionRecord> => ({ tag: "Aborted", reason: "FAILED" });
+      for (let i = 0; i < 2; i += 1) {
+        expect(await reconcileCollections({ ...day, records: failed })).toMatchObject({ checked: 1, matched: 0, mismatched: [{ holdId: coll.id, key: "k1", said: "Aborted (FAILED)" }] });
+      }
+      const entries = await s.entries();
+      expect(entries.filter((e) => e.kind === "collection_reconciliation_mismatch")).toHaveLength(1);
+      const queue = new EscalationQueue({ ledger: s.ledger as unknown as ResolvingLedger, journal: s.journal, policy: { secondApproverAbove: {}, destinations: {} } });
+      const open = await queue.list("open");
+      expect(open.map((e) => [e.kind, (e.payload as { context?: { cause?: string } }).context?.cause])).toEqual([["exception", COLLECTION_RECONCILIATION]]);
+      // A1: the rail reports the posted collection failed. The contradiction is journaled and
+      // escalated as ADR-0065 says; no money moves.
+      const pages: string[] = [];
+      await ledgerReports(s.ledger, s.journal, clock, { page: async (id) => void pages.push(id) }).reported("mtn", "k1", "Aborted");
+      expect((await s.entries()).filter((e) => e.kind === "rail_contradiction")).toHaveLength(1);
+      expect(await s.ledger.state(coll)).toBe("Posted");
+      expect((await queue.list("open")).map((e) => (e.payload as { context?: { cause?: string } }).context?.cause ?? e.kind).sort()).toEqual([COLLECTION_RECONCILIATION, "rail_contradiction"]);
+      expect(pages).toHaveLength(1);
     });
 
     it("lists escalations for humans", async () => {

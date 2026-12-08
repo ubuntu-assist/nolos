@@ -457,7 +457,9 @@ impl Rails {
                 *b += m;
             }
         }
-        if r.internal {
+        // ADR-0073: a rail whose deposit evidence is our lookup reports no deposit by itself, so
+        // no deposit fault applies to it.
+        if r.internal && !self.deposit_by_lookup(binding) {
             // A deposit fault applies to a collection's committed request only.
             if let Some(name) = deposit_name(r.deposit.as_ref()) {
                 self.used.insert((binding.to_owned(), name));

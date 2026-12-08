@@ -35,6 +35,11 @@ export interface RailClient {
   operations?(): readonly string[];
   /** How its callbacks are checked and read, for an adapter with callbacks (ADR-0068). */
   readonly callbacks?: CallbackReader;
+  /**
+   * `deposit_evidence = lookup` (ADR-0073): a `Committed` from our own lookup of a collection's
+   * key records its deposit, bound to the key and its hold. Absent: deposits come from the rail.
+   */
+  readonly depositEvidence?: "lookup";
 }
 
 /** An adapter's `not_found_final_after` and `idempotency_retention`, in milliseconds. */

@@ -392,7 +392,9 @@ DURATION   = DIGIT { DIGIT | "_" } ( "ms" | "s" | "m" | "h" | "d" ) ;
 - **Settings:** `idempotency` (`replay` or `reject`), `async` (`callback`, `poll`, or both with
   `|`), `timeout`, `max_status_polls`, `aborts_final` (`true` by default),
   `abort_final_after`, `not_found_final_after`, `idempotency_retention`, `key_header`,
-  `key_format` (`as_is` or `uuid_v4`, N0925), `callback_auth`, `callback_header`. Any other
+  `key_format` (`as_is` or `uuid_v4`, N0925), `callback_auth`, `callback_header`,
+  `deposit_evidence` (`deposit` or `lookup`, only with a `custody = internal` operation;
+  ADR-0073). Any other
   name, or one given twice, is N0913. `timeout`, `aborts_final`, `abort_final_after`,
   `not_found_final_after` and `idempotency_retention` may be written `undecided(<value>)`: a
   provisional value, used as written, that a production `connect()` refuses; any other setting

@@ -12,6 +12,7 @@ import { Amount, bearerToken, BearerTokenError, HttpRail, ManualClock, reference
 import type { Fetch, Hold, RailSpec } from "../src/index.js";
 import { MTN_ENV, MtnConfigError, mtnRail, productEnv } from "../../../examples/pilot/host/mtn.js";
 import { EnvFileError, parseEnvFile, withSandboxEnvFile } from "../../../examples/pilot/host/env-file.js";
+import { previousUtcDay } from "../../../examples/pilot/host/reconcile.js";
 
 const VECTORS = fileURLToPath(new URL("../../../tests/vectors/reference_id.json", import.meta.url));
 const reports = { reported: async () => undefined };
@@ -276,5 +277,13 @@ describe("the sandbox env file (examples/pilot/host/env-file.ts)", () => {
     const f = file(sandbox, 0o644);
     expect(() => withSandboxEnvFile({}, f)).toThrow(EnvFileError);
     expect(() => withSandboxEnvFile({}, f)).not.toThrow(/file-secret/);
+  });
+});
+
+describe("the pilot's daily collection reconciliation (examples/pilot/host/reconcile.ts)", () => {
+  it("checks the UTC day before", () => {
+    const day = 86_400_000;
+    expect(previousUtcDay(3 * day + 5)).toEqual({ from: 2 * day, to: 3 * day });
+    expect(previousUtcDay(3 * day)).toEqual({ from: 2 * day, to: 3 * day });
   });
 });

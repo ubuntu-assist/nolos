@@ -216,9 +216,11 @@ function delivered(step: { tag: string; hold?: Hold | Collection; probe?: HoldPr
  * ADR-0025 H4, ADR-0044 decision 6: a collection is `Committed` only with its whole deposit
  * recorded; otherwise the program gets `Unknown`, and a reconciliation exception is opened. An
  * abort for a collection that has a deposit opens one too. Runs in the transaction the outcome is
- * delivered to.
+ * delivered to. On a `deposit_evidence = lookup` rail (`byLookup`, ADR-0073) a `Committed` answer
+ * with nothing deposited is no exception: it is `Unknown`, and the lookup that confirms it
+ * records the deposit.
  */
-async function reconcile(tx: Ledger, journal: JournalSink, d: Delivered, outcome: unknown): Promise<unknown> {
+async function reconcile(tx: Ledger, journal: JournalSink, d: Delivered, outcome: unknown, byLookup: boolean): Promise<unknown> {
   const o = outcome as { tag?: string; value?: unknown; amountMismatch?: true };
   if (o.tag === "Unknown" && o.amountMismatch === true) {
     // ADR-0023, ADR-0047 decision 5: a commit for another amount is a reconciliation exception.
@@ -246,6 +248,11 @@ async function reconcile(tx: Ledger, journal: JournalSink, d: Delivered, outcome
   if (cause === undefined) {
     return outcome;
   }
+  const reference = (o.value as { reference?: unknown } | undefined)?.reference;
+  const probe = () => ({ tag: "Unknown", value: issueHoldProbe(d.holdId, d.binding, d.key, d.op, dep.expected, typeof reference === "string" ? reference : undefined) });
+  if (byLookup && cause === "committed_without_deposit") {
+    return probe();
+  }
   const detail = journalValue({ expected: dep.expected, deposited: dep.deposited, report: o.tag }) as JsonValue;
   if ((await tx.exception(d.holdId, cause, detail)) !== undefined) {
     await journal.emit("deposit_mismatch", journalValue({ holdId: d.holdId, cause, expected: dep.expected, deposited: dep.deposited, report: o.tag }) as JsonValue);
@@ -253,8 +260,7 @@ async function reconcile(tx: Ledger, journal: JournalSink, d: Delivered, outcome
   if (o.tag === "Aborted") {
     return outcome;
   }
-  const reference = (o.value as { reference?: unknown } | undefined)?.reference;
-  return { tag: "Unknown", value: issueHoldProbe(d.holdId, d.binding, d.key, d.op, dep.expected, typeof reference === "string" ? reference : undefined) };
+  return probe();
 }
 
 /** Opens the `commit_amount_mismatch` exception of `holdId`, once, and journals it. */
@@ -325,7 +331,7 @@ export class Dispatcher<Rails> {
         }
       }
       // The outcome the step waited on, checked against deposits in this transaction.
-      const inputs = check === undefined ? given : [...given.slice(0, -1), await reconcile(tx, journal, check, given.at(-1))];
+      const inputs = check === undefined ? given : [...given.slice(0, -1), await reconcile(tx, journal, check, given.at(-1), (this.d.rt.rails as Record<string, RailClient | undefined>)[check.binding]?.depositEvidence === "lookup")];
       const dups = new Set<string>();
       const ledger = duplicates(run !== undefined && w !== undefined ? tracking(tx, (h) => w.track(run.id, h)) : tx, dups);
       const notify: Notifier = {

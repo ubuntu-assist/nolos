@@ -93,6 +93,7 @@ export function connect(binding: string, options: HttpRailOptions): MtnMomo_v1 {
     status: (probe) => rail.status(probe),
     transfer: (hold, to, key) => rail.call("transfer", [hold, to, key]),
     requesttopay: (c, payer, key) => rail.call("requesttopay", [c, payer, key]),
+    depositEvidence: "lookup",
     callbacks: rail.callbackReader(),
   };
 }

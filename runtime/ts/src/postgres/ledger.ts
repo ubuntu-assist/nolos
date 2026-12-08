@@ -4,7 +4,7 @@ import { invariant, NolosInternalError, SplitFailed } from "../errors.js";
 import { Abort, HoldProbe, Insufficient, Probe, Receipt, Reason, unuseEvidence, useEvidence } from "../evidence.js";
 import { AccountRef, Collection, Hold, HoldState, WalletRef } from "../hold.js";
 import { canonicalize, JsonValue } from "../jcs.js";
-import { DepositResult, Destination, Escalation, KeyHold, Ledger, Page } from "../ledger.js";
+import { DepositResult, Destination, Escalation, KeyHold, Ledger, Page, SettledCollection } from "../ledger.js";
 import type { Entry } from "../memory-state.js";
 import { ISSUE, Money, Remainder, spend, unspend } from "../money.js";
 import { err, ok, Result } from "../outcome.js";
@@ -629,6 +629,27 @@ export class PostgresLedger implements Ledger, ResolutionStore {
       if (r.kind === "hold") {
         await h.move(sql, `hold:${hold.id}`, r.source, r.currency, BigInt(r.amount));
       }
+    });
+  }
+
+  async settledCollections(binding: string, from: number, to: number): Promise<readonly SettledCollection[]> {
+    return this.run(async (_, sql) => {
+      const rows = await sql.query<{ id: string; key: string; rail_ref: string; currency: string; scale: number; amount: string; at: string }>(
+        `SELECT h.id, h.idem_key AS key, d.rail_ref, h.currency, h.scale, h.amount_minor::text AS amount,
+                d.received_at::text AS at
+         FROM deposits d JOIN holds h ON h.id = d.hold_id
+         WHERE d.binding = $1 AND h.kind = 'collection' AND h.state = 'Posted' AND h.idem_key IS NOT NULL
+           AND d.received_at >= $2 AND d.received_at < $3
+         ORDER BY d.received_at, h.id`,
+        [binding, from, to],
+      );
+      return rows.map((r) => ({
+        holdId: r.id,
+        key: r.key,
+        railRef: r.rail_ref,
+        amount: Amount.of(BigInt(r.amount), r.currency.trim(), Number(r.scale)),
+        receivedAt: Number(r.at),
+      }));
     });
   }
 

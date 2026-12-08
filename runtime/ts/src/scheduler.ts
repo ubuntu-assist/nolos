@@ -328,6 +328,11 @@ export class DeferScheduler<Rails = never> implements Defers {
         await refuse(arm);
         return "refused" as const;
       }
+      // ADR-0073: on a rail whose deposit evidence is our own lookup, this lookup's `Committed`
+      // records the collection's deposit, bound to its key and hold, before the check below.
+      if (arm === "committed" && payload instanceof Receipt) {
+        await this.depositFromLookup(tx, row, payload);
+      }
       // ADR-0044 decision 6: a collection's report against its recorded deposit.
       const mismatch = await this.deposits(tx, journal, row, arm);
       return mismatch === "unknown" ? ("unknown" as const) : ("run" as const);
@@ -396,6 +401,29 @@ export class DeferScheduler<Rails = never> implements Defers {
       }
     }
     return arm === "committed" && !full ? "unknown" : "ok";
+  }
+
+  /**
+   * ADR-0073: records the deposit a `deposit_evidence = lookup` rail's `Committed` lookup stands
+   * for: the collection's whole amount, under the rail's reference (or `lookup:<key>` when it
+   * gave none), for the row's key, so it attributes to that key's hold only. Once: a deposit is
+   * recorded once per reference, and a collection already deposited records nothing.
+   */
+  private async depositFromLookup(tx: Ledger, row: DeferRow, receipt: Receipt): Promise<void> {
+    const { binding, key, holdId } = row.probe;
+    const client = (this.rt.rails as Record<string, RailClient | undefined>)[binding];
+    if (client?.depositEvidence !== "lookup" || holdId === undefined || receipt.holdId !== holdId) {
+      return;
+    }
+    const dep = await tx.collectionDeposit(holdId);
+    if (dep === undefined || dep.deposited.minor !== 0n) {
+      return;
+    }
+    const reference = receipt.reference === "" ? `lookup:${key}` : receipt.reference;
+    if (await tx.depositRecorded(binding, reference)) {
+      return;
+    }
+    await tx.recordDeposit(binding, reference, dep.expected, key);
   }
 
   /**

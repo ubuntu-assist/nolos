@@ -4273,6 +4273,72 @@ mark a setting provisional, and credentials that differ by operation.
 - Provisional settings are conservative and refused in production.
 - A 401 or a 202 without a body is `Unknown`, never `Aborted`.
 
+## ADR-0073 — MTN collections: our own lookup is the deposit evidence, reconciled daily
+**Status:** Accepted (pilot readiness follow-ups, R1)
+**Context:** A collection is `Committed` only once its whole deposit is recorded (ADR-0025 H4,
+ADR-0044 decision 6). MTN's Open API has nothing that reports a deposit into our Collection
+account apart from the request's own status. So in the sandbox, 20 of 20 SUCCESSFUL merchant
+payments escalated with `no_deposit_by_until` (`docs/pilot-readiness.md` R1). A `url_token`
+callback is not signed, so it is never evidence (ADR-0071).
+
+MTN's public documentation says:
+- `POST /collection/v1_0/requesttopay` is answered `202 Accepted`. The result is read with
+  `GET /collection/v1_0/requesttopay/{X-Reference-Id}`, and that request carries our
+  subscription key and our own bearer token (momodeveloper.mtn.com, API documentation, Collection).
+- A request to pay stays `PENDING` until the payer approves or declines it, or it times out
+  (`EXPIRED`). The callback is sent once, when the request reaches a final state (`SUCCESSFUL` or
+  `FAILED`), and is never retried; a partner that misses it polls the status
+  (https://momodeveloper.mtn.com/api-documentation/callback,
+  https://momoapi.mtn.co.rw/api-documentation/use-cases/).
+
+The user gave a documented 5-minute approval window (MTN Rwanda), and 5 to 15 minutes reported
+across countries. A web search on 2026-12-08 found no page stating either figure, so they are
+recorded here as the user's report. They set the merchant hold expiry (ADR-0074).
+
+**Decision:**
+1. **`deposit_evidence = lookup`.** This adapter setting (`deposit` by default) may be given
+   only to an adapter with a collection (`custody = internal`); otherwise it is N0913. With
+   `lookup`:
+   - a `Committed` answer to our own authenticated lookup is the collection's deposit. The
+     lookup is the reconciliation's `status`, under our key (`X-Reference-Id`), answering about
+     that key's hold (ADR-0038).
+   - The deposit is recorded in the transaction that applies the arm, with `recordDeposit`. It
+     is recorded for the hold's whole amount, under the rail's reference (`lookup:<key>` when
+     there is none), and bound to the key and the hold. It is recorded only if nothing is
+     deposited yet.
+   - A committed amount other than the hold's is still `Unknown` (`amountMismatch`, ADR-0047
+     decision 5). It is never a deposit.
+2. **Direct answers and callbacks are not evidence.** The answer to the request itself, and any
+   callback, never record a deposit. On such an adapter, a `Committed` request answer without a
+   deposit stays `Unknown`, as before. It opens no `committed_without_deposit` exception,
+   because the lookup that follows is expected to settle it. If nothing confirms by `until`,
+   the escalation is unchanged (`no_deposit_by_until`). `url_token` callbacks stay wake-ups
+   only (ADR-0071).
+3. **Daily reconciliation.** `reconcileCollections({ ledger, journal, rails, binding, from, to,
+   records? })` compares every collection the ledger settled in a window
+   (`Ledger.settledCollections`, on all three stores) with the rail's own record. That record
+   is the host's statement where the rail has one. Otherwise it is the same lookup, asked
+   again.
+   - A record that disagrees (`Aborted`, or another amount) opens one `collection_reconciliation`
+     exception on the collection and journals `collection_reconciliation_mismatch` once.
+   - `Unknown` opens nothing, and the collection is reported unconfirmed.
+   - No money moves.
+   - `examples/pilot/host/reconcile.ts` runs it each day for the UTC day before. MTN has no
+     Collection transaction report, and the account balance moves with sweeps, so the pilot
+     compares by lookup.
+4. **A lookup that later contradicts** (MTN says `FAILED` for a posted collection) is a rail
+   contradiction: a `rail_contradiction` exception with one page (ADR-0065). The daily run opens
+   its own `collection_reconciliation` exception as well.
+5. **The simulator** records the deposit the same way, emits no deposit events for such an
+   adapter, and reports the deposit faults (`excess_deposit`, `deposit_mismatch`) as not applied
+   to it.
+
+**Guarantees affected:** A collection is still never `Committed` without evidence of its whole
+deposit. What counts as that evidence on a `lookup` adapter is now the rail's authenticated
+answer about our own request. The risk is a rail that says SUCCESSFUL and does not credit our
+account. The daily reconciliation and contradiction detection exist to find that case, and
+until pilot data shows it does not happen, it is accepted for MTN.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

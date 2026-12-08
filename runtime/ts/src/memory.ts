@@ -3,7 +3,7 @@ import { Clock, systemClock } from "./clock.js";
 import { invariant, NolosInternalError, SplitFailed } from "./errors.js";
 import { Abort, HoldProbe, Insufficient, Probe, Receipt, Reason, unuseEvidence, useEvidence } from "./evidence.js";
 import { AccountRef, Collection, Hold, HoldState, WalletRef } from "./hold.js";
-import { DepositResult, Destination, Escalation, KeyHold, Ledger, Page } from "./ledger.js";
+import { DepositResult, Destination, Escalation, KeyHold, Ledger, Page, SettledCollection } from "./ledger.js";
 import { ISSUE, Money, Remainder, spend, unspend } from "./money.js";
 import { err, ok, Result } from "./outcome.js";
 import { Quote } from "./quote.js";
@@ -637,7 +637,8 @@ export class InMemoryLedger implements Ledger, ResolutionStore {
       if (seen !== undefined) {
         // At-least-once callbacks: the same deposit is recorded once (ADR-0025).
         invariant(seen.attributed.add(seen.unattributed).equals(amount), `deposit ${railRef} changed`);
-        return seen;
+        const { receivedAt: _at, ...result } = seen;
+        return result;
       }
       this.move(`external:${binding}`, `K:${binding}`, amount.currency, amount.minor);
       let left = amount.minor;
@@ -674,9 +675,23 @@ export class InMemoryLedger implements Ledger, ResolutionStore {
         attributed: Amount.of(amount.minor - left, amount.currency, amount.scale),
         unattributed: Amount.of(left, amount.currency, amount.scale),
       };
-      this.st.s.deposits.set(k, result);
+      this.st.s.deposits.set(k, { ...result, receivedAt: this.clock.now() });
       return result;
     });
+  }
+
+  async settledCollections(binding: string, from: number, to: number): Promise<readonly SettledCollection[]> {
+    await this.gate();
+    const out: SettledCollection[] = [];
+    for (const [k, d] of this.st.s.deposits) {
+      const at = d.receivedAt;
+      const id = d.collection;
+      if (!k.startsWith(`${binding}|`) || id === undefined || at === undefined || at < from || at >= to) continue;
+      const h = this.st.s.holds.get(id);
+      if (h === undefined || h.kind !== "collection" || h.state !== "Posted" || h.key === undefined) continue;
+      out.push({ holdId: id, key: h.key, railRef: k.slice(binding.length + 1), amount: Amount.of(h.minor, h.currency, h.scale), receivedAt: at });
+    }
+    return out.sort((a, b) => a.receivedAt - b.receivedAt || (a.holdId < b.holdId ? -1 : a.holdId > b.holdId ? 1 : 0));
   }
 
   async settle(binding: string, amount: Amount): Promise<Result<Money, Insufficient>> {

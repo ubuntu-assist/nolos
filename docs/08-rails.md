@@ -308,6 +308,11 @@ resolution's `final_status` lookup go through it, and callbacks (P1.3) will too.
   - Answers: `SUCCESSFUL`, `FAILED` and `PENDING` map to `Committed`, `Aborted` and `Unknown`.
     The request's `202` with no body is `Unknown`.
   - Its timing and finality settings are `undecided` until MTN answers.
+  - `deposit_evidence = lookup` (ADR-0073). A `SUCCESSFUL` from our own authenticated lookup of
+    the `X-Reference-Id` records the collection's deposit, for the whole amount, under MTN's
+    reference. The request's answer and callbacks never do. `reconcileCollections` compares
+    each day's settled collections with MTN's record again, and opens a
+    `collection_reconciliation` exception on any mismatch (`examples/pilot/host/reconcile.ts`).
   - `examples/pilot/host/mtn.ts` reads the credentials from environment variables: one
     subscription key, API user and API key per product, the target environment, the callback
     host and a callback secret. Each binding's secret is derived from that one.

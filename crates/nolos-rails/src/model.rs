@@ -29,6 +29,8 @@ pub struct Adapter {
     /// How the key is written where the rail sees it: `key_header` and `{key}` in paths
     /// (ADR-0072).
     pub key_format: KeyFormat,
+    /// What records a collection's deposit (ADR-0073).
+    pub deposit_evidence: DepositEvidence,
     /// The settings written `undecided(<value>)`: provisional, refused by a production
     /// `connect()` (ADR-0072 decision 2). In file order.
     pub undecided: Vec<String>,
@@ -45,6 +47,17 @@ impl Adapter {
     pub fn op(&self, name: &str) -> Option<&OpDef> {
         self.ops.iter().find(|o| o.name == name)
     }
+}
+
+/// `deposit_evidence = …` (ADR-0073): what records a collection's deposit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DepositEvidence {
+    /// A deposit the rail reports into our account, by itself (the default, ADR-0025 H4).
+    #[default]
+    Deposit,
+    /// Our own lookup of the key answering `Committed`: the rail that holds the money for us
+    /// (MTN's Collection account) reports no deposits apart from it. A callback stays a wake-up.
+    Lookup,
 }
 
 /// `key_format = …` (ADR-0072 decision 1).

@@ -24,6 +24,9 @@ adapter MtnMomo_v1 {
   // registered in advance (sandbox: providerCallbackHost; production: the merchant portal).
   callback_auth = url_token // ADR-0071: a secret token per transaction in the URL; never evidence
   callback_header = "X-Callback-Url"
+  // ADR-0073: MTN reports no deposit into our Collection account apart from the request's own
+  // status. A SUCCESSFUL from our own authenticated lookup of the X-Reference-Id is the deposit.
+  deposit_evidence = lookup
 
   op transfer(hold: Hold<C, h>, to: Msisdn, key: IdemKey) -> Outcome<h>
     custody = outbound // Committed: the funds have left our disbursement account

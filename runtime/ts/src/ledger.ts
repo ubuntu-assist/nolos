@@ -30,6 +30,18 @@ export interface Page {
 export type Destination = WalletRef | AccountRef;
 
 /** What a deposit on a collection account did (ADR-0025 decision 3). */
+/** A collection settled by its deposit (ADR-0073): what the daily reconciliation checks. */
+export interface SettledCollection {
+  readonly holdId: string;
+  /** The key its request was sent under. */
+  readonly key: string;
+  /** The deposit's rail reference. */
+  readonly railRef: string;
+  readonly amount: Amount;
+  /** When its deposit was recorded. */
+  readonly receivedAt: number;
+}
+
 export interface DepositResult {
   /** The collection it counts for, if one was open. */
   readonly collection?: string;
@@ -154,6 +166,11 @@ export interface Ledger {
    * (ADR-0049); with no key, or a key that names no open collection, it goes to `U(K)`.
    */
   recordDeposit(binding: string, railRef: string, amount: Amount, key: string | undefined): Promise<DepositResult>;
+  /**
+   * The `Posted` collections on `binding` whose deposit was recorded in `[from, to)`, oldest
+   * first (ADR-0073): what the daily reconciliation compares with the rail's records.
+   */
+  settledCollections(binding: string, from: number, to: number): Promise<readonly SettledCollection[]>;
   /** Takes `amount` out of `binding`'s collection account, within `W(K) − owed(K) − U(K)`. */
   settle(binding: string, amount: Amount): Promise<Result<Money, Insufficient>>;
   /** What `of` holds in `currency`, outside holds. */

@@ -43,7 +43,8 @@ export interface State {
   balances: Map<string, bigint>;
   entries: Entry[];
   holds: Map<string, HoldRecord>;
-  deposits: Map<string, DepositResult>;
+  /** By `binding|railRef`; `receivedAt` is when it was recorded (ADR-0073). */
+  deposits: Map<string, DepositResult & { readonly receivedAt?: number }>;
   unattributed: Unattributed[];
   suspense: { currency: string; minor: bigint; escalation: string; originTx: number; status: "open" | "released"; destination?: string }[];
   escalations: Escalation[];
