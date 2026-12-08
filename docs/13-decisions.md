@@ -4107,6 +4107,41 @@ Three points are not settled by ADR-0062 or ADR-0068:
 
 **Guarantees affected:** none weakened. A forgery changes nothing but the journal.
 
+## ADR-0070 — The soundness generator draws callbacks
+**Status:** Accepted (prompt 55)
+**Context:** P1.3 asks that the soundness generator draw callbacks, and prompt 55 names six
+kinds: on time, late, early, duplicated, lost and forged. The generated module binds `Momo` to
+the built-in `GsmaMM_v1_2`, which does not call back, or to its non-final copy (ADR-0064).
+"Early" is not a fault: it is a callback that arrives before the request's own answer (D15).
+
+**Decision:**
+1. **Adapters that call back.** `tests/packages/soundness/rails/` holds three copies of the
+   built-in GSMA adapter, `GsmaMM_v1_2_CbHmac`, `GsmaMM_v1_2_CbJws` and `GsmaMM_v1_2_CbMtls`,
+   each with a `callback` clause on both operations (key in `X-CorrelationID`) and signed with
+   one scheme. A case binds `Momo` to the built-in (6 in 11), the non-final copy (2 in 11), or
+   one of the three (1 in 11 each). `Switch` (Mojaloop) does not call back.
+2. **The six kinds.** They come from the faults the generator already draws, plus one facet:
+   - on time: the rail decides at once, and its callback follows its answer;
+   - early: the answer is lost (`timeout`, `http_5xx_but_done`) while the rail decides, so the
+     callback arrives before the runtime learns the fate from an answer or a poll;
+   - late: `late_success`, `late_failure` or `late_success_after_abort`;
+   - duplicated: `duplicate_callback`; lost: `lost_callback`;
+   - forged: `forged_callback` with any of its four kinds, on the forgery facet (ADR-0069),
+     drawn only when `Momo` calls back (1 in 5).
+   Crashes at `commit:callback` come from `crash_after`, as for every other effect.
+3. **What is checked.** Every invariant, crash equivalence and the owned-list check, as for
+   every case (ADR-0049, ADR-0060). On top of them, for a run whose request reached a
+   calling-back `Momo`:
+   - no forged callback was ever recorded;
+   - a forgery that applied was journaled with the reason ADR-0069 gives for its scheme and
+     kind (`callback_repeated` for an `mtls` replay);
+   - under `lost_callback`, no callback on `Momo` was recorded.
+   A run is counted under each kind that applied (from the rail's applied faults, not those
+   drawn). At 1,000 cases or more, a kind no run exercised fails the property; below that, the
+   property fails only if no run reached a calling-back `Momo`.
+
+**Guarantees affected:** none weakened. The property now covers the callback path.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

@@ -153,9 +153,10 @@ callbacks.
 **Built** (prompt 54, ADR-0068). The handler, the three schemes and both URL modes; the record
 and its wake-up on all three stores, with a crash at every point of handling; callbacks as rail
 events in the simulator and in the differential suite. The `forged_callback` simulator fault
-followed (prompt 55, ADR-0069). Not built yet: the soundness generator's drawing of
-callbacks. A forged callback is covered by the handler's tampered, replayed, expired and
-unknown-key tests on each scheme, and can do no more than one extra lookup (D12).
+followed (prompt 55, ADR-0069), and the soundness generator draws callbacks on time, early,
+late, duplicated, lost and forged (prompt 55, ADR-0070). A forged callback is also covered by
+the handler's tampered, replayed, expired and unknown-key tests on each scheme, and can do no
+more than one extra lookup (D12).
 
 **Tests.**
 - Unit tests of the handler:

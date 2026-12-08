@@ -11,6 +11,11 @@ All notable changes per milestone. Format: `## Mx — title (date)` then bullet 
   - A callback already recorded is now journaled `callback_repeated { binding, key }`, so an
     `mtls` replay, which only the dedupe stops, leaves a trace.
   - Two bindings must not share callback credentials (`08` §1).
+- **The soundness generator draws callbacks (ADR-0070).** `Momo` may run one of three GSMA
+  copies that call back (`tests/packages/soundness/`), one per signing scheme, with callbacks on
+  time, early, late, duplicated, lost and forged. Every invariant, crash equivalence and the
+  owned-list check hold; no forgery is ever recorded, each is refused with its scheme's reason,
+  and from 1,000 cases every kind must have run.
 - **Local Postgres gate.** `scripts/pg-test.sh` runs `npm test` against a throwaway Postgres 16
   container, the differential suite included, before every commit.
 - **Corpus entry 2 with real callbacks (P1.5, ADR-0062 D18).** The entry is still rejected

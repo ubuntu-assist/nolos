@@ -1,0 +1,69 @@
+/// The built-in GSMA Mobile Money API v1.2 (subset) under its own name, calling back signed with
+/// `mtls`: `import rails::gsma_cb_mtls`. The soundness generator binds `Momo` to it (ADR-0070).
+adapter GsmaMM_v1_2_CbMtls {
+  idempotency = reject // a duplicate correlation id is rejected: delivered as Unknown
+  async = callback | poll
+  timeout = 3s // worst-case synchronous latency per call (G4, M5)
+  max_status_polls = 20
+  aborts_final = true // a reported failure is final (ADR-0022)
+  not_found_final_after = 60s // a lookup "not found" this long after the request is final (A4)
+  idempotency_retention = 7d // how long the rail remembers a correlation id
+  key_header = "X-CorrelationID" // the idempotency key travels as a header
+  callback_auth = mtls(header = "X-Client-Verified")
+
+  op debit(c: Collection<R, C, h>, payer: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = internal // Committed: the funds are deposited in our collection account
+    http POST "/transactions/type/merchantpay"
+    status GET "/requeststates/{serverCorrelationId}"
+    lookup GET "/responses/{key}"
+    request {
+      amount: c.amount,
+      currency: c.amount.currency,
+      debitParty: [{ key: "msisdn", value: payer }],
+      creditParty: [{ key: "walletid", value: "collection" }],
+    }
+    response {
+      status = $.status,
+      reference = $.objectReference,
+      amount = $.amount,
+      reason = $.errorReason,
+      serverCorrelationId = $.serverCorrelationId,
+    }
+    map_state { "completed" => Committed, "failed" => Aborted, "pending" => Unknown, _ => Unknown }
+    // The PUT to our callback URL echoes the correlation id (ADR-0062 D10).
+    callback {
+      key = header("X-CorrelationID"),
+      status = $.status,
+      reference = $.objectReference,
+      amount = $.amount,
+      reason = $.errorReason,
+    }
+
+  op credit(hold: Hold<C, h>, to: Msisdn, key: IdemKey) -> Outcome<h>
+    custody = outbound // Committed: the funds have left through the rail
+    http POST "/transactions/type/disbursement"
+    status GET "/requeststates/{serverCorrelationId}"
+    lookup GET "/responses/{key}"
+    request {
+      amount: hold.amount,
+      currency: hold.amount.currency,
+      debitParty: [{ key: "walletid", value: "disbursement" }],
+      creditParty: [{ key: "msisdn", value: to }],
+    }
+    response {
+      status = $.status,
+      reference = $.objectReference,
+      amount = $.amount,
+      reason = $.errorReason,
+      serverCorrelationId = $.serverCorrelationId,
+    }
+    map_state { "completed" => Committed, "failed" => Aborted, "pending" => Unknown, _ => Unknown }
+    // The PUT to our callback URL echoes the correlation id (ADR-0062 D10).
+    callback {
+      key = header("X-CorrelationID"),
+      status = $.status,
+      reference = $.objectReference,
+      amount = $.amount,
+      reason = $.errorReason,
+    }
+}

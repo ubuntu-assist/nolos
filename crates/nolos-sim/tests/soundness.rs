@@ -29,7 +29,9 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed, TestCaseError, TestRunner};
 
 mod common;
+mod soundness_cb;
 use common::root;
+use soundness_cb::MomoRail;
 
 /// The seed CI records; `NOLOS_SOUNDNESS_SEED` overrides it.
 const SEED: u64 = 0x4e4f_4c4f_5336;
@@ -114,6 +116,8 @@ struct Fault(&'static str, Option<Arg>);
 enum Arg {
     Ms(i128),
     Xaf(i128),
+    /// A kind, as `forged_callback("replay")` takes it.
+    Kind(&'static str),
 }
 
 /// One case: the flow's body, its arguments, and the faults.
@@ -128,9 +132,9 @@ struct Case {
     gross: Vec<u32>,
     switch: Vec<Fault>,
     momo: Vec<Fault>,
-    /// `Momo` runs `GsmaMM_v1_2_NF`, whose failures are final only `abort_final_after` (2 min)
-    /// after their first report (A1′, ADR-0064), instead of the built-in GSMA adapter.
-    momo_non_final: bool,
+    /// The adapter `Momo` runs: the built-in GSMA adapter, its non-final copy (A1′, ADR-0064),
+    /// or a copy that calls back (ADR-0070).
+    momo_rail: MomoRail,
     process: Vec<Fault>,
     /// After the run, the operations team resolves what it left, with this XAF threshold for
     /// a second approver (ADR-0058, Q-R4); `None`: no resolution.
@@ -265,7 +269,7 @@ fn case() -> impl Strategy<Value = Case> {
         binding_faults(),
         process_faults(),
         prop_oneof![1 => Just(None), 3 => amt().prop_map(Some)],
-        prop_oneof![3 => Just(false), 1 => Just(true)],
+        (soundness_cb::momo_rail(), soundness_cb::forgery()),
     )
         .prop_map(
             |(
@@ -278,7 +282,7 @@ fn case() -> impl Strategy<Value = Case> {
                 momo,
                 process,
                 resolve,
-                momo_non_final,
+                (momo_rail, forgery),
             )| Case {
                 body,
                 within,
@@ -287,8 +291,12 @@ fn case() -> impl Strategy<Value = Case> {
                 net,
                 gross,
                 switch,
-                momo,
-                momo_non_final,
+                // Only an adapter that signs its callbacks can meet a forgery (ADR-0069).
+                momo: match momo_rail {
+                    MomoRail::Calls(_) => momo.into_iter().chain(forgery).collect(),
+                    _ => momo,
+                },
+                momo_rail,
                 process,
                 resolve,
             },
@@ -576,17 +584,7 @@ impl Case {
         let within = self
             .within
             .map_or(String::new(), |d| format!(" within {d}"));
-        let prelude = if self.momo_non_final {
-            PRELUDE
-                .replacen("import rails::gsma\n", "import rails::gsma_nf\n", 1)
-                .replacen(
-                    "rail Momo : GsmaMM_v1_2 {",
-                    "rail Momo : GsmaMM_v1_2_NF {",
-                    1,
-                )
-        } else {
-            PRELUDE.to_owned()
-        };
+        let prelude = self.momo_rail.bind(PRELUDE);
         format!("{prelude}{FLOW}{within} {{\n{}\n}}\n", o.lines.join("\n"))
     }
 
@@ -613,6 +611,7 @@ impl Fault {
             None => self.0.to_owned(),
             Some(Arg::Ms(n)) => format!("{}({n})", self.0),
             Some(Arg::Xaf(n)) => format!("{}({n} XAF)", self.0),
+            Some(Arg::Kind(k)) => format!("{}({k})", self.0),
         }
     }
 
@@ -620,17 +619,14 @@ impl Fault {
         self.1.as_ref().map(|a| match a {
             Arg::Ms(n) => Value::Int(*n),
             Arg::Xaf(n) => Value::Amount(Amount::of(*n, "XAF", 0).unwrap()),
+            Arg::Kind(k) => Value::Str((*k).to_owned()),
         })
     }
 }
 
 // --- running ------------------------------------------------------------------------------------
 
-/// The package adapter a case may bind `Momo` to: `GsmaMM_v1_2_NF`, imported as
-/// `rails::gsma_nf`, whose failures are not final at once (A1′, ADR-0064).
-const NON_FINAL: &str = "[rails]\nadapters = [\"rails/gsma_nf.rail.nolos\"]\n";
-
-/// Verified IR of `source` and its adapters (the built-ins and `GsmaMM_v1_2_NF`), `Ok(None)`
+/// Verified IR of `source` and its adapters (the built-ins and [`soundness_cb::ADAPTERS`]), `Ok(None)`
 /// if the checker rejects it, `Err` if a later phase fails.
 fn compile(source: &str) -> Result<Option<(nolos_ir::Module, nolos_rails::Rails)>, String> {
     let mut sources = SourceMap::new();
@@ -642,12 +638,13 @@ fn compile(source: &str) -> Result<Option<(nolos_ir::Module, nolos_rails::Rails)
         file,
     }];
     let toml = sources
-        .add("nolos.toml".to_owned(), NON_FINAL.to_owned())
+        .add("nolos.toml".to_owned(), soundness_cb::ADAPTERS.to_owned())
         .unwrap();
-    let mut config = nolos_driver::Config::parse(toml, NON_FINAL).map_err(|d| d.message)?;
+    let mut config =
+        nolos_driver::Config::parse(toml, soundness_cb::ADAPTERS).map_err(|d| d.message)?;
     nolos_driver::read_adapters(
         &mut config,
-        &root().join("tests/packages/non_final_abort"),
+        &root().join("tests/packages"),
         &mut sources,
         &|p| fs::read_to_string(p),
     );
@@ -763,6 +760,7 @@ fn run(case: &Case, source: &str) -> Result<bool, String> {
     verdict(case, &r)?;
     if let Some(w) = r.world.as_deref() {
         count(w, None);
+        soundness_cb::check(w, &case.momo)?;
         if w.rails.abort_final_after(MOMO).is_some() && w.rails.posts.iter().any(|(b, _)| b == MOMO)
         {
             *NON_FINAL_REACHED.lock().unwrap() += 1;
@@ -911,6 +909,10 @@ fn random_well_typed_flows_hold_every_invariant_under_random_faults() {
     let contradictions = *CONTRADICTIONS.lock().unwrap();
     println!("soundness: {contradictions} runs journaled and escalated a rail contradiction");
     assert!(contradictions > 0, "no run escalated a rail contradiction");
+    // Every kind of callback once the run is large enough to draw each (ADR-0070).
+    if let Err(e) = soundness_cb::report(cases >= 1_000) {
+        panic!("{e}");
+    }
 }
 
 // --- regressions --------------------------------------------------------------------------------
@@ -924,9 +926,16 @@ fn parse_faults(text: &str) -> Vec<Fault> {
             let (name, arg) = match t.split_once('(') {
                 Some((n, rest)) => {
                     let a = rest.trim_end_matches(')');
-                    let arg = match a.strip_suffix(" XAF") {
-                        Some(x) => Arg::Xaf(x.parse().unwrap()),
-                        None => Arg::Ms(a.parse().unwrap()),
+                    let arg = match (a.strip_suffix(" XAF"), a.parse()) {
+                        (Some(x), _) => Arg::Xaf(x.parse().unwrap()),
+                        (None, Ok(n)) => Arg::Ms(n),
+                        (None, Err(_)) => Arg::Kind(
+                            nolos_sim::faults::Forgery::ALL
+                                .into_iter()
+                                .map(nolos_sim::faults::Forgery::name)
+                                .find(|k| *k == a)
+                                .unwrap_or_else(|| panic!("no kind `{a}`")),
+                        ),
                     };
                     (n, Some(arg))
                 }
@@ -976,7 +985,7 @@ fn regressions_hold() {
             switch: parse_faults(&field("Switch")),
             momo: parse_faults(&field("Momo")),
             // The source says which adapter `Momo` runs.
-            momo_non_final: false,
+            momo_rail: MomoRail::Builtin,
             process: parse_faults(&field("process")),
             // Cases older than ADR-0058 have no `// resolve:` line: they are resolved too.
             resolve: source
