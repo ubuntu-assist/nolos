@@ -46,8 +46,11 @@ Read this file first in every session. Then read the doc relevant to your curren
    code; backends consume only verified Nolos IR, never the AST.
 8. **Never commit or push unless the full test run has just passed:** `cargo fmt --all --check`,
    `cargo clippy --workspace --all-targets -- -D warnings`,
-   `cargo test --workspace --no-fail-fast` and `npm test` in `runtime/ts`, with the result read
-   before `git commit`. Never chain a commit after a test command.
+   `cargo test --workspace --no-fail-fast` and `scripts/pg-test.sh`, with the result read
+   before `git commit`. Never chain a commit after a test command. `scripts/pg-test.sh` is
+   `npm test` in `runtime/ts` against a throwaway Postgres 16 container (started, used, removed),
+   with the Postgres suites and the differential suite required, as CI runs them: memory and
+   PGlite alone do not catch what only a real Postgres does.
 
 ## Tech stack
 
@@ -78,6 +81,8 @@ cargo run -p nolos-cli -- ir examples/p2p.nolos         # print verified IR
 NOLOS_UPDATE_GOLDEN=1 cargo test -p nolos-driver --test codegen   # regenerate tests/codegen/ts/out
 NOLOS_UPDATE_GOLDEN=1 cargo test -p nolos-rails --test loader     # regenerate tests/rails/amounts.json
 (cd runtime/ts && npm ci && npm test)                   # typecheck, no-floats check, vitest
+scripts/pg-test.sh                      # npm test on a throwaway Postgres 16, + differential (needs docker)
+scripts/pg-test.sh --no-diff            # the same without the differential suite
 cargo fmt --all
 ```
 
