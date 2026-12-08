@@ -48,7 +48,11 @@ import type { Db } from "../src/postgres/index.js";
 import type { TestLedger } from "./conformance.js";
 import { freshDb, REQUIRED as PG_REQUIRED, URL as PG_URL } from "./postgres.js";
 import { revealPin } from "../src/pin.js";
-import { SCHEMES } from "./callbacks.js";
+import { createPublicKey, generateKeyPairSync } from "node:crypto";
+import type { KeyObject } from "node:crypto";
+
+import { hmacSign } from "../src/index.js";
+import { corrupt, jwsHeader } from "./callbacks.js";
 import { issueQuote } from "../src/internal.js";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -71,6 +75,8 @@ interface Program {
   readonly out: string;
   /** Every rail of the program calls back (ADR-0068). */
   readonly callbacks?: boolean;
+  /** Every rail of the program signs its callbacks, so every forgery applies (ADR-0069). */
+  readonly signed?: boolean;
 }
 
 const scenarios = JSON.parse(readFileSync(`${ROOT}tests/diff/scenarios.json`, "utf8")) as {
@@ -443,15 +449,18 @@ async function scenario(
   // scheme and handed to the real handler, which must accept each one.
   let calls: SimCallback[] = [];
   let received = 0;
-  const signers = new Map<string, (typeof SCHEMES)[number]>();
+  const schemes = new Map<string, string>();
   const receive = async (fresh: SimCallback[]) => {
     const all = [...calls, ...fresh];
     calls = [];
     for (const c of all) {
-      const signed = signers.get(c.binding)?.sign(c.body, clock.now()) ?? {};
+      const scheme = schemes.get(c.binding) ?? "none";
+      const signed = signCallback(scheme, c.binding, c.body, Number(c.signedAt), c.forged);
       const req = { method: "PUT", path: `/nolos/callbacks/${c.binding}`, headers: { ...c.headers, ...signed }, body: c.body };
       const answer = await (rt as Runtime<never>).callbacks.handle(c.binding, req);
-      if (answer.status !== 200) throw new Error(`the callback about ${c.key} on ${c.binding} was refused: ${answer.status}`);
+      // A forgery is refused (ADR-0069); an mTLS replay only the dedupe stops.
+      const want = c.forged === null || (c.forged === "replay" && scheme === "mtls") ? 200 : 401;
+      if (answer.status !== want) throw new Error(`the callback about ${c.key} on ${c.binding} (${c.forged ?? "the rail's"}) got ${answer.status}, not ${want}`);
       await answer.acted;
       received += 1;
     }
@@ -492,13 +501,12 @@ async function scenario(
       spec: { callbackAuth?: { scheme: string } };
     };
     const scheme = mod.spec.callbackAuth?.scheme;
-    const signer = SCHEMES.find((s) => s.auth.scheme === scheme);
-    if (signer !== undefined) signers.set(binding, signer);
+    if (scheme !== undefined) schemes.set(binding, scheme);
     // The first failure report of each key, on the scenario's store (A1′, ADR-0064).
     const aborts = ledgerAborts(ledger, journal, clock);
     rails[binding] = mod.connect(binding, { baseUrl: `${server.base}/rail/${encodeURIComponent(binding)}`, fetch: via, timeoutMs: 25, aborts, reports: reportLog,
       // Callbacks under test (ADR-0068): `undecided` and `none` are accepted only here.
-      testing: true, ...CALLBACK_CREDENTIALS, callbackUrl: `http://host.test/nolos/callbacks/${binding}` });
+      testing: true, ...credentials(scheme, binding), callbackUrl: `http://host.test/nolos/callbacks/${binding}` });
   }
   const index = (await import(`${ROOT}${program.out}/index.js`)) as Record<string, { segments?: SegmentTable<never> }>;
   const segments: SegmentTable<never> = Object.assign({}, ...Object.values(index).map((m) => m.segments ?? {}));
@@ -553,16 +561,63 @@ async function scenario(
   return { got: renamed(await trace(storage, sent, seen)), want: renamed(sc.reference.trace), reference: sc.reference, received };
 }
 
-/** A callback a rail made (`x-sim-callbacks`, ADR-0068): the host signs it and hands it over. */
+/** A callback a rail made, or a forgery (`x-sim-callbacks`, ADR-0068, ADR-0069): the host
+ * signs it, or forges it as `forged` says, and hands it over. */
 interface SimCallback {
   readonly binding: string;
   readonly key: string;
   readonly body: string;
   readonly headers: Record<string, string>;
+  readonly signedAt: number | string;
+  readonly forged: "wrong_signature" | "wrong_key" | "other_binding" | "replay" | null;
 }
 
-/** What `connect()` gets for callbacks: the test credentials of each scheme, and a callback URL. */
-const CALLBACK_CREDENTIALS = Object.assign({}, ...SCHEMES.filter((s) => s.name !== "jws (ES256)").map((s) => s.creds)) as Record<string, unknown>;
+/** Each name's own test signing key, made once: a binding's, or the "other binding" a forger
+ * holds valid credentials for (ADR-0069 decision 5). */
+const keys = new Map<string, KeyObject>();
+function keyOf(name: string): KeyObject {
+  let k = keys.get(name);
+  if (k === undefined) {
+    k = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
+    keys.set(name, k);
+  }
+  return k;
+}
+
+/** What `connect()` gets for `binding`'s callbacks: its own credentials, never another's. */
+function credentials(scheme: string | undefined, binding: string): Record<string, unknown> {
+  switch (scheme) {
+    case "hmac_sha256":
+      return { callbackSecret: `secret:${binding}` };
+    case "jws":
+      return { callbackKeys: { [`kid:${binding}`]: createPublicKey(keyOf(binding)) } };
+    case "mtls":
+      return { callbackClients: [`CN=${binding}`] };
+    default:
+      return {};
+  }
+}
+
+/** The headers `binding`'s rail signs `body` with at `at` (ms), or a forger's (ADR-0069). */
+function signCallback(scheme: string, binding: string, body: string, at: number, forged: SimCallback["forged"]): Record<string, string> {
+  // A replay is the rail's own callback, signed when it was first sent.
+  const as = forged === "other_binding" ? `other:${binding}` : binding;
+  switch (scheme) {
+    case "hmac_sha256": {
+      const s = hmacSign(forged === "wrong_key" ? `wrong:${binding}` : `secret:${as}`, body, at);
+      return { "x-signature": forged === "wrong_signature" ? corrupt(s.signature) : s.signature, "x-timestamp": s.timestamp };
+    }
+    case "jws": {
+      const kid = forged === "wrong_key" ? "kid:unknown" : `kid:${as}`;
+      const h = jwsHeader("ES256", keyOf(forged === "wrong_key" ? "unknown" : as), kid, body, at);
+      return { "fspiop-signature": forged === "wrong_signature" ? corrupt(h) : h };
+    }
+    case "mtls":
+      return { "x-client-verified": forged === "wrong_signature" ? `CN=${binding}.forged` : forged === "wrong_key" ? "CN=unknown" : `CN=${as}` };
+    default:
+      return {};
+  }
+}
 
 /** The deposit facet's faults, which apply only to a collection's committed request. */
 const DEPOSIT_FAULTS = ["excess_deposit", "deposit_mismatch", "duplicate_callback"];
@@ -614,13 +669,20 @@ describe.skipIf(BIN === undefined && !REQUIRED)("differential testing against no
               if (fault === null && received === 0) failed.push(`${where}: no callback reached the handler`);
               if (fault?.name === "lost_callback" && received !== 0) failed.push(`${where}: ${received} callbacks reached the handler`);
               if (fault?.name === "duplicate_callback" && received !== 2 * plain) failed.push(`${where}: ${received} callbacks, not ${2 * plain}`);
+              // Each forgery reached the handler, and was refused there (`receive` checks the answer).
+              if (program.signed === true && fault?.name === "forged_callback" && received <= plain) failed.push(`${where}: no forgery reached the handler`);
             }
             // A fault the flow cannot meet: the simulator says so instead of ignoring it, and
             // there is nothing to compare. Only a deposit fault on a flow with no collection, or
             // any rail fault on a flow whose run sends no request (`split_failure::fan` stops at
             // its split), may be one; anything else is a scenario that tests nothing.
             if (typeof reference.result === "string" && reference.result.includes("did not apply")) {
-              if (requests && !DEPOSIT_FAULTS.includes(fault?.name ?? "")) failed.push(`${where}: the fault was not applied: ${reference.result}`);
+              // A forgery applies only where the adapter signs its callbacks (ADR-0069); there it
+              // must apply.
+              const forgery = fault?.name === "forged_callback";
+              if (forgery ? program.signed === true : requests && !DEPOSIT_FAULTS.includes(fault?.name ?? "")) {
+                failed.push(`${where}: the fault was not applied: ${reference.result}`);
+              }
               continue;
             }
             if (reference.result !== null) failed.push(`${where}: the reference run failed: ${reference.result}`);

@@ -182,6 +182,7 @@ fn the_session_holds_every_invariant_under_every_fault() {
         ("deposit_mismatch", vec![xaf(10)]),
         ("late_success_after_abort", vec![ms(60)]),
         ("commit_amount", vec![xaf(1)]),
+        ("forged_callback", vec![Value::Str("replay".into())]),
     ];
     for n in 1..=6 {
         faults.push(("crash_after", vec![Value::Int(n)]));
@@ -192,6 +193,18 @@ fn the_session_holds_every_invariant_under_every_fault() {
     let mut failed = Vec::new();
     for (fault, args) in faults {
         let r = play(ANSWERS, Some((fault, args.clone())), None);
+        // The built-in adapter does not call back (ADR-0068 decision 7): a forged callback fails
+        // loudly, never passes silently (ADR-0069).
+        if fault == "forged_callback" {
+            if !matches!(&r.run.result, Err(nolos_sim::SimError::Fault(m)) if m.contains("did not apply"))
+            {
+                failed.push(format!(
+                    "{fault}: should fail loudly, got {:?}",
+                    r.run.result
+                ));
+            }
+            continue;
+        }
         // `late_success_after_abort` is the rail breaking A1, which the run must report.
         let others: Vec<_> = r
             .run

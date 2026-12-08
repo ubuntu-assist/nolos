@@ -14,7 +14,7 @@ const memory: MakeStorage = async (clock) => {
   const journal = new Journal(clock);
   const durable = new InMemoryDurable(ledger, journal);
   const defers = new InMemoryDeferStore(ledger, journal);
-  const s = { ledger, durable, journal, defers, kinds: async () => journal.entries().map((e) => e.kind) };
+  const s = { ledger, durable, journal, defers, kinds: async () => journal.entries().map((e) => e.kind), entries: async () => journal.entries() };
   return { a: s, again: () => s };
 };
 durableSuite("Atomic segments in memory", memory);

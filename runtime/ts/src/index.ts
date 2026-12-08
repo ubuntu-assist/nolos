@@ -107,7 +107,7 @@ export { InMemoryDirectory } from "./directory.js";
 export type { Directory } from "./directory.js";
 export { movesMoney, parseInput, runSession, SessionNeedsDurableStore } from "./session.js";
 export type { SessionEnd, SessionSpec, SessionStepSpec, StepCall, StepInput, UssdGateway } from "./session.js";
-export { callbackHandler, CALLBACK_REJECTED, CALLBACK_UNKNOWN_KEY } from "./callbacks.js";
+export { callbackHandler, CALLBACK_REJECTED, CALLBACK_REPEATED, CALLBACK_UNKNOWN_KEY } from "./callbacks.js";
 export type { CallbackAnswer, CallbackHandler, CallbackOptions } from "./callbacks.js";
 export { checkCallback, DEFAULT_SKEW_MS, hmacSign } from "./callback-auth.js";
 export type { CallbackAuthSpec, CallbackCredentials, CallbackRejection, CallbackRequest } from "./callback-auth.js";

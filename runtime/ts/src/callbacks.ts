@@ -49,6 +49,8 @@ export interface CallbackOptions {
 /** The kinds of journal entries the handler writes. */
 export const CALLBACK_REJECTED = "callback_rejected";
 export const CALLBACK_UNKNOWN_KEY = "callback_unknown_key";
+/** A callback already recorded: answered 200, changes nothing, but leaves a trace (ADR-0069). */
+export const CALLBACK_REPEATED = "callback_repeated";
 
 const done: Promise<void> = Promise.resolve();
 
@@ -145,7 +147,12 @@ export function callbackHandler(o: CallbackOptions): CallbackHandler {
         },
         now,
       );
-      return { status: 200, acted: recorded === "new" ? act() : done };
+      if (recorded === "repeat") {
+        // ADR-0069 decision 4: the rail's retry, or a replay only the dedupe stops (`mtls`).
+        await o.journal.emit(CALLBACK_REPEATED, { binding, key });
+        return { status: 200, acted: done };
+      }
+      return { status: 200, acted: act() };
     },
     resume: act,
   };

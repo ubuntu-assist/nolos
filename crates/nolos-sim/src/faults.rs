@@ -49,6 +49,39 @@ pub enum Deposit {
     DuplicateCallback,
 }
 
+/// A callback forged by someone other than the rail (ADR-0069). The runtime must refuse it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Forgery {
+    /// Signed with the binding's credentials, then corrupted.
+    WrongSignature,
+    /// Signed with a key the binding was never given.
+    WrongKey,
+    /// Signed with another binding's valid credentials.
+    OtherBinding,
+    /// The rail's own callback sent again past the signature window, as it was signed.
+    Replay,
+}
+
+impl Forgery {
+    /// Its name, as `forged_callback` takes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Forgery::WrongSignature => "wrong_signature",
+            Forgery::WrongKey => "wrong_key",
+            Forgery::OtherBinding => "other_binding",
+            Forgery::Replay => "replay",
+        }
+    }
+
+    /// Every forgery.
+    pub const ALL: [Forgery; 4] = [
+        Forgery::WrongSignature,
+        Forgery::WrongKey,
+        Forgery::OtherBinding,
+        Forgery::Replay,
+    ];
+}
+
 /// The faults of one binding.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FaultSet {
@@ -58,6 +91,8 @@ pub struct FaultSet {
     pub fate: Option<FateFault>,
     /// The deposit facet.
     pub deposit: Option<Deposit>,
+    /// The forgery facet: `forged_callback(kind)` (ADR-0069).
+    pub forgery: Option<Forgery>,
     /// The process facet: `crash_after(n)`.
     pub crash_after: Option<usize>,
     /// The process facet: `host_retry(n)`.
@@ -152,6 +187,30 @@ impl FaultSet {
                     _ => Deposit::DuplicateCallback,
                 });
             }
+            "forged_callback" => {
+                if self.forgery.is_some() {
+                    return Err(twice("forgery"));
+                }
+                let kind = match a {
+                    Some(Value::Str(k)) => k.as_str(),
+                    other => {
+                        return Err(SimError::Fault(format!(
+                            "`forged_callback` takes a kind, not {other:?}"
+                        )))
+                    }
+                };
+                self.forgery = Some(
+                    Forgery::ALL
+                        .into_iter()
+                        .find(|f| f.name() == kind)
+                        .ok_or_else(|| {
+                            SimError::Fault(format!(
+                                "`forged_callback`: no kind `{kind}` (wrong_signature, \
+                                 wrong_key, other_binding or replay)"
+                            ))
+                        })?,
+                );
+            }
             "crash_after" | "host_retry" => {
                 if self.crash_after.is_some() || self.host_retry.is_some() {
                     return Err(twice("process"));
@@ -208,12 +267,22 @@ impl FaultSet {
         })
     }
 
-    /// The names of its faults the rails apply: the answer, fate and deposit facets.
+    /// The name of its forgery fault, if any.
+    pub fn forgery_name(&self) -> Option<&'static str> {
+        self.forgery.map(|_| "forged_callback")
+    }
+
+    /// The names of its faults the rails apply: the answer, fate, deposit and forgery facets.
     pub fn rail_names(&self) -> Vec<&'static str> {
-        [self.answer_name(), self.fate_name(), self.deposit_name()]
-            .into_iter()
-            .flatten()
-            .collect()
+        [
+            self.answer_name(),
+            self.fate_name(),
+            self.deposit_name(),
+            self.forgery_name(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// The names of its faults the host applies: the process and program facets.
@@ -237,6 +306,7 @@ impl FaultSet {
             answer: self.answer.clone(),
             fate: self.fate.clone(),
             deposit: self.deposit.clone(),
+            forgery: self.forgery,
             ..FaultSet::default()
         }
     }
@@ -265,6 +335,12 @@ impl FaultSet {
                 return Err(clash("deposit"));
             }
             self.deposit.clone_from(&other.deposit);
+        }
+        if other.forgery.is_some() {
+            if self.forgery.is_some() {
+                return Err(clash("forgery"));
+            }
+            self.forgery = other.forgery;
         }
         if other.crash_after.is_some() || other.host_retry.is_some() {
             if self.crash_after.is_some() || self.host_retry.is_some() {
@@ -303,6 +379,7 @@ pub const ALL: &[&str] = &[
     "deposit_mismatch",
     "late_success_after_abort",
     "commit_amount",
+    "forged_callback",
 ];
 
 #[cfg(test)]

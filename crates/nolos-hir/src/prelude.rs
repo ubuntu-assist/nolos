@@ -111,6 +111,7 @@ names! {
         FaultNotFound => "not_found",
         FaultDuplicateRejected => "duplicate_rejected",
         FaultDepositMismatch => "deposit_mismatch",
+        FaultForgedCallback => "forged_callback",
     }
 }
 

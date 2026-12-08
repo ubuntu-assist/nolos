@@ -18,7 +18,7 @@ function over(db: Db, clock: ManualClock) {
   const journal = new PostgresJournal(db, clock);
   const durable = new PostgresDurable(db, ledger, journal);
   const defers = new PostgresDeferStore(db, ledger, journal);
-  return { ledger, durable, journal, defers, kinds: async () => (await journal.entries()).map((e) => e.kind) };
+  return { ledger, durable, journal, defers, kinds: async () => (await journal.entries()).map((e) => e.kind), entries: async () => journal.entries() };
 }
 
 // Real Postgres 16: two processes over one database (ADR-0043).

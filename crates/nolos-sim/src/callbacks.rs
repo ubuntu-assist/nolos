@@ -7,8 +7,13 @@
 //! A collection's deposit is already recorded when its callback comes (the rail's deposit event
 //! arrives with the decision), so a `Committed` callback causes none. An event recorded but not
 //! acted on, because of a crash, is acted on when the rails next move.
+//!
+//! A forged callback (ADR-0069) is refused before anything else, as the handler's signature check
+//! refuses it: journaled `callback_rejected { binding, reason }`, never recorded. A callback
+//! already recorded is journaled `callback_repeated { binding, key }`.
 
 use crate::contradiction::final_fate;
+use crate::faults::Forgery;
 use crate::json::Json;
 use crate::rails::CallbackEvent;
 use crate::run::Sim;
@@ -18,6 +23,31 @@ use crate::SimError;
 
 /// The kind of the entry for a callback about a key the runtime does not know.
 pub const UNKNOWN_KEY: &str = "callback_unknown_key";
+/// The kind of the entry for a callback the signature check refused (ADR-0068 decision 3).
+pub const REJECTED: &str = "callback_rejected";
+/// The kind of the entry for a callback already recorded (ADR-0069 decision 4).
+pub const REPEATED: &str = "callback_repeated";
+
+/// Why `scheme` refuses a callback forged as `kind`, as `checkCallback` says it; `None` for an
+/// `mtls` replay, which only the dedupe stops (ADR-0069 decision 3).
+pub fn refusal(scheme: &str, kind: Forgery) -> Option<&'static str> {
+    match (scheme, kind) {
+        ("mtls", Forgery::Replay) => None,
+        (_, Forgery::Replay) => Some("expired_timestamp"),
+        ("jws", Forgery::WrongKey | Forgery::OtherBinding) => Some("unknown_signing_key"),
+        _ => Some("bad_signature"),
+    }
+}
+
+fn entry(w: &mut World, kind: &str, fields: [(&str, &str); 2]) {
+    let payload = Json::Obj(
+        fields
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), Json::Str((*v).to_owned())))
+            .collect(),
+    );
+    w.emit(kind, payload.canonical());
+}
 
 /// Whether the runtime recorded a callback about `binding`'s `key` (D15).
 pub(crate) fn heard(w: &World, binding: &str, key: &str) -> bool {
@@ -28,20 +58,24 @@ pub(crate) fn heard(w: &World, binding: &str, key: &str) -> bool {
 
 /// Records `e`, in one step: whether it was new.
 fn record(w: &mut World, e: &CallbackEvent) -> bool {
+    if let Some(kind) = e.forged {
+        let scheme = w.rails.callback_scheme(&e.binding).unwrap_or("none");
+        if let Some(reason) = refusal(scheme, kind) {
+            entry(w, REJECTED, [("binding", &e.binding), ("reason", reason)]);
+            return false;
+        }
+    }
     if !w
         .ledger
         .keys
         .contains_key(&(e.binding.clone(), e.key.clone()))
     {
         // D14: the rail is answered as for any other; the entry is the only trace.
-        let payload = Json::Obj(vec![
-            ("binding".into(), Json::Str(e.binding.clone())),
-            ("key".into(), Json::Str(e.key.clone())),
-        ]);
-        w.emit(UNKNOWN_KEY, payload.canonical());
+        entry(w, UNKNOWN_KEY, [("binding", &e.binding), ("key", &e.key)]);
         return false;
     }
-    if w.callbacks.iter().any(|r| r.event == *e) {
+    if w.callbacks.iter().any(|r| r.event.same(e)) {
+        entry(w, REPEATED, [("binding", &e.binding), ("key", &e.key)]);
         return false;
     }
     w.callbacks.push(Recorded {
@@ -64,10 +98,16 @@ fn record(w: &mut World, e: &CallbackEvent) -> bool {
 impl Sim<'_> {
     /// Receives every callback the rails made, then acts on what was recorded.
     pub(crate) fn receive_callbacks(&mut self) -> Result<(), SimError> {
-        while !self.w.rails.callbacks.is_empty() {
-            let e = self.w.rails.callbacks.remove(0);
+        let now = self.w.now;
+        let mut due = self.w.rails.arrived(now).into_iter();
+        while let Some(e) = due.next() {
             if record(&mut self.w, &e) {
-                self.effect("commit:callback".into())?;
+                if let Err(crash) = self.effect("commit:callback".into()) {
+                    // Those not answered yet come again: the rail retries them.
+                    let rest: Vec<_> = due.collect();
+                    self.w.rails.callbacks.splice(0..0, rest);
+                    return Err(crash);
+                }
             }
         }
         self.act_on_callbacks()

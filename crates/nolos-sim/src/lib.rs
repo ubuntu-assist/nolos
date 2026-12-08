@@ -11,7 +11,7 @@
 
 #![deny(unsafe_code)]
 
-mod callbacks;
+pub mod callbacks;
 pub mod check;
 mod compare;
 pub mod contradiction;

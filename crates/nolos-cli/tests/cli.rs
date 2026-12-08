@@ -283,6 +283,41 @@ fn test_exits_1_on_a_failure() {
     );
 }
 
+/// `forged_callback(kind)` (ADR-0069): on adapters that sign their callbacks every forgery is
+/// refused and the flows pass; on a built-in adapter, which does not call back, it fails loudly;
+/// a missing or unknown kind is an error.
+#[test]
+fn test_simulates_forged_callbacks() {
+    let kinds = "forged_callback(wrong_signature),forged_callback(wrong_key),\
+                 forged_callback(other_binding),forged_callback(replay)";
+    let out = nolos(&[
+        "test",
+        "tests/packages/callbacks/pay.nolos",
+        "--simulate",
+        kinds,
+    ]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}{}", stderr(&out));
+    assert!(text.contains("24 passed, 0 failed"), "{text}");
+    let out = nolos(&[
+        "test",
+        "examples/p2p.nolos",
+        "--simulate",
+        "forged_callback(replay)",
+    ]);
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(stdout(&out).contains("did not apply"), "{}", stdout(&out));
+    for bad in ["forged_callback", "forged_callback(nope)"] {
+        let out = nolos(&["test", "examples/p2p.nolos", "--simulate", bad]);
+        assert_eq!(out.status.code(), Some(1), "{bad}");
+        assert!(
+            stderr(&out).contains("forged_callback"),
+            "{bad}: {}",
+            stderr(&out)
+        );
+    }
+}
+
 /// `nolos build --target ts` writes the module, the barrel and the manifest (ADR-0036).
 #[test]
 fn build_writes_typescript() {

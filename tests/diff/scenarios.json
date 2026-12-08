@@ -13,7 +13,7 @@
     { "name": "user_adapter", "files": ["tests/packages/user_adapter/pay.nolos"], "out": "tests/codegen/ts/out/user_adapter" },
     { "name": "non_final_abort", "files": ["tests/packages/non_final_abort/pay.nolos"], "out": "tests/codegen/ts/out/non_final_abort" },
     { "name": "pilot", "files": ["examples/pilot/merchant_pay.nolos", "examples/pilot/p2p.nolos"], "out": "tests/codegen/ts/out/pilot", "callbacks": true },
-    { "name": "callbacks", "files": ["tests/packages/callbacks/pay.nolos"], "out": "tests/codegen/ts/out/callbacks", "callbacks": true }
+    { "name": "callbacks", "files": ["tests/packages/callbacks/pay.nolos"], "out": "tests/codegen/ts/out/callbacks", "callbacks": true, "signed": true }
   ],
   "faults": [
     null,
@@ -33,6 +33,10 @@
     { "name": "excess_deposit", "arg": { "amount": { "minor": "50", "currency": "XAF", "scale": 0 } } },
     { "name": "deposit_mismatch", "arg": { "amount": { "minor": "10", "currency": "XAF", "scale": 0 } } },
     { "name": "duplicate_callback" },
-    { "name": "reuse_key" }
+    { "name": "reuse_key" },
+    { "name": "forged_callback", "arg": { "str": "wrong_signature" } },
+    { "name": "forged_callback", "arg": { "str": "wrong_key" } },
+    { "name": "forged_callback", "arg": { "str": "other_binding" } },
+    { "name": "forged_callback", "arg": { "str": "replay" } }
   ]
 }

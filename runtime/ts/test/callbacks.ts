@@ -47,6 +47,20 @@ export function cbSpec(auth: CallbackAuthSpec): RailSpec {
 
 const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const ec = generateKeyPairSync("ec", { namedCurve: "P-256" });
+/** Another binding's signing keys: valid, but never given to this one (ADR-0069). */
+const rsaOther = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const ecOther = generateKeyPairSync("ec", { namedCurve: "P-256" });
+
+/** The forgeries of `forged_callback` that a signature check refuses (ADR-0069). */
+export type Forgery = "wrong_signature" | "wrong_key" | "other_binding";
+export const FORGERIES: readonly Forgery[] = ["wrong_signature", "wrong_key", "other_binding"];
+
+/** A signature string with a character changed well inside it: a base64url string's last
+ * character may hold only padding bits, which a decoder ignores. */
+export const corrupt = (sig: string): string => {
+  const i = sig.length - 8;
+  return sig.slice(0, i) + (sig[i] === "A" ? "B" : "A") + sig.slice(i + 1);
+};
 
 /** One scheme, how to sign for it, and what `connect()` gets. */
 interface Scheme {
@@ -57,9 +71,13 @@ interface Scheme {
   sign(body: string, at: number, wrong?: boolean): Record<string, string>;
   /** Whether it signs a timestamp (D13). */
   readonly timed: boolean;
+  /** The headers of a forged callback with `body`, at `at`. */
+  forge(kind: Forgery, body: string, at: number): Record<string, string>;
+  /** Why the binding refuses each forgery: the `callback_rejected` reason. */
+  readonly refusal: Readonly<Record<Forgery, string>>;
 }
 
-function jwsHeader(alg: "RS256" | "ES256", key: KeyObject, kid: string, body: string, at: number): string {
+export function jwsHeader(alg: "RS256" | "ES256", key: KeyObject, kid: string, body: string, at: number): string {
   const p = Buffer.from(JSON.stringify({ alg, kid, iat: (at - (at % 1000)) / 1000 })).toString("base64url");
   const input = `${p}.${Buffer.from(body).toString("base64url")}`;
   const s = alg === "ES256" ? sign("sha256", Buffer.from(input), { key, dsaEncoding: "ieee-p1363" }) : sign("sha256", Buffer.from(input), key);
@@ -76,6 +94,12 @@ export const SCHEMES: readonly Scheme[] = [
       return { "x-signature": s.signature, "x-timestamp": s.timestamp };
     },
     timed: true,
+    forge: (kind, body, at) => {
+      const secret = kind === "wrong_key" ? "not-the-secret" : kind === "other_binding" ? "other-binding-secret" : SECRET;
+      const s = hmacSign(secret, body, at);
+      return { "x-signature": kind === "wrong_signature" ? corrupt(s.signature) : s.signature, "x-timestamp": s.timestamp };
+    },
+    refusal: { wrong_signature: "bad_signature", wrong_key: "bad_signature", other_binding: "bad_signature" },
   },
   {
     name: "jws (RS256)",
@@ -83,6 +107,15 @@ export const SCHEMES: readonly Scheme[] = [
     creds: { callbackKeys: { rail1: rsa.publicKey.export({ type: "spki", format: "pem" }).toString() } },
     sign: (body, at, wrong) => ({ "fspiop-signature": jwsHeader("RS256", rsa.privateKey, wrong === true ? "rail9" : "rail1", body, at) }),
     timed: true,
+    forge: (kind, body, at) => ({
+      "fspiop-signature":
+        kind === "wrong_signature"
+          ? corrupt(jwsHeader("RS256", rsa.privateKey, "rail1", body, at))
+          : kind === "wrong_key"
+            ? jwsHeader("RS256", rsa.privateKey, "rail9", body, at)
+            : jwsHeader("RS256", rsaOther.privateKey, "other1", body, at),
+    }),
+    refusal: { wrong_signature: "bad_signature", wrong_key: "unknown_signing_key", other_binding: "unknown_signing_key" },
   },
   {
     name: "jws (ES256)",
@@ -90,6 +123,15 @@ export const SCHEMES: readonly Scheme[] = [
     creds: { callbackKeys: { rail2: ec.publicKey } },
     sign: (body, at, wrong) => ({ "fspiop-signature": jwsHeader("ES256", ec.privateKey, wrong === true ? "rail9" : "rail2", body, at) }),
     timed: true,
+    forge: (kind, body, at) => ({
+      "fspiop-signature":
+        kind === "wrong_signature"
+          ? corrupt(jwsHeader("ES256", ec.privateKey, "rail2", body, at))
+          : kind === "wrong_key"
+            ? jwsHeader("ES256", ec.privateKey, "rail9", body, at)
+            : jwsHeader("ES256", ecOther.privateKey, "other2", body, at),
+    }),
+    refusal: { wrong_signature: "bad_signature", wrong_key: "unknown_signing_key", other_binding: "unknown_signing_key" },
   },
   {
     name: "mtls",
@@ -97,6 +139,10 @@ export const SCHEMES: readonly Scheme[] = [
     creds: { callbackClients: ["CN=rail.example"] },
     sign: (_body, _at, wrong) => ({ "x-client-verified": wrong === true ? "CN=someone.else" : "CN=rail.example" }),
     timed: false,
+    forge: (kind) => ({
+      "x-client-verified": kind === "wrong_signature" ? "CN=rail.example.forged" : kind === "wrong_key" ? "CN=someone.else" : "CN=other.binding.example",
+    }),
+    refusal: { wrong_signature: "bad_signature", wrong_key: "bad_signature", other_binding: "bad_signature" },
   },
 ];
 
@@ -318,6 +364,73 @@ export function callbackSuite(name: string, make: MakeStorage): void {
         expect(text).not.toContain(SECRET);
       });
     }
+
+    for (const scheme of SCHEMES) {
+      it(`${scheme.name}: every forgery is refused, journaled, and moves no money and wakes nothing (ADR-0069)`, async () => {
+        const t = await setup(scheme);
+        const { handler } = t.process(t.a);
+        const hold = await payout(t, "k1");
+        const c = await collection(t, "k2");
+        const rows = [await row(t, "k1", hold), await row(t, "k2", c, "take")];
+        t.rail.said.set("k2", { status: "done", ref: "ref-k2", amount: "3000" });
+        t.clock.advance(1_000);
+        const entries = (await t.a.ledger.entries()).length;
+        const reasons = async () => (await t.a.entries()).filter((e) => e.kind === "callback_rejected").map((e) => (e.payload as { reason: string }).reason);
+        for (const kind of FORGERIES) {
+          for (const key of ["k1", "k2"]) {
+            // Each claims the request committed.
+            const body = JSON.stringify({ id: key, status: "done", ref: `ref-${key}`, amount: "3000" });
+            const before = await reasons();
+            const a = await handler.handle(BINDING, { method: "PUT", path: "/", headers: scheme.forge(kind, body, t.clock.now()), body });
+            expect(a.status, `${kind} ${key}`).toBe(401);
+            await a.acted;
+            expect(await reasons(), `${kind} ${key}`).toEqual([...before, scheme.refusal[kind]]);
+          }
+        }
+        // Replay of an old valid callback: past the window for a signed timestamp; for mTLS,
+        // stopped by the dedupe and journaled as a repeat.
+        const body = JSON.stringify({ id: "k1", status: "done", ref: "ref-k1", amount: "3000" });
+        const original = scheme.sign(body, t.clock.now());
+        const first = await handler.handle(BINDING, { method: "PUT", path: "/", headers: original, body });
+        expect(first.status).toBe(200);
+        await first.acted;
+        const recorded = (await t.a.defers.unactedCallbacks()).length;
+        const asked = t.rail.asked.length;
+        const woken = (await t.a.defers.get(rows[0] as string)).nextRunAt;
+        t.clock.advance(360_000);
+        const replay = await handler.handle(BINDING, { method: "PUT", path: "/", headers: original, body });
+        await replay.acted;
+        if (scheme.timed) {
+          expect(replay.status).toBe(401);
+          expect((await reasons()).at(-1)).toBe("expired_timestamp");
+        } else {
+          expect(replay.status).toBe(200);
+          expect((await t.a.kinds()).at(-1)).toBe("callback_repeated");
+        }
+        expect((await t.a.defers.unactedCallbacks()).length).toBe(recorded);
+        expect(t.rail.asked.length).toBe(asked);
+        expect((await t.a.defers.get(rows[0] as string)).nextRunAt).toBe(woken);
+        // No forgery recorded an event, woke the collection's row, asked the rail, or moved money.
+        expect((await t.a.defers.get(rows[1] as string)).nextRunAt).toBe(START + 30_000);
+        expect(t.rail.asked).toEqual([]);
+        expect((await t.a.ledger.entries()).length).toBe(entries);
+        expect(await t.a.ledger.state(hold)).toBe("Pending");
+        expect(await t.a.ledger.depositRecorded(BINDING, "ref-k2")).toBe(false);
+        // The journal never holds a secret or a signature.
+        expect(JSON.stringify(await t.a.entries())).not.toContain(SECRET);
+      });
+    }
+
+    it("under `none`, which production refuses, a forgery cannot be told apart and is recorded (ADR-0069 decision 6)", async () => {
+      const t = await setup({ ...(SCHEMES[3] as Scheme), name: "none", auth: { scheme: "none" }, creds: { testing: true }, sign: () => ({}) });
+      const { handler } = t.process(t.a);
+      await payout(t, "k1");
+      const body = JSON.stringify({ id: "k1", status: "done", ref: "ref-k1", amount: "3000" });
+      const a = await handler.handle(BINDING, { method: "PUT", path: "/", headers: { "x-signature": "forged" }, body });
+      expect(a.status).toBe(200);
+      await a.acted;
+      expect(await t.a.kinds()).not.toContain("callback_rejected");
+    });
 
     it("a callback before the request's answer makes its row due at once when it is scheduled (D15)", async () => {
       const t = await setup();

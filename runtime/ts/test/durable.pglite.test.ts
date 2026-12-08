@@ -23,7 +23,7 @@ function over(db: Db, clock: ManualClock) {
   const journal = new PostgresJournal(db, clock);
   const durable = new PostgresDurable(db, ledger, journal);
   const defers = new PostgresDeferStore(db, ledger, journal);
-  return { ledger, durable, journal, defers, kinds: async () => (await journal.entries()).map((e) => e.kind) };
+  return { ledger, durable, journal, defers, kinds: async () => (await journal.entries()).map((e) => e.kind), entries: async () => journal.entries() };
 }
 
 // Two processes over one PGlite database (ADR-0043).

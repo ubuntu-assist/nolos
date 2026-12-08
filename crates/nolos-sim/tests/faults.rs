@@ -405,6 +405,10 @@ fn every_example_flow_passes_every_fault() {
         ("deposit_mismatch", vec![xaf(10)]),
         ("late_success_after_abort", vec![ms(60)]),
         ("commit_amount", vec![xaf(1)]),
+        (
+            "forged_callback",
+            vec![Value::Str("wrong_signature".into())],
+        ),
     ];
     // Every fault name of `08` §3 is run: `crash_after` by the per-flow sweep below.
     for name in nolos_sim::faults::ALL {
@@ -432,7 +436,10 @@ fn every_example_flow_passes_every_fault() {
                 Err(nolos_sim::SimError::Fault(m)) => m.contains("did not apply"),
                 _ => false,
             };
-            if deposit.contains(fault) && payouts.contains(&flow.as_str()) {
+            // No built-in adapter calls back (ADR-0068 decision 7): a forged callback has nothing
+            // to forge, and fails loudly on every flow (ADR-0069).
+            let forged = *fault == "forged_callback";
+            if forged || (deposit.contains(fault) && payouts.contains(&flow.as_str())) {
                 if !not_applied {
                     failed.push(format!(
                         "{flow} with {fault}: should fail loudly, got {:?}",

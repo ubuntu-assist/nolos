@@ -3,6 +3,16 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **The `forged_callback` fault (ADR-0069).** `forged_callback("wrong_signature" | "wrong_key" |
+  "other_binding" | "replay")`, on a new forgery facet, in the test prelude, `--simulate`, the
+  simulator and the differential suite. On `hmac_sha256`, `jws` and `mtls` each forgery is
+  refused and journaled, records nothing, wakes no row, causes no lookup and moves no money; on
+  an adapter that does not sign its callbacks the fault fails loudly.
+  - A callback already recorded is now journaled `callback_repeated { binding, key }`, so an
+    `mtls` replay, which only the dedupe stops, leaves a trace.
+  - Two bindings must not share callback credentials (`08` §1).
+- **Local Postgres gate.** `scripts/pg-test.sh` runs `npm test` against a throwaway Postgres 16
+  container, the differential suite included, before every commit.
 - **Corpus entry 2 with real callbacks (P1.5, ADR-0062 D18).** The entry is still rejected
   with N0102: waiting for a webhook is still an `Unknown` arm that neither settles nor
   reconciles. Its corrected program, `tests/corpus/02_fixed/`, reconciles on an aggregator

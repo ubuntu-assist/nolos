@@ -306,8 +306,10 @@ resolution's `final_status` lookup go through it, and callbacks (P1.3) will too.
   - In production, `connect()` throws, naming the binding and the setting, for an `undecided`
     setting, for `none`, for a scheme without its credentials, and for `callback_header`
     without `callbackUrl`. Tests and simulator hosts pass `testing: true`.
+- **Credentials per binding.** Two bindings must not share a callback secret, signing key or
+  client identity: a callback signed for one would be accepted by the other (ADR-0069).
 - **Replay protection.** A durable `callback_events` dedupe (migration `0013`) covers every
-  auth method. A 5-minute skew window (`callbackSkewMs`) on the signed timestamp applies to
+  auth method; a repeat answers 200 and is journaled `callback_repeated { binding, key }`. A 5-minute skew window (`callbackSkewMs`) on the signed timestamp applies to
   `hmac_sha256` and `jws`, not to `mtls`.
 - **What a callback changes.** It is a hint, never evidence:
   - recording it makes its key's scheduled reconciliation due now, in the same transaction,
@@ -435,7 +437,8 @@ two faults on one facet are an error (ADR-0047 decision 7): the *answer* (`timeo
 `http_5xx_but_done`, `duplicate_rejected`, `commit_amount`), the *fate* (`ok`, `fail`,
 `late_success`, `late_failure`, `stuck_pending`, `not_found`, `late_success_after_abort`,
 `lost_callback`), the *deposit* (`excess_deposit`, `deposit_mismatch`, `duplicate_callback`), the
-*process* (`crash_after`, `host_retry`) and the *program* (`reuse_key`). `simulate(R, faults)`
+*forgery* (`forged_callback`), the *process* (`crash_after`, `host_retry`) and the *program*
+(`reuse_key`). `simulate(R, faults)`
 sets them on binding `R`; `--simulate F1,F2` runs each test once per fault, added to every
 binding. A request with no fault on its fate commits. The scripted rails keep a balance per
 MSISDN, which `sim.balance(customer)` reads.
@@ -457,6 +460,7 @@ a `Sender` a USD wallet, and with FX rates fund the FX desk, so `remit` reaches 
 | `late_success(after=D)` | Unknown now, status reports Committed after D |
 | `late_failure(after=D)` | Unknown now, Aborted after D |
 | `duplicate_callback` | callback delivered twice. On an adapter with `callback` clauses (ADR-0068), each callback is delivered twice, payouts included, and the runtime records it once. On every adapter, a collection's deposit event is delivered twice and recorded once (ADR-0025), and an outbound hold's late answer comes twice and runs no arm twice (ADR-0047) |
+| `forged_callback(kind)` | someone other than the rail calls back (ADR-0069), on an adapter that signs its callbacks (`hmac_sha256`, `jws`, `mtls`); elsewhere it fails loudly. `"wrong_signature"`, `"wrong_key"` and `"other_binding"` send, when the rail receives the request, a callback claiming it committed, signed and corrupted, signed with a key the binding was never given, or signed with another binding's valid credentials; `"replay"` sends the rail's own callback again 6 minutes later with its original signature. Each is refused (401, `callback_rejected` with `bad_signature`, `unknown_signing_key` or `expired_timestamp`), except an `mtls` replay, which the dedupe stops and journals as `callback_repeated`. None is recorded, wakes a row, causes a lookup or moves money |
 | `lost_callback` | callback never arrives; only polling works. The answer says "pending", no callback follows (ADR-0068), and only the program's `defer reconcile` learns the outcome |
 | `stuck_pending` | status stays pending forever (exercises Timeout arm) |
 | `http_5xx_but_done` | 5xx returned but rail committed (GSMA lookup case) |

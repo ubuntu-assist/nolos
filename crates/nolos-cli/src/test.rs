@@ -18,7 +18,8 @@ use nolos_types::Ty;
 
 use crate::{collect_sources, EXIT_ERRORS, EXIT_ICE, EXIT_OK};
 
-/// `--simulate a,b(75s),c(5 XAF)`: each fault as its own set (ADR-0047 decision 11).
+/// `--simulate a,b(75s),c(5 XAF),forged_callback(replay)`: each fault as its own set
+/// (ADR-0047 decision 11, ADR-0069).
 fn parse_faults(text: &str, currencies: &CurrencyTable) -> Result<Vec<(String, FaultSet)>, String> {
     let mut out = Vec::new();
     for item in text.split(',').map(str::trim).filter(|s| !s.is_empty()) {
@@ -52,6 +53,8 @@ fn parse_faults(text: &str, currencies: &CurrencyTable) -> Result<Vec<(String, F
                 ))
             }
             ("fail", a) => Some(Value::Str(a.unwrap_or("failed").to_owned())),
+            // `forged_callback(replay)`: the kind is required (ADR-0069).
+            ("forged_callback", Some(a)) => Some(Value::Str(a.to_owned())),
             _ => None,
         };
         let mut set = FaultSet::default();

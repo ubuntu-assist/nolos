@@ -87,6 +87,8 @@ pub struct Request {
     hold_minor: i128,
     /// How many times the rail calls back when it decides it (ADR-0068 decision 6).
     callbacks: u8,
+    /// The forgery it meets (ADR-0069).
+    forgery: Option<crate::faults::Forgery>,
 }
 
 /// A deposit a rail made into a collection account, for a host that keeps its own ledger
@@ -498,6 +500,7 @@ impl Rails {
                 (Final::Aborted(_), _, Some(t)) => Some(t),
                 _ => None,
             })
+            .chain(self.next_callback())
             .min()
     }
 
@@ -575,7 +578,7 @@ impl Rails {
             }
         }
         if decided {
-            self.call_back(k);
+            self.call_back(k, now);
         }
         if executed {
             self.execute(ledger, &k.0, &k.1)?;
@@ -653,6 +656,7 @@ impl Rails {
         };
         let aborted_at = matches!(fate, Final::Aborted(_)).then_some(now);
         let callbacks = self.callbacks_for(binding, op, &plan);
+        let forgery = self.forgery_for(binding, op, &plan);
         self.requests.insert(
             k.clone(),
             Request {
@@ -670,9 +674,11 @@ impl Rails {
                 deposit: plan.deposit.clone(),
                 hold_minor: hold.amount.minor * unit,
                 callbacks,
+                forgery,
             },
         );
-        self.call_back(&k);
+        self.forge(&k, now);
+        self.call_back(&k, now);
         self.execute(ledger, binding, key)?;
         Ok(Accepted::Took(plan.answer))
     }

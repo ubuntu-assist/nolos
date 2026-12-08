@@ -17,8 +17,9 @@
 //! made come in `x-sim-deposits`, so the host records them before it reads the answer. The
 //! reports the rails made by themselves (ADR-0065) come the same way, in `reports` and
 //! `x-sim-reports`, and the callbacks they made (ADR-0068) in `callbacks` and `x-sim-callbacks`:
-//! `[{ binding, key, body, headers }]`, for the host to sign with its test credentials and hand
-//! to `rt.callbacks.handle`.
+//! `[{ binding, key, body, headers, signedAt, forged }]`, for the host to sign with its test
+//! credentials (or forge, as `forged` says, ADR-0069) and hand to `rt.callbacks.handle`. A
+//! callback comes only once it has arrived: a replay six minutes after its original.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -397,7 +398,8 @@ fn reports(sc: &mut Scenario) -> Json {
 /// host signs, and the headers the rail sets besides the signature.
 fn callbacks(sc: &mut Scenario) -> Json {
     Json::Arr(
-        std::mem::take(&mut sc.rails.callbacks)
+        sc.rails
+            .arrived(sc.now)
             .iter()
             .map(|c| {
                 Json::Obj(vec![
@@ -407,6 +409,11 @@ fn callbacks(sc: &mut Scenario) -> Json {
                     (
                         "headers".into(),
                         Json::Obj(c.headers.iter().map(|(k, v)| (k.clone(), s(v))).collect()),
+                    ),
+                    ("signedAt".into(), Json::Num(c.signed_at.to_string())),
+                    (
+                        "forged".into(),
+                        c.forged.map_or(Json::Null, |f| s(f.name())),
                     ),
                 ])
             })

@@ -35,6 +35,7 @@ const TEST_FUNCTIONS: &[&str] = &[
     "excess_deposit",
     "commit_amount",
     "deposit_mismatch",
+    "forged_callback",
 ];
 
 impl<'a> Lower<'_, 'a> {

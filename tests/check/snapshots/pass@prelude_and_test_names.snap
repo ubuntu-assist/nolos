@@ -22,7 +22,8 @@ source: crates/nolos-driver/tests/check.rs
           (list prelude:timeout
             (call prelude:late_success (= after duration:75s))
             (call prelude:crash_after int:3)
-            (call prelude:excess_deposit money:"5 XAF"))))
+            (call prelude:excess_deposit money:"5 XAF")
+            (call prelude:forged_callback (str "replay")))))
       (let before#1
         (+ (method sim#0 balance prelude:test_customer) (method sim#0 balance prelude:test_wallet)))
       (method sim#0 run_until_idle)

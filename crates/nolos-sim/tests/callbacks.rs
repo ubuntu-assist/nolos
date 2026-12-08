@@ -1,7 +1,8 @@
 //! Callbacks in the simulator (P1.3, ADR-0068 decision 6), on `tests/packages/callbacks`: a rail
 //! that calls back reports each decision once, and the runtime records it and makes its key's
 //! reconciliation due at once. A lost callback leaves the poll to settle it; a duplicate one is
-//! recorded once. A callback is a hint: the lookup still decides.
+//! recorded once. A callback is a hint: the lookup still decides. A forged callback
+//! (`forged_callback`, ADR-0069) is refused and journaled, and changes nothing else.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -40,10 +41,15 @@ fn run_with(
     arg: Option<i128>,
     process: &FaultSet,
 ) -> TestRun {
-    let p = program();
     let mut set = FaultSet::default();
     let args: Vec<Value> = arg.map(Value::Int).into_iter().collect();
     set.add(fault, &args).unwrap();
+    run_set(flow, binding, set, process)
+}
+
+/// [`run`], with the binding's whole fault set.
+fn run_set(flow: &str, binding: &str, set: FaultSet, process: &FaultSet) -> TestRun {
+    let p = program();
     let name = match binding {
         "hm" => "Hm",
         "jw" => "Jw",
@@ -184,4 +190,97 @@ fn a_crash_at_any_point_of_receiving_a_callback_settles_once() {
         // Every point of a run that receives a callback, `commit:callback` among them.
         assert!(k > 3, "{flow}: {k}");
     }
+}
+
+/// `set` plus `forged_callback(kind)`.
+fn forged(set: &FaultSet, kind: &str) -> FaultSet {
+    let mut s = set.clone();
+    s.add("forged_callback", &[Value::Str(kind.into())])
+        .unwrap();
+    s
+}
+
+#[test]
+fn every_forgery_is_refused_journaled_and_changes_nothing_else_on_every_scheme() {
+    use nolos_sim::faults::Forgery;
+    let mut checked = 0;
+    for (b, scheme) in [("hm", "hmac_sha256"), ("jw", "jws"), ("mt", "mtls")] {
+        for flow in ["send", "collect"] {
+            // At once, and late: a forged `Committed` before the rail decides must wake nothing.
+            for fate in [None, Some(45_000)] {
+                let mut base = FaultSet::default();
+                if let Some(d) = fate {
+                    base.add("late_success", &[Value::Int(d)]).unwrap();
+                }
+                let plain = run_set(flow, b, base.clone(), &FaultSet::default());
+                let want = world(&plain).clone();
+                for kind in Forgery::ALL {
+                    let at = format!("{flow}_{b} {fate:?} {}", kind.name());
+                    let r = run_set(flow, b, forged(&base, kind.name()), &FaultSet::default());
+                    let w = world(&r);
+                    // Never recorded: only the rail's own callback is.
+                    assert_eq!(w.callbacks.len(), 1, "{at}");
+                    assert!(w.callbacks.iter().all(|c| c.event.forged.is_none()), "{at}");
+                    // No money moved and no lookup woken: the same as without the forgery.
+                    assert_eq!(w.rails.posts, want.rails.posts, "{at}");
+                    assert_eq!(w.rails.lookups, want.rails.lookups, "{at}");
+                    let balances = |w: &World| {
+                        w.ledger
+                            .balances()
+                            .map(|(k, v)| (k.clone(), *v))
+                            .collect::<Vec<_>>()
+                    };
+                    assert_eq!(balances(w), balances(&want), "{at}");
+                    let states =
+                        |w: &World| w.ledger.holds.values().map(|h| h.state).collect::<Vec<_>>();
+                    assert_eq!(states(w), states(&want), "{at}");
+                    // Journaled: the refusal, or for an mTLS replay the repeat (ADR-0069).
+                    let extra: Vec<_> = w
+                        .journal
+                        .iter()
+                        .filter(|e| !want.journal.contains(e))
+                        .map(|e| (e.kind.as_str(), e.payload.as_str()))
+                        .collect();
+                    let binding = format!(
+                        "pay::{}",
+                        if b == "hm" {
+                            "Hm"
+                        } else if b == "jw" {
+                            "Jw"
+                        } else {
+                            "Mt"
+                        }
+                    );
+                    let expected = match nolos_sim::callbacks::refusal(scheme, kind) {
+                        Some(reason) => (
+                            "callback_rejected",
+                            format!("{{\"binding\":\"{binding}\",\"reason\":\"{reason}\"}}"),
+                        ),
+                        None => (
+                            "callback_repeated",
+                            format!("{{\"binding\":\"{binding}\",\"key\":\"k-cb\"}}"),
+                        ),
+                    };
+                    assert_eq!(extra, vec![(expected.0, expected.1.as_str())], "{at}");
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 3 * 2 * 2 * 4);
+}
+
+#[test]
+fn a_forgery_with_nothing_to_forge_fails_loudly() {
+    // No callback at all (`lost_callback`): nothing to replay. The flow runner checks each fault
+    // applied, so it fails instead of passing silently.
+    let p = program();
+    let mut set = forged(&FaultSet::default(), "replay");
+    set.add("lost_callback", &[]).unwrap();
+    let r = nolos_sim::testing::run_flow(&p, "pay::send_hm", &set, Some("forged"));
+    assert!(
+        matches!(&r.result, Err(SimError::Fault(m)) if m.contains("did not apply") && m.contains("forged_callback")),
+        "{:?}",
+        r.result
+    );
 }

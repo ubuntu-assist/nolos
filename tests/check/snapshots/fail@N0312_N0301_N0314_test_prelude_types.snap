@@ -37,28 +37,55 @@ error[N0312]: mismatched types: expected `Fault`, found `crash_after without its
    = help: this needs a value of type `Fault`
 
 
-error[N0312]: mismatched types: expected `Customer, Agent, Merchant or Wallet`, found `Amount<XAF, 0>`
-   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:13:21
+error[N0312]: mismatched types: expected `Fault`, found `forged_callback without its argument`
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:13:29
    |
-13 |   let e = b.balance(5000 XAF)
+13 |   let g = simulate(Switch, [forged_callback, forged_callback(after = 3s)])
+   |                             ^^^^^^^^^^^^^^^ this has the wrong type
+   |
+   = help: this needs a value of type `Fault`
+
+
+error[N0314]: `forged_callback` has no argument `after`, or it is given twice
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:13:70
+   |
+13 |   let g = simulate(Switch, [forged_callback, forged_callback(after = 3s)])
+   |                                                                      ^^ unexpected argument
+   |
+   = help: `forged_callback` takes (kind = …)
+
+
+error[N0314]: missing argument `kind` to `forged_callback`
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:13:46
+   |
+13 |   let g = simulate(Switch, [forged_callback, forged_callback(after = 3s)])
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^ argument missing
+   |
+   = help: `forged_callback` takes (kind = …)
+
+
+error[N0312]: mismatched types: expected `Customer, Agent, Merchant or Wallet`, found `Amount<XAF, 0>`
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:14:21
+   |
+14 |   let e = b.balance(5000 XAF)
    |                     ^^^^^^^^ this has the wrong type
    |
    = help: this needs a value of type `Customer, Agent, Merchant or Wallet`
 
 
 error[N0301]: currency mismatch: USD vs XAF
-   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:14:27
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:15:27
    |
-14 |   let f: Amount<USD, 2> = b.balance(test_customer)
+15 |   let f: Amount<USD, 2> = b.balance(test_customer)
    |                           ^^^^^^^^^^^^^^^^^^^^^^^^ different currency here
    |
    = help: expected `Amount<USD, 2>`, found `Amount<XAF, 0>`; amounts of different currencies never mix: convert with `convert(m, quote, round = …)`
 
 
 error[N0314]: too many arguments to `balanced`
-   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:15:26
+   --> fail/N0312_N0301_N0314_test_prelude_types.nolos:16:26
    |
-15 |   assert(ledger.balanced(1))
+16 |   assert(ledger.balanced(1))
    |                          ^ unexpected argument
    |
    = help: `balanced` takes ()

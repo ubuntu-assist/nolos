@@ -51,7 +51,7 @@ import type {
 } from "../src/index.js";
 import { issueAbort, issueHoldProbe, issueQuote, issueReceipt } from "../src/internal.js";
 import { DeferScheduler } from "../src/index.js";
-import type { StatusSource } from "../src/index.js";
+import type { JournalEntry, StatusSource } from "../src/index.js";
 import type { TestLedger } from "./conformance.js";
 
 /** One storage that two processes share: a ledger, the durable store and the journal. */
@@ -63,6 +63,8 @@ export interface Storage {
   readonly defers: DeferStore;
   /** The journal's entry kinds, in order. */
   kinds(): Promise<string[]>;
+  /** The journal's entries, in order. */
+  entries(): Promise<readonly JournalEntry[]>;
 }
 
 /** Fresh storage; `again` gives a second process's view of the same one. */

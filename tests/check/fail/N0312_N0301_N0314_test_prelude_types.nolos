@@ -10,6 +10,7 @@ fn wrong() {
   let b = simulate(Switch, [5000 XAF])
   let c = simulate(Switch, [late_success(after = 3)])
   let d = simulate(Switch, [crash_after])
+  let g = simulate(Switch, [forged_callback, forged_callback(after = 3s)])
   let e = b.balance(5000 XAF)
   let f: Amount<USD, 2> = b.balance(test_customer)
   assert(ledger.balanced(1))

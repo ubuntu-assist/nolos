@@ -32,6 +32,7 @@ fn fault_param(v: V) -> Option<FaultParam> {
         | V::FaultReuseKey
         | V::FaultDuplicateRejected => FaultParam::None,
         V::FaultFail => FaultParam::Reason("reason"),
+        V::FaultForgedCallback => FaultParam::Reason("kind"),
         V::FaultLateSuccess
         | V::FaultLateFailure
         | V::FaultNotFound

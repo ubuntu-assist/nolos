@@ -92,6 +92,7 @@ impl Rails {
                 deposit: None,
                 hold_minor: 0,
                 callbacks: 0,
+                forgery: None,
             };
             return Ok(Served::Body(json(&Self::render(&o, key, &pending, 0))));
         }

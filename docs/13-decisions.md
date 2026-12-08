@@ -4055,6 +4055,58 @@ hold (ADR-0038, ADR-0039, ADR-0065).
   delivers them.
 - The pilot adapter: `callback` clauses, with the auth scheme and URL mode left `undecided`.
 
+## ADR-0069 — The `forged_callback` fault, and repeated callbacks journaled
+**Status:** Accepted (prompt 55)
+**Context:** ADR-0068 tests forged callbacks only in the handler's unit tests. Prompt 55 asks for
+a simulator fault, `forged_callback`, with four forgeries: a wrong signature, a wrong key, a
+valid signature for another binding, and the replay of an old valid callback. Each must be
+rejected and journaled, move no money and wake no lookup, on every `callback_auth` method.
+Three points are not settled by ADR-0062 or ADR-0068:
+- `mtls` signs no timestamp. A replay of a callback already recorded is deduplicated
+  (D13 a): it answers 200 and is not journaled, so it would leave no trace;
+- a signature "for another binding" is refused only if that binding's credentials differ;
+- `none` and `undecided` authenticate nothing, so no forgery can be refused on them.
+
+**Decision:**
+1. **The fault.** `forged_callback(kind)` is on a new facet of its own, the *forgery* facet,
+   so it composes with every fate and deposit fault. `kind` is one of `"wrong_signature"`,
+   `"wrong_key"`, `"other_binding"` and `"replay"`; any other is an error. It is in the test
+   prelude (`simulate(R, [forged_callback("replay")])`) and in `--simulate`.
+2. **What the rail does.** It applies only to a binding whose adapter calls back with
+   `hmac_sha256`, `jws` or `mtls`. On any other binding, the run fails: the fault did not apply.
+   - The first three kinds are sent when the rail receives a request. Each claims that the
+     request committed the hold's amount, under the request's own key, signed:
+     - `wrong_signature`: with the binding's credentials, then corrupted (for `mtls`, an
+       identity the binding does not trust);
+     - `wrong_key`: with a key the binding was never given (a JWS `kid` it does not have, an
+       HMAC secret it does not hold, an untrusted client);
+     - `other_binding`: with another binding's valid credentials.
+   - `replay`: the rail's own callback about a decision is sent again 6 minutes later, past the
+     5-minute window, with its original signature and timestamp. It applies only when the rail
+     called back about the request.
+3. **What the runtime does.** No forgery is ever recorded. A forgery records no event, wakes no
+   row, and causes no lookup or deposit.
+   - `hmac_sha256`: every forgery answers 401 and is journaled `callback_rejected` with reason
+     `bad_signature`, except the replay, whose reason is `expired_timestamp`.
+   - `jws`: the reason is `bad_signature` for a wrong signature, `unknown_signing_key` for a
+     wrong key or another binding's key, and `expired_timestamp` for the replay.
+   - `mtls`: the reason is `bad_signature` for the first three kinds. A replay cannot be told
+     apart from the rail's own retry, so it is deduplicated and answered 200 (decision 4).
+4. **Repeated callbacks are journaled.** A callback the handler already recorded answers 200 as
+   before, records nothing and wakes nothing, and is now journaled
+   `callback_repeated { binding, key }`, on every scheme. So an `mtls` replay leaves a trace,
+   and so does `duplicate_callback`'s second delivery.
+5. **Credentials per binding.** `other_binding` is refused only because each binding has its own
+   credentials. `08` §1 now says so: two bindings must not share a callback secret, signing key
+   or client identity. A rail that signs for every binding with one key cannot tell its
+   bindings apart, and neither can the runtime. The differential harness gives each binding its
+   own test credentials.
+6. **`none` and `undecided`.** No forgery can be refused on them, which is why production
+   refuses them (ADR-0062 D11, ADR-0068 decision 4). The handler's tests show a forgery
+   accepted under `testing: true`, as the reason for that refusal.
+
+**Guarantees affected:** none weakened. A forgery changes nothing but the journal.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?
