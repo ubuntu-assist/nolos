@@ -1,6 +1,9 @@
 // The pilot's merchant payment (docs/pilot-plan.md §2): `examples/merchant_pay.nolos` on the MTN
 // MoMo Open API (phase 1, ADR-0072). MTN asks the customer to approve the debit on their handset
-// with their MoMo PIN, so the session confirms with `1` instead of asking for our PIN.
+// with their MoMo PIN, so the session confirms with `1` instead of asking for our PIN. The
+// session does not wait for that approval: `execute` ends once the request is sent, and the
+// customer gets the result by SMS. The hold lasts 20 minutes, past MTN's approval window (5 to 15
+// minutes), and the reconciliation runs until it expires (ADR-0074).
 import rails::mtn_momo
 rail MoMo : MtnMomo_v1 { idempotency = reject, timeout = 1500ms }
 account fees: Account<XAF>
@@ -23,18 +26,30 @@ session ussd PayMerchant(180s, 182 chars) {
 
 flow pay(c: Customer, m: Merchant, amt: Amount<XAF, 0>, key: IdemKey) within 4s {
   let fee = amt.percent(1%, round = up)
-  let hold = MoMo::expect(amt + fee, expires = 120s)
+  let hold = MoMo::expect(amt + fee, expires = 20m)
 
   match MoMo::requesttopay(hold, c.msisdn, key) {
     Committed(r) => {
       pay_out(hold.post(r), m, amt)
       sms(c.msisdn, "Paid {amt} to {m.name}")
     }
-    Aborted(why) => hold.void(why)
+    Aborted(why) => {
+      hold.void(why)
+      sms(c.msisdn, "Payment to {m.name} not made, nothing was taken")
+    }
     Unknown(p) => defer reconcile(p, every = 30s, until = hold.expiry) {
-      Committed(r) => pay_out(hold.post(r), m, amt)
-      Aborted(r) => hold.void(r)
-      Timeout => escalate(hold)
+      Committed(r) => {
+        pay_out(hold.post(r), m, amt)
+        sms(c.msisdn, "Paid {amt} to {m.name}")
+      }
+      Aborted(r) => {
+        hold.void(r)
+        sms(c.msisdn, "Payment to {m.name} not made, nothing was taken")
+      }
+      Timeout => {
+        escalate(hold)
+        sms(c.msisdn, "Your payment to {m.name} is being checked by our team")
+      }
     }
   }
 }

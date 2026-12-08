@@ -2,7 +2,7 @@
   "nolos": "0.0.0",
   "crashSafe": true,
   "modules": [
-    { "module": "merchant_pay", "file": "merchant_pay.ts", "source": "examples/pilot/merchant_pay.nolos", "irHash": "06d1f9d35d0b859d12dfa2f649e1d51b48423e38b1b98a97f102979bce95c565" },
+    { "module": "merchant_pay", "file": "merchant_pay.ts", "source": "examples/pilot/merchant_pay.nolos", "irHash": "7d34d2363a6ec3165c888749ec298f07b267b3cdb30e691e794d3159decb0695" },
     { "module": "p2p", "file": "p2p.ts", "source": "examples/pilot/p2p.nolos", "irHash": "8735d7ffbcb5ceb4422af1f7a46463f0b07b55347dbe5d23c9f5542e4d1bb57e" }
   ],
   "rails": [

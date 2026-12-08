@@ -330,3 +330,66 @@ fn a_merchant_payment_posts_on_our_own_lookup_and_a_later_contradiction_is_repor
         .filter(|h| h.kind == HoldKind::Collection)
         .all(|h| h.state != HoldState::Posted && h.deposited == 0));
 }
+
+/// ADR-0074: the merchant session does not wait for the customer's approval on the handset. Its
+/// `execute` step ends once the request is sent, whatever MTN answers later, and the customer
+/// learns the result by SMS from the reconciliation: paid, not paid, or being checked. The hold
+/// lasts 20 minutes, past MTN's approval window, and is reconciled until it expires.
+#[test]
+fn the_merchant_session_ends_before_approval_and_the_result_comes_by_sms() {
+    use nolos_sim::testing::SessionEnd;
+    let p = program();
+    let (session, inputs) = SESSIONS[0];
+    let cases: [(&str, Vec<Value>, &str); 5] = [
+        ("ok", vec![], "Paid "),
+        ("late_success", vec![ms(14 * 60)], "Paid "),
+        // Under the provisional `aborts_final = false` (R2), a failure is final only after 24
+        // hours, past the hold: the payment is escalated, and the customer told it is checked.
+        (
+            "late_failure",
+            vec![ms(14 * 60)],
+            "is being checked by our team",
+        ),
+        (
+            "fail",
+            vec![Value::Str("declined".into())],
+            "is being checked by our team",
+        ),
+        ("stuck_pending", vec![], "is being checked by our team"),
+    ];
+    for (fault, args, sms) in cases {
+        let r = run_session(
+            &p,
+            session,
+            inputs,
+            &set(fault, &args),
+            None,
+            Store::Durable,
+            Some(fault),
+        );
+        assert!(
+            matches!(r.end, Some(SessionEnd::Done)),
+            "{fault}: the session waited: {:?}",
+            r.end
+        );
+        assert!(
+            r.run.passed(),
+            "{fault}: {:?} {:?}",
+            r.run.result,
+            r.run.violations
+        );
+        let w = r.run.world.as_deref().unwrap();
+        let texts: Vec<&str> = w.sent.iter().map(String::as_str).collect();
+        assert!(
+            texts.iter().any(|t| t.contains(sms)),
+            "{fault}: no SMS with {sms:?} in {texts:?}"
+        );
+        // A defer runs until the hold's expiry, 20 minutes after it was made.
+        let hold = w.ledger.holds.values().next().unwrap();
+        for d in &w.defers {
+            assert_eq!(d.until, hold.expiry, "{fault}");
+        }
+        assert!(hold.expiry >= 20 * 60 * 1_000, "{fault}: {}", hold.expiry);
+        assert!(hold.expiry < 21 * 60 * 1_000, "{fault}: {}", hold.expiry);
+    }
+}

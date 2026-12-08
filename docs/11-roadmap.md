@@ -264,6 +264,9 @@ Pilot work (not a precondition, but no traffic moves without it):
       (`docs/pilot-readiness.md` R1): ADR-0073, `deposit_evidence = lookup` (our own
       authenticated lookup of the `X-Reference-Id` is the deposit), with a daily
       `reconcileCollections` against MTN's records
+- [x] The merchant payment's approval window (ADR-0074): a 20-minute hold reconciled until it
+      expires; the USSD session ends once the request is sent and the result goes by SMS
+      (`nolos-sim` `tests/pilot.rs`)
 - [ ] The operator's real timeouts and finality windows in
       `examples/pilot/rails/mtn_momo.rail.nolos`, now `undecided(…)` (open questions for MTN in
       `docs/pilot-plan.md` §2)

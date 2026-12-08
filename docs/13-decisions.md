@@ -4339,6 +4339,29 @@ answer about our own request. The risk is a rail that says SUCCESSFUL and does n
 account. The daily reconciliation and contradiction detection exist to find that case, and
 until pilot data shows it does not happen, it is accepted for MTN.
 
+## ADR-0074 — The merchant payment's approval window
+**Status:** Accepted (pilot readiness follow-ups, item 3)
+**Context:** A `requesttopay` stays `PENDING` until the payer approves or declines it on the
+handset, or MTN times it out (`EXPIRED`) (ADR-0073 gives the sources). The approval window is
+not published by MTN for Cameroon. The user reports 5 minutes documented by MTN Rwanda and 5 to
+15 minutes across countries. The pilot's merchant hold lasted 120 s, so a customer who approved
+after two minutes was escalated.
+
+**Decision:**
+1. `merchant_pay`'s collection expires after **20 minutes** (`expires = 20m`), past the longest
+   approval window reported. Its `defer reconcile` runs `until = hold.expiry`, so it looks the
+   request up every 30 s while the customer may still approve.
+2. **The USSD session does not wait for the approval.** `execute` (within 4 s) sends the request
+   and ends. MTN's `202` is `Unknown`, so the outcome is left to the reconciliation. The screen
+   says "Approve the payment on your phone. You will get an SMS."
+3. **The result goes by SMS** from the arm that settles the payment: paid; not made, nothing
+   taken; or, on escalation, being checked by our team.
+4. The window applies to every hold sent to MTN: a hold must outlive the adapter's finality
+   windows (ADR-0075).
+
+**Guarantees affected:** none. A longer hold keeps the customer's funds unclaimed for longer
+only on our side of a collection. Nothing is debited until MTN commits.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

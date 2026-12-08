@@ -3,6 +3,9 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **The merchant payment's approval window (ADR-0074).** The pilot's merchant payment holds for 20
+  minutes, past MTN's approval window, and reconciles until then. The USSD session ends once the
+  request is sent. The customer gets the result by SMS: paid, not made, or being checked.
 - **MTN collections post on our own lookup (ADR-0073, R1).** An adapter may set
   `deposit_evidence = lookup`. A `Committed` answer to our own authenticated lookup is then the
   collection's deposit, recorded for the whole amount under the rail's reference. The request's
