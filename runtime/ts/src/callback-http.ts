@@ -1,6 +1,7 @@
 // The `node:http` adapter for callbacks (ADR-0062 D8): mounts `rt.callbacks.handle` at
-// `POST|PUT /nolos/callbacks/<binding>`, one path per binding. The host owns the server, TLS and
-// routing; the runtime never opens a port itself.
+// `POST|PUT /nolos/callbacks/<binding>[/<token>]`, one path per binding (a `url_token` binding
+// adds its token, ADR-0071). The host owns the server, TLS and routing; the runtime never opens a
+// port itself.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -30,7 +31,8 @@ export function callbackListener(callbacks: CallbackHandler): (req: IncomingMess
     }
     let binding: string;
     try {
-      binding = decodeURIComponent(url.pathname.slice(CALLBACK_PATH.length));
+      // The first segment; a `url_token` binding's token follows it (ADR-0071 decision 3).
+      binding = decodeURIComponent(url.pathname.slice(CALLBACK_PATH.length).split("/")[0] ?? "");
     } catch {
       end(404);
       return;

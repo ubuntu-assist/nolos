@@ -91,7 +91,7 @@ impl Rails {
             .is_some_and(|o| o.callback.is_some());
         has && matches!(
             self.callback_scheme(binding),
-            Some("hmac_sha256" | "jws" | "mtls")
+            Some("hmac_sha256" | "jws" | "mtls" | "url_token")
         )
     }
 

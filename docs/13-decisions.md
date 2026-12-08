@@ -4142,6 +4142,58 @@ the built-in `GsmaMM_v1_2`, which does not call back, or to its non-final copy (
 
 **Guarantees affected:** none weakened. The property now covers the callback path.
 
+## ADR-0071 — `callback_auth = url_token`
+**Status:** Accepted (prompt 56)
+**Context:** The pilot's first operator is the MTN MoMo Open API, used directly. Its callbacks
+are not signed and not retried. The callback URL is sent with each request in `X-Callback-Url`,
+and must be on a host registered in advance. None of `hmac_sha256`, `jws` or `mtls` applies,
+and `none` is refused in production (ADR-0062 D11). A secret the rail only echoes back is the
+one thing such a rail can carry.
+
+**Decision:**
+1. **The scheme.** `callback_auth = url_token` takes no argument. It needs `callback_header`:
+   the token is per transaction, so the URL is sent with each request. Without it the loader
+   reports N0923. `callback_header = undecided` is allowed, and refused by a production
+   `connect()` as before.
+2. **The token.** For binding `b` and key `k`, the token is the base64url form, without padding,
+   of HMAC-SHA256(`callbackSecret`, `"nolos-callback-token" NUL b NUL k`). It is 43 characters.
+   - It is derived, so it needs no storage and survives a restart.
+   - The same key gives the same token, so a retried request sends the same URL.
+   - It is secret per transaction: one transaction's token says nothing about another's.
+   - It is per binding: another binding's token for the same key differs, even under a shared
+     secret, which ADR-0069 decision 5 forbids anyway.
+3. **The URL.** A request carries `callbackUrl + "/" + token` in `callback_header`.
+   `callbackListener` takes the binding from the first path segment after `/nolos/callbacks/`
+   and gives the rest of the path to the handler.
+4. **The check.** The handler reads the key the way the `callback` clause says. It then
+   compares the path's last segment with the token for that key, in constant time.
+   - A callback with no token in its path, or no key, is refused with `missing_signature`.
+   - A wrong token is refused with `bad_signature`.
+   - Either answers 401 and is journaled `callback_rejected`, as for every scheme.
+   - A valid token for a key the runtime does not know is journaled `callback_unknown_key`
+     and answered 200 (D14). Only a token for that key can get this far.
+   - Nothing is signed with a time, so there is no skew window. A replay of a callback already
+     recorded is stopped by the dedupe and journaled `callback_repeated`, as with `mtls`
+     (ADR-0069 decision 4).
+5. **Never evidence.** The token shows that the sender knew the URL, not that the rail wrote
+   the body. A `url_token` binding counts as unauthenticated for D12's deposit rule, so its
+   callbacks are never evidence.
+   - A callback only makes its key's reconciliation due now. The adapter's `lookup` decides,
+     as it does for every scheme.
+   - A `Committed` callback about a collection never causes a deposit lookup.
+   - One that contradicts a final answer still causes one lookup (P1.4).
+6. **Production.** `connect()` accepts `url_token` with a non-empty `callbackSecret` and
+   `callbackUrl`, and throws otherwise, naming the binding. `none` stays test-only.
+7. **The simulator.** `url_token` is a signed scheme for `forged_callback`.
+   - `wrong_signature` corrupts the token, `wrong_key` derives it with a secret the binding
+     does not hold, and `other_binding` uses another binding's token. All three are refused
+     with `bad_signature`.
+   - `replay` is deduplicated and journaled `callback_repeated`, as for `mtls`.
+   - The soundness generator draws a `url_token` copy of the GSMA adapter.
+
+**Guarantees affected:** none weakened. A `url_token` callback can cause at most the lookups any
+callback can (D12). It never records a deposit, and production still refuses `none`.
+
 ## Open questions
 
 - Q1: Should `split` with non-literal parts be allowed outside `split_by` (runtime check N0110)?

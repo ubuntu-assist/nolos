@@ -186,6 +186,12 @@ pub(crate) fn check(raw: RawFile) -> Result<Adapter, Vec<Diagnostic>> {
         callback_auth.is_some(),
         &ops,
     );
+    callback::url_token_needs_header(
+        &mut cx,
+        &raw.settings,
+        callback_auth.as_ref(),
+        callback_url.as_ref(),
+    );
     let ops: Vec<OpDef> = ops.into_iter().map(|(d, _)| d).collect();
     if !cx.diags.is_empty() {
         return Err(cx.diags);

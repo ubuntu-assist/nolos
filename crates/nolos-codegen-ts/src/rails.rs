@@ -143,7 +143,9 @@ fn callback_settings(a: &nolos_rails::Adapter) -> String {
         CallbackAuth::Jws { header } | CallbackAuth::Mtls { header } => {
             format!("{{ scheme: {scheme}, header: {} }}", json(header))
         }
-        CallbackAuth::None | CallbackAuth::Undecided => format!("{{ scheme: {scheme} }}"),
+        CallbackAuth::UrlToken | CallbackAuth::None | CallbackAuth::Undecided => {
+            format!("{{ scheme: {scheme} }}")
+        }
     };
     let url = match &a.callback_url {
         CallbackUrl::Registered => "{ mode: \"registered\" }".to_owned(),

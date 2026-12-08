@@ -51,7 +51,7 @@ import { revealPin } from "../src/pin.js";
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 
-import { hmacSign } from "../src/index.js";
+import { hmacSign, urlToken } from "../src/index.js";
 import { corrupt, jwsHeader } from "./callbacks.js";
 import { issueQuote } from "../src/internal.js";
 
@@ -449,6 +449,8 @@ async function scenario(
   // scheme and handed to the real handler, which must accept each one.
   let calls: SimCallback[] = [];
   let received = 0;
+  /** Every callback URL our clients sent the rails. */
+  const sentUrls = new Set<string>();
   const schemes = new Map<string, string>();
   const receive = async (fresh: SimCallback[]) => {
     const all = [...calls, ...fresh];
@@ -456,10 +458,15 @@ async function scenario(
     for (const c of all) {
       const scheme = schemes.get(c.binding) ?? "none";
       const signed = signCallback(scheme, c.binding, c.body, Number(c.signedAt), c.forged);
-      const req = { method: "PUT", path: `/nolos/callbacks/${c.binding}`, headers: { ...c.headers, ...signed }, body: c.body };
+      const path = callbackPath(scheme, c.binding, c.key, c.forged);
+      // The rail calls back on the URL our client sent it (ADR-0071 decision 3).
+      if (scheme === "url_token" && c.forged === null && !sentUrls.has(`http://host.test${path}`)) {
+        throw new Error(`the client never sent the callback URL ${path} for ${c.key} on ${c.binding}`);
+      }
+      const req = { method: "PUT", path, headers: { ...c.headers, ...signed }, body: c.body };
       const answer = await (rt as Runtime<never>).callbacks.handle(c.binding, req);
-      // A forgery is refused (ADR-0069); an mTLS replay only the dedupe stops.
-      const want = c.forged === null || (c.forged === "replay" && scheme === "mtls") ? 200 : 401;
+      // A forgery is refused (ADR-0069); an mTLS or URL-token replay only the dedupe stops.
+      const want = c.forged === null || (c.forged === "replay" && (scheme === "mtls" || scheme === "url_token")) ? 200 : 401;
       if (answer.status !== want) throw new Error(`the callback about ${c.key} on ${c.binding} (${c.forged ?? "the rail's"}) got ${answer.status}, not ${want}`);
       await answer.acted;
       received += 1;
@@ -474,6 +481,9 @@ async function scenario(
   };
   // The served rails: deposits are recorded before the answer is read; no answer is a timeout.
   const via: Fetch = async (url, init) => {
+    for (const [k, v] of Object.entries(init.headers)) {
+      if (k.toLowerCase() === "x-callback-url") sentUrls.add(v);
+    }
     const res = await fetch(url, { method: init.method, headers: init.headers, ...(init.body === undefined ? {} : { body: init.body }) });
     await record(JSON.parse(res.headers.get("x-sim-deposits") ?? "[]"));
     // Kept for the next move of the clock, where the simulator's runtime reads them.
@@ -593,9 +603,25 @@ function credentials(scheme: string | undefined, binding: string): Record<string
       return { callbackKeys: { [`kid:${binding}`]: createPublicKey(keyOf(binding)) } };
     case "mtls":
       return { callbackClients: [`CN=${binding}`] };
+    case "url_token":
+      return { callbackSecret: `secret:${binding}` };
     default:
       return {};
   }
+}
+
+/** The path `binding`'s rail calls back on about `key`: with `url_token`, the token our client
+ * sent, or a forger's (ADR-0071 decision 7). */
+function callbackPath(scheme: string, binding: string, key: string, forged: SimCallback["forged"]): string {
+  const base = `/nolos/callbacks/${binding}`;
+  if (scheme !== "url_token") return base;
+  const token =
+    forged === "wrong_key"
+      ? urlToken(`wrong:${binding}`, binding, key)
+      : forged === "other_binding"
+        ? urlToken(`secret:other:${binding}`, `other:${binding}`, key)
+        : urlToken(`secret:${binding}`, binding, key);
+  return `${base}/${forged === "wrong_signature" ? corrupt(token) : token}`;
 }
 
 /** The headers `binding`'s rail signs `body` with at `at` (ms), or a forger's (ADR-0069). */

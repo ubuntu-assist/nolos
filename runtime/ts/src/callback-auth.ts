@@ -9,6 +9,8 @@ export type CallbackAuthSpec =
   | { readonly scheme: "hmac_sha256"; readonly header: string; readonly timestamp: string }
   | { readonly scheme: "jws"; readonly header: string }
   | { readonly scheme: "mtls"; readonly header: string }
+  /** A secret token per transaction in the URL's last path segment (ADR-0071): never evidence. */
+  | { readonly scheme: "url_token" }
   | { readonly scheme: "none" }
   | { readonly scheme: "undecided" };
 
@@ -30,7 +32,7 @@ export type CallbackRejection =
 
 /** What a binding checks callbacks with: from `connect()` (D3). */
 export interface CallbackCredentials {
-  /** `hmac_sha256`: the shared secret. */
+  /** `hmac_sha256`: the shared secret; `url_token`: the secret its tokens are derived from. */
   readonly callbackSecret?: string;
   /** `jws`: the rail's public keys, by `kid` (PEM text or a `KeyObject`). */
   readonly callbackKeys?: Readonly<Record<string, string | KeyObject>>;
@@ -77,15 +79,49 @@ function fresh(seconds: unknown, nowMs: number, skewMs: number): boolean {
 }
 
 /**
+ * The `url_token` of `binding`'s request under `key` (ADR-0071 decision 2): base64url, without
+ * padding, of HMAC-SHA256(`secret`, `"nolos-callback-token" NUL binding NUL key`). The same key
+ * gives the same token, so a retried request sends the same URL.
+ */
+export function urlToken(secret: string, binding: string, key: string): string {
+  return createHmac("sha256", secret).update(`nolos-callback-token\0${binding}\0${key}`).digest("base64url");
+}
+
+/** The last segment of a callback's path: where `url_token` puts its token. */
+function lastSegment(path: string): string | undefined {
+  const seg = path.split("?")[0]?.split("/").at(-1);
+  if (seg === undefined || seg === "") return undefined;
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return undefined;
+  }
+}
+
+/** What `url_token` checks a callback against: the binding, and the key the callback names. */
+export interface TokenContext {
+  readonly binding: string;
+  readonly key: string | undefined;
+}
+
+/**
  * Checks `req` against `auth`. `undefined` when it is accepted; the reason otherwise. `none` and
  * `undecided` accept everything: `connect()` refuses them in production (ADR-0068 decision 4).
+ * `url_token` needs `token`: the binding, and the key the callback's clause reads (ADR-0071).
  */
-export function checkCallback(auth: CallbackAuthSpec, c: CallbackCredentials, req: CallbackRequest, nowMs: number): CallbackRejection | undefined {
+export function checkCallback(auth: CallbackAuthSpec, c: CallbackCredentials, req: CallbackRequest, nowMs: number, token?: TokenContext): CallbackRejection | undefined {
   const skew = c.callbackSkewMs ?? DEFAULT_SKEW_MS;
   switch (auth.scheme) {
     case "none":
     case "undecided":
       return undefined;
+    case "url_token": {
+      const got = lastSegment(req.path);
+      if (got === undefined || token?.key === undefined || c.callbackSecret === undefined) return "missing_signature";
+      // A path with no token ends with the binding itself.
+      if (got === token.binding) return "missing_signature";
+      return sameText(got, urlToken(c.callbackSecret, token.binding, token.key)) ? undefined : "bad_signature";
+    }
     case "hmac_sha256": {
       const sig = header(req, auth.header);
       const ts = header(req, auth.timestamp);

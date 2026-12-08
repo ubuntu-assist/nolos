@@ -331,7 +331,7 @@ recommendation, or the user's change where marked.
 | D8 | Callback endpoint | Runtime handler plus a `node:http` adapter, one path per binding, host owns the server |
 | D9 | Telling the rail the callback URL | Optional `callback_header`, URL from `connect()` |
 | D10 | Reading a callback | Per-operation `callback { … }` block, `key` required, may come from a header |
-| D11 | Signature verification | `callback_auth`: `hmac_sha256`, `jws`, `mtls` or `none`; constant-time; 401 and journal on failure. **Changed:** `none` only under `@test` and the simulator; a production `connect()` of a `none` binding throws, naming it (both tested) |
+| D11 | Signature verification | `callback_auth`: `hmac_sha256`, `jws`, `mtls` or `none`; constant-time; 401 and journal on failure. **Changed:** `none` only under `@test` and the simulator; a production `connect()` of a `none` binding throws, naming it (both tested). **Added** (ADR-0071): `url_token`, a per-transaction secret in the callback URL, for rails that sign nothing; never evidence |
 | D12 | What a callback may change | A hint: it wakes a lookup; a deposit needs signed auth and a confirming lookup |
 | D13 | Replay protection | **Changed:** the durable `callback_events` dedupe for every auth method; the 5-minute timestamp window only for `hmac_sha256` and `jws`, not `mtls` |
 | D14 | Answer to the rail | 200 after recording, 401 bad signature, 400 unreadable, 200 for unknown keys |

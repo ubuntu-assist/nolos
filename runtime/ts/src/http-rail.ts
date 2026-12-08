@@ -13,7 +13,7 @@ import { Abort, HoldProbe, Probe, Receipt, Reason } from "./evidence.js";
 import { Collection, Hold } from "./hold.js";
 import { issueAbort, issueHoldProbe, issueReceipt } from "./internal.js";
 import type { AbortLog } from "./aborts.js";
-import { checkCallback, header } from "./callback-auth.js";
+import { checkCallback, header, urlToken } from "./callback-auth.js";
 import type { CallbackAuthSpec, CallbackCredentials, CallbackRejection, CallbackRequest } from "./callback-auth.js";
 import type { ReportLog } from "./contradictions.js";
 import { aborted, committed, Outcome, unknown } from "./outcome.js";
@@ -207,20 +207,46 @@ export class HttpRail implements RailClient {
     checkCallbackOptions(binding, spec, options);
   }
 
+  /**
+   * The callback URL a request under `key` carries: `callbackUrl`, and for `url_token` its
+   * token as one more path segment (ADR-0071 decision 3).
+   */
+  callbackUrlFor(key: string): string | undefined {
+    const url = this.options.callbackUrl;
+    if (url === undefined || this.spec.callbackAuth?.scheme !== "url_token" || this.options.callbackSecret === undefined) {
+      return url;
+    }
+    const base = url.endsWith("/") ? url.slice(0, -1) : url;
+    return `${base}/${urlToken(this.options.callbackSecret, this.binding, key)}`;
+  }
+
   /** How the runtime reads and checks this binding's callbacks; only for an adapter with them. */
   callbackReader(): CallbackReader {
     const auth = this.spec.callbackAuth;
     invariant(auth !== undefined, `adapter \`${this.spec.adapter}\` has no callbacks`);
     const ops = Object.entries(this.spec.ops).filter(([, o]) => o.callback !== undefined);
     const keySpec = ops[0]?.[1].callback?.key;
+    const keyOf = (req: CallbackRequest, body: unknown): string | undefined => {
+      if (keySpec === undefined) return undefined;
+      const k = "header" in keySpec ? header(req, keySpec.header) : at(body, keySpec.path);
+      return typeof k === "string" && k !== "" ? k : undefined;
+    };
+    /** The key a `url_token` callback names, read before its body is trusted (ADR-0071 decision 4). */
+    const claimed = (req: CallbackRequest): string | undefined => {
+      let body: unknown;
+      try {
+        body = JSON.parse(req.body) as unknown;
+      } catch {
+        body = undefined;
+      }
+      return keyOf(req, body);
+    };
     return {
-      authenticated: auth.scheme !== "none" && auth.scheme !== "undecided",
-      check: (req, nowMs) => checkCallback(auth, this.options, req, nowMs),
-      key: (req, body) => {
-        if (keySpec === undefined) return undefined;
-        const k = "header" in keySpec ? header(req, keySpec.header) : at(body, keySpec.path);
-        return typeof k === "string" && k !== "" ? k : undefined;
-      },
+      // A URL token authenticates the URL, not the body: never evidence (ADR-0071 decision 5).
+      authenticated: auth.scheme !== "none" && auth.scheme !== "undecided" && auth.scheme !== "url_token",
+      check: (req, nowMs) =>
+        checkCallback(auth, this.options, req, nowMs, auth.scheme === "url_token" ? { binding: this.binding, key: claimed(req) } : undefined),
+      key: keyOf,
       read: (kind, body) => {
         const custody = kind === "hold" ? "outbound" : "internal";
         const found = ops.find(([, o]) => o.custody === custody);
@@ -318,8 +344,9 @@ export class HttpRail implements RailClient {
     }
     // ADR-0062 D9: where the rail calls back, on every request.
     const cb = this.spec.callbackUrl;
-    if (cb?.mode === "header" && this.options.callbackUrl !== undefined) {
-      headers[cb.header] = this.options.callbackUrl;
+    const callbackUrl = this.callbackUrlFor(key);
+    if (cb?.mode === "header" && callbackUrl !== undefined) {
+      headers[cb.header] = callbackUrl;
     }
     let base = this.options.baseUrl;
     while (base.endsWith("/")) {
@@ -471,6 +498,9 @@ function checkCallbackOptions(binding: string, spec: RailSpec, o: HttpRailOption
       break;
     case "mtls":
       need(o.callbackClients !== undefined && o.callbackClients.length > 0, "callbackClients");
+      break;
+    case "url_token":
+      need(o.callbackSecret !== undefined && o.callbackSecret !== "", "callbackSecret");
       break;
     default:
       break;

@@ -7,4 +7,4 @@ error[N0923]: adapter `Cb_noauth` has callbacks but no `callback_auth`
 1 | adapter Cb_noauth {
   |         ^^^^^^^^^ this adapter
   |
-  = help: write `hmac_sha256(header = "…", timestamp = "…")`, `jws(header = "…")`, `mtls(header = "…")`, `none` or `undecided` (ADR-0068)
+  = help: write `hmac_sha256(header = "…", timestamp = "…")`, `jws(header = "…")`, `mtls(header = "…")`, `url_token`, `none` or `undecided` (ADR-0068, ADR-0071)

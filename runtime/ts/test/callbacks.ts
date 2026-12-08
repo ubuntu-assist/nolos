@@ -1,5 +1,5 @@
 // P1.3 callbacks (ADR-0062 D8–D15, ADR-0068) on every storage. For each scheme (`hmac_sha256`,
-// `jws` with RS256 and ES256, `mtls`): a valid callback is recorded and wakes its key's row; a
+// `jws` with RS256 and ES256, `mtls`, `url_token`): a valid callback is recorded and wakes its key's row; a
 // tampered, replayed, expired or unknown-key one changes nothing. A callback before the request's
 // answer makes the row due at once when it is scheduled (D15). Acting does nothing but lookups:
 // a deposit only after a lookup confirms it, a contradiction only through the lookup's report.
@@ -8,7 +8,7 @@ import { createHash, generateKeyPairSync, KeyObject, sign } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
-import { Amount, callbackHandler, DeferScheduler, hmacSign, HttpRail, ledgerReports, ManualClock, RAIL_CONTRADICTION } from "../src/index.js";
+import { Amount, callbackHandler, DeferScheduler, hmacSign, HttpRail, ledgerReports, ManualClock, RAIL_CONTRADICTION, urlToken } from "../src/index.js";
 import type { CallbackAuthSpec, CallbackRequest, Collection, DeferStore, Fetch, Hold, Ledger, Pager, RailClient, RailSpec } from "../src/index.js";
 import { issueAbort } from "../src/internal.js";
 import type { MakeStorage, Storage } from "./durable.js";
@@ -40,7 +40,8 @@ export function cbSpec(auth: CallbackAuthSpec): RailSpec {
     notFoundFinalAfterMs: 60_000,
     idempotencyRetentionMs: 86_400_000,
     callbackAuth: auth,
-    callbackUrl: { mode: "registered" },
+    // A `url_token` URL goes with each request (ADR-0071 decision 1).
+    callbackUrl: auth.scheme === "url_token" ? { mode: "header", header: "X-Callback-Url" } : { mode: "registered" },
     ops: { pay: op("outbound", "pay"), take: op("internal", "take") },
   };
 }
@@ -75,7 +76,29 @@ interface Scheme {
   forge(kind: Forgery, body: string, at: number): Record<string, string>;
   /** Why the binding refuses each forgery: the `callback_rejected` reason. */
   readonly refusal: Readonly<Record<Forgery, string>>;
+  /** Whether it authenticates the body (not `mtls` or `url_token`): a tampered body is refused. */
+  readonly bodySigned: boolean;
+  /** The path of a callback with `body`: `url_token` puts its token there (ADR-0071). */
+  path?(body: string, how: "good" | "wrong" | Forgery): string;
 }
+
+/** The binding's callback path. */
+const BASE_PATH = `/nolos/callbacks/${encodeURIComponent(BINDING)}`;
+
+/** The path of a callback with `body` under `scheme`. */
+export function pathOf(scheme: Scheme, body: string, how: "good" | "wrong" | Forgery = "good"): string {
+  return scheme.path?.(body, how) ?? BASE_PATH;
+}
+
+/** The key a test body names, or "" for one that names none. */
+const keyIn = (body: string): string => {
+  try {
+    const id = (JSON.parse(body) as { id?: unknown }).id;
+    return typeof id === "string" ? id : "";
+  } catch {
+    return "";
+  }
+};
 
 export function jwsHeader(alg: "RS256" | "ES256", key: KeyObject, kid: string, body: string, at: number): string {
   const p = Buffer.from(JSON.stringify({ alg, kid, iat: (at - (at % 1000)) / 1000 })).toString("base64url");
@@ -100,6 +123,7 @@ export const SCHEMES: readonly Scheme[] = [
       return { "x-signature": kind === "wrong_signature" ? corrupt(s.signature) : s.signature, "x-timestamp": s.timestamp };
     },
     refusal: { wrong_signature: "bad_signature", wrong_key: "bad_signature", other_binding: "bad_signature" },
+    bodySigned: true,
   },
   {
     name: "jws (RS256)",
@@ -116,6 +140,7 @@ export const SCHEMES: readonly Scheme[] = [
             : jwsHeader("RS256", rsaOther.privateKey, "other1", body, at),
     }),
     refusal: { wrong_signature: "bad_signature", wrong_key: "unknown_signing_key", other_binding: "unknown_signing_key" },
+    bodySigned: true,
   },
   {
     name: "jws (ES256)",
@@ -132,6 +157,7 @@ export const SCHEMES: readonly Scheme[] = [
             : jwsHeader("ES256", ecOther.privateKey, "other2", body, at),
     }),
     refusal: { wrong_signature: "bad_signature", wrong_key: "unknown_signing_key", other_binding: "unknown_signing_key" },
+    bodySigned: true,
   },
   {
     name: "mtls",
@@ -143,6 +169,30 @@ export const SCHEMES: readonly Scheme[] = [
       "x-client-verified": kind === "wrong_signature" ? "CN=rail.example.forged" : kind === "wrong_key" ? "CN=someone.else" : "CN=other.binding.example",
     }),
     refusal: { wrong_signature: "bad_signature", wrong_key: "bad_signature", other_binding: "bad_signature" },
+    bodySigned: false,
+  },
+  {
+    name: "url_token",
+    auth: { scheme: "url_token" },
+    creds: { callbackSecret: SECRET, callbackUrl: "https://host.example/nolos/callbacks/pay%3A%3ACb" },
+    // Nothing in the headers: the token is in the path.
+    sign: () => ({}),
+    timed: false,
+    forge: () => ({}),
+    refusal: { wrong_signature: "bad_signature", wrong_key: "bad_signature", other_binding: "bad_signature" },
+    bodySigned: false,
+    path: (body, how) => {
+      const key = keyIn(body);
+      const token =
+        how === "good"
+          ? urlToken(SECRET, BINDING, key)
+          : how === "wrong" || how === "wrong_key"
+            ? urlToken("not-the-secret", BINDING, key)
+            : how === "other_binding"
+              ? urlToken(SECRET, "other::Binding", key)
+              : corrupt(urlToken(SECRET, BINDING, key));
+      return `${BASE_PATH}/${token}`;
+    },
   },
 ];
 
@@ -284,7 +334,7 @@ export function callbackSuite(name: string, make: MakeStorage): void {
   /** A callback about `key`, signed by `t`'s scheme at the clock's time. */
   function cb(t: T, key: string, status = "done", wrong = false, at = t.clock.now()): CallbackRequest {
     const body = JSON.stringify({ id: key, status, ref: `ref-${key}`, amount: "3000" });
-    return { method: "PUT", path: `/nolos/callbacks/${BINDING}`, headers: t.scheme.sign(body, at, wrong), body };
+    return { method: "PUT", path: pathOf(t.scheme, body, wrong ? "wrong" : "good"), headers: t.scheme.sign(body, at, wrong), body };
   }
 
   const rejected = async (t: T) => (await t.a.kinds()).filter((k) => k === "callback_rejected").length;
@@ -303,10 +353,11 @@ export function callbackSuite(name: string, make: MakeStorage): void {
         const good = cb(t, "k1");
         const tampered = { ...good, body: good.body.replace("3000", "3001") };
         const first = await handler.handle(BINDING, tampered);
-        expect(first.status).toBe(scheme.name === "mtls" ? 200 : 401);
+        expect(first.status).toBe(scheme.bodySigned ? 401 : 200);
         await first.acted;
-        if (scheme.name === "mtls") {
-          // mTLS authenticates the client, not the body: the event is recorded and the row woken.
+        if (!scheme.bodySigned) {
+          // mTLS authenticates the client, and a URL token the URL, not the body: the event is
+          // recorded and the row woken.
           // (Not counted among the unacted: the acting pass may already have run.)
           expect((await t.a.defers.get(id)).nextRunAt).toBe(START + 1_000);
         } else {
@@ -320,7 +371,7 @@ export function callbackSuite(name: string, make: MakeStorage): void {
         expect(await rejected(t)).toBe(before + 1);
 
         // Missing auth.
-        const bare = { ...good, headers: {} };
+        const bare = { ...good, headers: {}, path: BASE_PATH };
         expect((await handler.handle(BINDING, bare)).status).toBe(401);
 
         // Valid: recorded, the row is due now.
@@ -355,10 +406,12 @@ export function callbackSuite(name: string, make: MakeStorage): void {
         expect(a3.status).toBe(200);
         expect(await t.a.kinds()).toContain("callback_unknown_key");
 
-        // No key, or no body: 400.
+        // No key, or no body: 400. A URL token is checked against the key, so without one it is
+        // refused as unauthenticated (ADR-0071 decision 4).
+        const unread = scheme.auth.scheme === "url_token" ? 401 : 400;
         const nokey = JSON.stringify({ status: "done" });
-        expect((await handler.handle(BINDING, { ...good, body: nokey, headers: t.scheme.sign(nokey, t.clock.now()) })).status).toBe(400);
-        expect((await handler.handle(BINDING, { ...good, body: "{", headers: t.scheme.sign("{", t.clock.now()) })).status).toBe(400);
+        expect((await handler.handle(BINDING, { ...good, body: nokey, path: pathOf(scheme, nokey), headers: t.scheme.sign(nokey, t.clock.now()) })).status).toBe(unread);
+        expect((await handler.handle(BINDING, { ...good, body: "{", path: pathOf(scheme, "{"), headers: t.scheme.sign("{", t.clock.now()) })).status).toBe(unread);
         // The journal never holds a secret or a signature.
         const text = JSON.stringify(await t.a.kinds());
         expect(text).not.toContain(SECRET);
@@ -381,24 +434,24 @@ export function callbackSuite(name: string, make: MakeStorage): void {
             // Each claims the request committed.
             const body = JSON.stringify({ id: key, status: "done", ref: `ref-${key}`, amount: "3000" });
             const before = await reasons();
-            const a = await handler.handle(BINDING, { method: "PUT", path: "/", headers: scheme.forge(kind, body, t.clock.now()), body });
+            const a = await handler.handle(BINDING, { method: "PUT", path: pathOf(scheme, body, kind), headers: scheme.forge(kind, body, t.clock.now()), body });
             expect(a.status, `${kind} ${key}`).toBe(401);
             await a.acted;
             expect(await reasons(), `${kind} ${key}`).toEqual([...before, scheme.refusal[kind]]);
           }
         }
-        // Replay of an old valid callback: past the window for a signed timestamp; for mTLS,
-        // stopped by the dedupe and journaled as a repeat.
+        // Replay of an old valid callback: past the window for a signed timestamp; for mTLS and a
+        // URL token, stopped by the dedupe and journaled as a repeat.
         const body = JSON.stringify({ id: "k1", status: "done", ref: "ref-k1", amount: "3000" });
         const original = scheme.sign(body, t.clock.now());
-        const first = await handler.handle(BINDING, { method: "PUT", path: "/", headers: original, body });
+        const first = await handler.handle(BINDING, { method: "PUT", path: pathOf(scheme, body), headers: original, body });
         expect(first.status).toBe(200);
         await first.acted;
         const recorded = (await t.a.defers.unactedCallbacks()).length;
         const asked = t.rail.asked.length;
         const woken = (await t.a.defers.get(rows[0] as string)).nextRunAt;
         t.clock.advance(360_000);
-        const replay = await handler.handle(BINDING, { method: "PUT", path: "/", headers: original, body });
+        const replay = await handler.handle(BINDING, { method: "PUT", path: pathOf(scheme, body), headers: original, body });
         await replay.acted;
         if (scheme.timed) {
           expect(replay.status).toBe(401);
@@ -430,6 +483,68 @@ export function callbackSuite(name: string, make: MakeStorage): void {
       expect(a.status).toBe(200);
       await a.acted;
       expect(await t.a.kinds()).not.toContain("callback_rejected");
+    });
+
+    it("url_token: valid, wrong token, replayed and unknown transaction; never evidence (ADR-0071)", async () => {
+      const scheme = SCHEMES.find((s) => s.auth.scheme === "url_token") as Scheme;
+      const t = await setup(scheme);
+      const { handler } = t.process(t.a);
+      const hold = await payout(t, "k1");
+      const c = await collection(t, "k3");
+      const id = await row(t, "k1", hold);
+      t.rail.said.set("k3", { status: "done", ref: "ref-k3", amount: "3000" });
+      t.clock.advance(1_000);
+      const reasons = async () => (await t.a.entries()).filter((e) => e.kind === "callback_rejected").map((e) => (e.payload as { reason: string }).reason);
+      const req = (key: string, path: string): CallbackRequest => {
+        const body = JSON.stringify({ id: key, status: "done", ref: `ref-${key}`, amount: "3000" });
+        return { method: "PUT", path, headers: {}, body };
+      };
+      const tokenPath = (key: string, secret = SECRET) => `${BASE_PATH}/${urlToken(secret, BINDING, key)}`;
+
+      // Wrong token: k2's token on a callback about k1, and a token from another secret.
+      for (const path of [tokenPath("k2"), tokenPath("k1", "not-the-secret")]) {
+        const a = await handler.handle(BINDING, req("k1", path));
+        expect(a.status).toBe(401);
+        await a.acted;
+      }
+      expect(await reasons()).toEqual(["bad_signature", "bad_signature"]);
+      expect((await t.a.defers.get(id)).nextRunAt).toBe(START + 30_000);
+
+      // Valid: recorded, and the row is due now.
+      const good = req("k1", tokenPath("k1"));
+      const a1 = await handler.handle(BINDING, good);
+      expect(a1.status).toBe(200);
+      await a1.acted;
+      expect((await t.a.defers.get(id)).nextRunAt).toBe(START + 1_000);
+
+      // Replayed, much later: no window to expire, so the dedupe stops it, with a trace.
+      const n = (await t.a.defers.unactedCallbacks()).length;
+      t.clock.advance(3_600_000);
+      const a2 = await handler.handle(BINDING, good);
+      expect(a2.status).toBe(200);
+      await a2.acted;
+      expect((await t.a.kinds()).at(-1)).toBe("callback_repeated");
+      expect((await t.a.defers.unactedCallbacks()).length).toBe(n);
+
+      // Unknown transaction: a guessed token is refused; only our own token for a key the
+      // runtime does not know reaches D14.
+      const guessed = await handler.handle(BINDING, req("k-nobody", tokenPath("k1")));
+      expect(guessed.status).toBe(401);
+      const unknown = await handler.handle(BINDING, req("k-nobody", tokenPath("k-nobody")));
+      expect(unknown.status).toBe(200);
+      expect((await t.a.kinds()).at(-1)).toBe("callback_unknown_key");
+
+      // Never evidence: a Committed callback about a collection wakes its row and asks nothing;
+      // no deposit is recorded from it.
+      const id3 = await row(t, "k3", c, "take");
+      const a3 = await handler.handle(BINDING, req("k3", tokenPath("k3")));
+      expect(a3.status).toBe(200);
+      await a3.acted;
+      expect((await t.a.defers.get(id3)).nextRunAt).toBe(t.clock.now());
+      expect(t.rail.asked).toEqual([]);
+      expect(await t.a.ledger.depositRecorded(BINDING, "ref-k3")).toBe(false);
+      // No token appears in the journal.
+      expect(JSON.stringify(await t.a.entries())).not.toContain(urlToken(SECRET, BINDING, "k1"));
     });
 
     it("a callback before the request's answer makes its row due at once when it is scheduled (D15)", async () => {
@@ -485,7 +600,7 @@ export function callbackSuite(name: string, make: MakeStorage): void {
       // A new callback (another status) after the rail confirms: recorded once.
       t.rail.said.set("k1", { status: "done", ref: "ref-k1", amount: "3000" });
       const body = JSON.stringify({ id: "k1", status: "done", ref: "ref-k1", amount: "3000", n: 2 });
-      await (await handler.handle(BINDING, { method: "PUT", path: "/", headers: t.scheme.sign(body, t.clock.now()), body })).acted;
+      await (await handler.handle(BINDING, { method: "PUT", path: pathOf(t.scheme, body), headers: t.scheme.sign(body, t.clock.now()), body })).acted;
       expect(await t.a.ledger.depositRecorded(BINDING, "ref-k1")).toBe(true);
       expect((await t.a.ledger.collectionDeposit(c.id))?.deposited.minor).toBe(3_000n);
     });

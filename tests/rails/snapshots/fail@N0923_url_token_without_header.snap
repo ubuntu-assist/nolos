@@ -1,0 +1,10 @@
+---
+source: crates/nolos-rails/tests/loader.rs
+---
+error[N0923]: `callback_auth = url_token` needs `callback_header`
+  --> tests/rails/fail/N0923_url_token_without_header.rail.nolos:6:19
+  |
+6 |   callback_auth = url_token
+  |                   ^^^^^^^^^ the token is per transaction
+  |
+  = help: send the callback URL with each request, e.g. `callback_header = "X-Callback-Url"` (ADR-0071)

@@ -5,4 +5,5 @@ export const timeouts: Readonly<Record<string, number>> = {
   "pay::Hm": 5000,
   "pay::Jw": 5000,
   "pay::Mt": 5000,
+  "pay::Ut": 5000,
 };

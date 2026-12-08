@@ -2,11 +2,12 @@
   "nolos": "0.0.0",
   "crashSafe": true,
   "modules": [
-    { "module": "pay", "file": "pay.ts", "source": "tests/packages/callbacks/pay.nolos", "irHash": "3047d6c6ea30a3910759ab148a8f897c28249d618cdb9433c2cbf3c3369f05f9" }
+    { "module": "pay", "file": "pay.ts", "source": "tests/packages/callbacks/pay.nolos", "irHash": "fd8b7d2779b5ea7dd46c4c1483aa65d8814568eaf6096d29d85870c2672499b8" }
   ],
   "rails": [
     { "adapter": "Agg_Hmac", "file": "rails/cb_hmac.ts", "source": "rails/cb_hmac.rail.nolos" },
     { "adapter": "Agg_Jws", "file": "rails/cb_jws.ts", "source": "rails/cb_jws.rail.nolos" },
-    { "adapter": "Agg_Mtls", "file": "rails/cb_mtls.ts", "source": "rails/cb_mtls.rail.nolos" }
+    { "adapter": "Agg_Mtls", "file": "rails/cb_mtls.ts", "source": "rails/cb_mtls.rail.nolos" },
+    { "adapter": "Agg_Url", "file": "rails/cb_url.ts", "source": "rails/cb_url.rail.nolos" }
   ]
 }

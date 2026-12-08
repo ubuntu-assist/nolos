@@ -11,8 +11,8 @@ use crate::model::{AsyncMode, CallbackAuth, CallbackDef, CallbackKey, CallbackUr
 use crate::parse::{CbSource, RawSetting, SettingV, Spanned};
 
 const AUTH_HELP: &str = "write `hmac_sha256(header = \"…\", timestamp = \"…\")`, \
-                         `jws(header = \"…\")`, `mtls(header = \"…\")`, `none` or `undecided` \
-                         (ADR-0068)";
+                         `jws(header = \"…\")`, `mtls(header = \"…\")`, `url_token`, `none` or \
+                         `undecided` (ADR-0068, ADR-0071)";
 
 fn header_name(h: &str) -> bool {
     !h.is_empty() && h.bytes().all(|b| b == b'-' || b.is_ascii_alphanumeric())
@@ -26,6 +26,7 @@ pub(super) fn auth(cx: &mut Cx, span: Span, v: &SettingV) -> Option<CallbackAuth
     };
     match v {
         SettingV::Idents(n) if n.len() == 1 && n[0] == "none" => Some(CallbackAuth::None),
+        SettingV::Idents(n) if n.len() == 1 && n[0] == "url_token" => Some(CallbackAuth::UrlToken),
         SettingV::Idents(n) if n.len() == 1 && n[0] == "undecided" => Some(CallbackAuth::Undecided),
         SettingV::Call(scheme, args) => {
             let want: &[&str] = match scheme.as_str() {
@@ -62,6 +63,29 @@ pub(super) fn auth(cx: &mut Cx, span: Span, v: &SettingV) -> Option<CallbackAuth
             })
         }
         _ => fail(cx, "`callback_auth` takes a callback scheme".to_owned()),
+    }
+}
+
+/// `url_token` without `callback_header` (N0923): its token is per transaction, so the URL goes
+/// with each request (ADR-0071 decision 1).
+pub(super) fn url_token_needs_header(
+    cx: &mut Cx,
+    settings: &[RawSetting],
+    auth: Option<&CallbackAuth>,
+    url: Option<&CallbackUrl>,
+) {
+    if auth != Some(&CallbackAuth::UrlToken) || url.is_some() {
+        return;
+    }
+    if let Some(s) = settings.iter().find(|s| s.name.v == "callback_auth") {
+        cx.err(
+            codes::N0923,
+            s.value.span,
+            "`callback_auth = url_token` needs `callback_header`".to_owned(),
+            "the token is per transaction",
+            "send the callback URL with each request, e.g. `callback_header = \"X-Callback-Url\"` \
+             (ADR-0071)",
+        );
     }
 }
 

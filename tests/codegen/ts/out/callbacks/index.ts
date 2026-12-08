@@ -4,3 +4,4 @@ export * as pay from "./pay.js";
 export * as rails_cb_hmac from "./rails/cb_hmac.js";
 export * as rails_cb_jws from "./rails/cb_jws.js";
 export * as rails_cb_mtls from "./rails/cb_mtls.js";
+export * as rails_cb_url from "./rails/cb_url.js";

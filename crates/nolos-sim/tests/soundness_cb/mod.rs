@@ -37,7 +37,8 @@ pub const ADAPTERS: &str = "[rails]\nadapters = [\
     \"non_final_abort/rails/gsma_nf.rail.nolos\", \
     \"soundness/rails/gsma_cb_hmac.rail.nolos\", \
     \"soundness/rails/gsma_cb_jws.rail.nolos\", \
-    \"soundness/rails/gsma_cb_mtls.rail.nolos\"]\n";
+    \"soundness/rails/gsma_cb_mtls.rail.nolos\", \
+    \"soundness/rails/gsma_cb_url.rail.nolos\"]\n";
 
 pub fn momo_rail() -> impl Strategy<Value = MomoRail> {
     prop_oneof![
@@ -46,6 +47,7 @@ pub fn momo_rail() -> impl Strategy<Value = MomoRail> {
         1 => Just(MomoRail::Calls("hmac")),
         1 => Just(MomoRail::Calls("jws")),
         1 => Just(MomoRail::Calls("mtls")),
+        1 => Just(MomoRail::Calls("url")),
     ]
 }
 
@@ -89,6 +91,8 @@ impl MomoRail {
 
 /// Runs on a calling-back `Momo` that a request reached, by the kind of callback they exercised.
 static KINDS: Mutex<BTreeMap<&'static str, usize>> = Mutex::new(BTreeMap::new());
+/// The same runs, by the scheme `Momo` signs with.
+static SCHEMES: Mutex<BTreeMap<&'static str, usize>> = Mutex::new(BTreeMap::new());
 
 /// What the run's callbacks on `Momo` show: an error if one the runtime should have refused, or
 /// not heard, reached it. Counts the run by kind.
@@ -155,6 +159,9 @@ pub fn check(w: &World, momo: &[Fault]) -> Result<(), String> {
             kinds.push("on time");
         }
     }
+    if let Some(s) = w.rails.callback_scheme(MOMO) {
+        *SCHEMES.lock().unwrap().entry(s).or_default() += 1;
+    }
     let mut all = KINDS.lock().unwrap();
     for k in kinds {
         *all.entry(k).or_default() += 1;
@@ -165,7 +172,18 @@ pub fn check(w: &World, momo: &[Fault]) -> Result<(), String> {
 /// The runs by kind; with `every`, an error unless each kind ran.
 pub fn report(every: bool) -> Result<(), String> {
     let all = KINDS.lock().unwrap().clone();
+    let schemes = SCHEMES.lock().unwrap().clone();
     println!("soundness: runs on a calling-back Momo by kind of callback (ADR-0070): {all:?}");
+    println!("soundness: the same runs by scheme (ADR-0070, ADR-0071): {schemes:?}");
+    let unused: Vec<_> = ["hmac_sha256", "jws", "mtls", "url_token"]
+        .into_iter()
+        .filter(|s| schemes.get(s).copied().unwrap_or(0) == 0)
+        .collect();
+    if every && !unused.is_empty() {
+        return Err(format!(
+            "no run reached a Momo signing with {unused:?}: {schemes:?}"
+        ));
+    }
     let missing: Vec<_> = ["on time", "early", "late", "duplicated", "lost", "forged"]
         .into_iter()
         .filter(|k| all.get(k).copied().unwrap_or(0) == 0)

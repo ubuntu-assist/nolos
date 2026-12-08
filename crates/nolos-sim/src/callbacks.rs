@@ -29,10 +29,10 @@ pub const REJECTED: &str = "callback_rejected";
 pub const REPEATED: &str = "callback_repeated";
 
 /// Why `scheme` refuses a callback forged as `kind`, as `checkCallback` says it; `None` for an
-/// `mtls` replay, which only the dedupe stops (ADR-0069 decision 3).
+/// `mtls` or `url_token` replay, which only the dedupe stops (ADR-0069 decision 3, ADR-0071).
 pub fn refusal(scheme: &str, kind: Forgery) -> Option<&'static str> {
     match (scheme, kind) {
-        ("mtls", Forgery::Replay) => None,
+        ("mtls" | "url_token", Forgery::Replay) => None,
         (_, Forgery::Replay) => Some("expired_timestamp"),
         ("jws", Forgery::WrongKey | Forgery::OtherBinding) => Some("unknown_signing_key"),
         _ => Some("bad_signature"),

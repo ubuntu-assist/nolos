@@ -3,6 +3,13 @@
 All notable changes per milestone. Format: `## Mx — title (date)` then bullet points.
 
 ## Unreleased
+- **`callback_auth = url_token` (ADR-0071).** For rails that sign nothing but call back on the
+  URL they were given (MTN MoMo Open API). Each request's callback URL ends with a token derived
+  from `callbackSecret`, the binding and the key, secret per transaction and stable across
+  retries; the handler compares it in constant time. Such a callback only wakes its key's
+  reconciliation and is never evidence. It needs `callback_header` (N0923), and production
+  `connect()` accepts it with its secret and URL; `none` stays test-only. `forged_callback`,
+  the callbacks package, the differential suite and the soundness generator cover it.
 - **The `forged_callback` fault (ADR-0069).** `forged_callback("wrong_signature" | "wrong_key" |
   "other_binding" | "replay")`, on a new forgery facet, in the test prelude, `--simulate`, the
   simulator and the differential suite. On `hmac_sha256`, `jws` and `mtls` each forgery is

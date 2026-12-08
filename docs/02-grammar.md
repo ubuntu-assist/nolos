@@ -413,8 +413,9 @@ DURATION   = DIGIT { DIGIT | "_" } ( "ms" | "s" | "m" | "h" | "d" ) ;
   (N0911). An answer that is missing a field, has an unmapped state or an amount that does not
   parse is `Unknown`, never `Aborted` (ADR-0037).
 - **Callbacks** (ADR-0068). `callback_auth` is `hmac_sha256(header = "…", timestamp = "…")`,
-  `jws(header = "…")`, `mtls(header = "…")`, `none` or `undecided`; `callback_header` is a
-  header name or `undecided`. A `callback` clause needs `async = callback` and `callback_auth`,
+  `jws(header = "…")`, `mtls(header = "…")`, `url_token` (ADR-0071), `none` or `undecided`;
+  `callback_header` is a header name or `undecided`. `url_token` needs `callback_header`
+  (N0923). A `callback` clause needs `async = callback` and `callback_auth`,
   and either setting needs a `callback` clause; an unknown scheme or a wrong argument is N0923.
   A `callback` block has `key` and `status`, and may have `reference`, `amount` and `reason`;
   only `key` may be `header("…")`. A missing or unknown field, blocks whose `key` differs, and

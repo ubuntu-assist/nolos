@@ -282,7 +282,8 @@ resolution's `final_status` lookup go through it, and callbacks (P1.3) will too.
 **Callbacks (pilot precondition P1.3; ADR-0062 D8–D15, ADR-0068).**
 - **Endpoint.** The runtime exports the handler `rt.callbacks.handle(binding, req)`.
   `@nolos/runtime` ships a `node:http` adapter, `callbackListener`, that mounts it at
-  `POST|PUT /nolos/callbacks/<binding>`, one path per binding. The host owns the server and TLS.
+  `POST|PUT /nolos/callbacks/<binding>`, one path per binding; a `url_token` binding's token is
+  one more segment. The host owns the server and TLS.
 - **The callback URL.** It comes from `connect()` (`callbackUrl`). An adapter that declares
   `callback_header = "X-Callback-URL"` sends it with each request; without that setting, the
   URL is registered with the rail out of band.
@@ -298,6 +299,12 @@ resolution's `final_status` lookup go through it, and callbacks (P1.3) will too.
     whose protected header names a `kid` in `callbackKeys` and an `iat`;
   - `mtls(header = "…")`: the TLS terminator puts the verified client identity in the header,
     and the runtime accepts the ones in `callbackClients`;
+  - `url_token`, for a rail that signs nothing but calls back on the URL it was given (ADR-0071).
+    Each request's URL ends with a token derived from `callbackSecret`, the binding and the key,
+    so it is secret per transaction and the same for a retry. The handler compares it, in
+    constant time, with the token for the key the callback names. It needs `callback_header`
+    (N0923). It authenticates the URL, not the body, so such a callback only wakes its key's
+    reconciliation and is never evidence: it never causes a deposit lookup;
   - `none`, accepted only under `@test` and the simulator;
   - `undecided`, a placeholder until the operator answers.
   - Secrets come from `connect()`, and comparisons are constant-time.
@@ -309,13 +316,15 @@ resolution's `final_status` lookup go through it, and callbacks (P1.3) will too.
 - **Credentials per binding.** Two bindings must not share a callback secret, signing key or
   client identity: a callback signed for one would be accepted by the other (ADR-0069).
 - **Replay protection.** A durable `callback_events` dedupe (migration `0013`) covers every
-  auth method; a repeat answers 200 and is journaled `callback_repeated { binding, key }`. A 5-minute skew window (`callbackSkewMs`) on the signed timestamp applies to
-  `hmac_sha256` and `jws`, not to `mtls`.
+  auth method; a repeat answers 200 and is journaled `callback_repeated { binding, key }`. A
+  5-minute skew window (`callbackSkewMs`) on the signed timestamp applies to `hmac_sha256` and
+  `jws`, not to `mtls` or `url_token`.
 - **What a callback changes.** It is a hint, never evidence:
   - recording it makes its key's scheduled reconciliation due now, in the same transaction,
     and the adapter's `lookup` decides;
   - one that contradicts a final answer causes one lookup, which goes to the report log;
-  - a deposit is recorded only from an authenticated callback that a lookup confirms;
+  - a deposit is recorded only from an authenticated callback (not `url_token`) that a lookup
+    confirms;
   - an event recorded but not acted on, after a crash, is acted on by the scheduler's next pass.
 - **Answers to the rail.**
   - 200 once recorded (or a repeat), and 200 for an unknown key (journaled
@@ -460,7 +469,7 @@ a `Sender` a USD wallet, and with FX rates fund the FX desk, so `remit` reaches 
 | `late_success(after=D)` | Unknown now, status reports Committed after D |
 | `late_failure(after=D)` | Unknown now, Aborted after D |
 | `duplicate_callback` | callback delivered twice. On an adapter with `callback` clauses (ADR-0068), each callback is delivered twice, payouts included, and the runtime records it once. On every adapter, a collection's deposit event is delivered twice and recorded once (ADR-0025), and an outbound hold's late answer comes twice and runs no arm twice (ADR-0047) |
-| `forged_callback(kind)` | someone other than the rail calls back (ADR-0069), on an adapter that signs its callbacks (`hmac_sha256`, `jws`, `mtls`); elsewhere it fails loudly. `"wrong_signature"`, `"wrong_key"` and `"other_binding"` send, when the rail receives the request, a callback claiming it committed, signed and corrupted, signed with a key the binding was never given, or signed with another binding's valid credentials; `"replay"` sends the rail's own callback again 6 minutes later with its original signature. Each is refused (401, `callback_rejected` with `bad_signature`, `unknown_signing_key` or `expired_timestamp`), except an `mtls` replay, which the dedupe stops and journals as `callback_repeated`. None is recorded, wakes a row, causes a lookup or moves money |
+| `forged_callback(kind)` | someone other than the rail calls back (ADR-0069), on an adapter that authenticates its callbacks (`hmac_sha256`, `jws`, `mtls`, `url_token`: a token corrupted, derived with another secret, or another binding's); elsewhere it fails loudly. `"wrong_signature"`, `"wrong_key"` and `"other_binding"` send, when the rail receives the request, a callback claiming it committed, signed and corrupted, signed with a key the binding was never given, or signed with another binding's valid credentials; `"replay"` sends the rail's own callback again 6 minutes later with its original signature. Each is refused (401, `callback_rejected` with `bad_signature`, `unknown_signing_key` or `expired_timestamp`), except an `mtls` or `url_token` replay, which the dedupe stops and journals as `callback_repeated`. None is recorded, wakes a row, causes a lookup or moves money |
 | `lost_callback` | callback never arrives; only polling works. The answer says "pending", no callback follows (ADR-0068), and only the program's `defer reconcile` learns the outcome |
 | `stuck_pending` | status stays pending forever (exercises Timeout arm) |
 | `http_5xx_but_done` | 5xx returned but rail committed (GSMA lookup case) |

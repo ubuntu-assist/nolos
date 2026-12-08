@@ -279,6 +279,9 @@ pub enum CallbackAuth {
         /// The header the terminator sets.
         header: String,
     },
+    /// `url_token`: a secret token per transaction in the callback URL's path (ADR-0071). It
+    /// authenticates the URL, not the body: never evidence.
+    UrlToken,
     /// `none`: only under `@test` and the simulator.
     None,
     /// `undecided`: a placeholder until the operator answers; refused in production.
@@ -292,6 +295,7 @@ impl CallbackAuth {
             CallbackAuth::HmacSha256 { .. } => "hmac_sha256",
             CallbackAuth::Jws { .. } => "jws",
             CallbackAuth::Mtls { .. } => "mtls",
+            CallbackAuth::UrlToken => "url_token",
             CallbackAuth::None => "none",
             CallbackAuth::Undecided => "undecided",
         }

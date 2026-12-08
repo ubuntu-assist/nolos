@@ -298,7 +298,7 @@ fn test_simulates_forged_callbacks() {
     ]);
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}{}", stderr(&out));
-    assert!(text.contains("24 passed, 0 failed"), "{text}");
+    assert!(text.contains("32 passed, 0 failed"), "{text}");
     let out = nolos(&[
         "test",
         "examples/p2p.nolos",

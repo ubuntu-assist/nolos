@@ -109,8 +109,8 @@ export { movesMoney, parseInput, runSession, SessionNeedsDurableStore } from "./
 export type { SessionEnd, SessionSpec, SessionStepSpec, StepCall, StepInput, UssdGateway } from "./session.js";
 export { callbackHandler, CALLBACK_REJECTED, CALLBACK_REPEATED, CALLBACK_UNKNOWN_KEY } from "./callbacks.js";
 export type { CallbackAnswer, CallbackHandler, CallbackOptions } from "./callbacks.js";
-export { checkCallback, DEFAULT_SKEW_MS, hmacSign } from "./callback-auth.js";
-export type { CallbackAuthSpec, CallbackCredentials, CallbackRejection, CallbackRequest } from "./callback-auth.js";
+export { checkCallback, DEFAULT_SKEW_MS, hmacSign, urlToken } from "./callback-auth.js";
+export type { CallbackAuthSpec, CallbackCredentials, CallbackRejection, CallbackRequest, TokenContext } from "./callback-auth.js";
 export { CALLBACK_PATH, callbackListener } from "./callback-http.js";
 export type { CallbackReader, CallbackSpec, CallbackUrlSpec, ReadCallback } from "./http-rail.js";
 export type { CallbackEvent, StoredCallback } from "./scheduler.js";

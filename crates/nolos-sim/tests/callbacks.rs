@@ -28,7 +28,7 @@ fn program() -> Program {
     p
 }
 
-/// `pay::<flow>_<binding>` (`send` or `collect`; `hm`, `jw` or `mt`) under `fault`.
+/// `pay::<flow>_<binding>` (`send` or `collect`; `hm`, `jw`, `mt` or `ut`) under `fault`.
 fn run(flow: &str, binding: &str, fault: &str, arg: Option<i128>) -> TestRun {
     run_with(flow, binding, fault, arg, &FaultSet::default())
 }
@@ -50,11 +50,7 @@ fn run_with(
 /// [`run`], with the binding's whole fault set.
 fn run_set(flow: &str, binding: &str, set: FaultSet, process: &FaultSet) -> TestRun {
     let p = program();
-    let name = match binding {
-        "hm" => "Hm",
-        "jw" => "Jw",
-        _ => "Mt",
-    };
+    let name = binding_name(binding);
     let faults = BTreeMap::from([(format!("pay::{name}"), set)]);
     let send = flow == "send";
     let prepare = move |w: &mut World| -> Result<Vec<Value>, SimError> {
@@ -88,6 +84,16 @@ fn run_set(flow: &str, binding: &str, set: FaultSet, process: &FaultSet) -> Test
     )
 }
 
+/// The binding a short name stands for: `hm`, `jw`, `mt` or `ut`.
+fn binding_name(b: &str) -> &'static str {
+    match b {
+        "hm" => "Hm",
+        "jw" => "Jw",
+        "mt" => "Mt",
+        _ => "Ut",
+    }
+}
+
 fn world(r: &TestRun) -> &World {
     assert!(r.result.is_ok(), "{:?}", r.result);
     assert!(r.violations.is_empty(), "{:?}", r.violations);
@@ -102,7 +108,7 @@ fn only_hold(w: &World) -> HoldState {
 
 #[test]
 fn a_decision_is_called_back_once_on_every_scheme() {
-    for b in ["hm", "jw", "mt"] {
+    for b in ["hm", "jw", "mt", "ut"] {
         for flow in ["send", "collect"] {
             let w = world(&run(flow, b, "ok", None)).clone();
             assert_eq!(w.callbacks.len(), 1, "{flow}_{b}");
@@ -204,7 +210,12 @@ fn forged(set: &FaultSet, kind: &str) -> FaultSet {
 fn every_forgery_is_refused_journaled_and_changes_nothing_else_on_every_scheme() {
     use nolos_sim::faults::Forgery;
     let mut checked = 0;
-    for (b, scheme) in [("hm", "hmac_sha256"), ("jw", "jws"), ("mt", "mtls")] {
+    for (b, scheme) in [
+        ("hm", "hmac_sha256"),
+        ("jw", "jws"),
+        ("mt", "mtls"),
+        ("ut", "url_token"),
+    ] {
         for flow in ["send", "collect"] {
             // At once, and late: a forged `Committed` before the rail decides must wake nothing.
             for fate in [None, Some(45_000)] {
@@ -234,23 +245,15 @@ fn every_forgery_is_refused_journaled_and_changes_nothing_else_on_every_scheme()
                     let states =
                         |w: &World| w.ledger.holds.values().map(|h| h.state).collect::<Vec<_>>();
                     assert_eq!(states(w), states(&want), "{at}");
-                    // Journaled: the refusal, or for an mTLS replay the repeat (ADR-0069).
+                    // Journaled: the refusal, or for an mTLS or URL-token replay the repeat
+                    // (ADR-0069, ADR-0071).
                     let extra: Vec<_> = w
                         .journal
                         .iter()
                         .filter(|e| !want.journal.contains(e))
                         .map(|e| (e.kind.as_str(), e.payload.as_str()))
                         .collect();
-                    let binding = format!(
-                        "pay::{}",
-                        if b == "hm" {
-                            "Hm"
-                        } else if b == "jw" {
-                            "Jw"
-                        } else {
-                            "Mt"
-                        }
-                    );
+                    let binding = format!("pay::{}", binding_name(b));
                     let expected = match nolos_sim::callbacks::refusal(scheme, kind) {
                         Some(reason) => (
                             "callback_rejected",
@@ -267,7 +270,7 @@ fn every_forgery_is_refused_journaled_and_changes_nothing_else_on_every_scheme()
             }
         }
     }
-    assert_eq!(checked, 3 * 2 * 2 * 4);
+    assert_eq!(checked, 4 * 2 * 2 * 4);
 }
 
 #[test]
